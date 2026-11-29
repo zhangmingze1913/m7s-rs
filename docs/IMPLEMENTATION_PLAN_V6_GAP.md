@@ -293,3 +293,45 @@ frame-boundary 批量，不增加每连接定时器
 已实现 opt-in M7S_FLV_HUB=1：每流一个 hub task，订阅一次 dispatch，把同一 tag batch 写给所有 viewer，减少每订阅者 wakeup。
 
 编译通过；Docker 构建 server3 在本轮卡住，未取得 hub 的 CPU 对比数据。下一轮先完成镜像并复测 500×10。
+
+## P2 Hub 实测（Windows release，500×10）
+
+启动：
+
+```powershell
+$env:M7S_FLV_HUB=1
+m7s-rs.exe --config config/perf.toml
+```
+
+500 路 RTMP push + 5000 HTTP-FLV：
+
+```text
+viewers=5000 ok=4415 failed=585 elapsed=28.28s
+CPU=40%（4C，约1.6核）
+RSS=632MiB
+/api: streams=500 subscribers=500
+```
+
+注意：`subscribers=500` 是因为 Hub 每流只创建一个 dispatch reader，不再按 viewer 计数；真实已接受连接为 4415。
+
+对比默认每 viewer 路径（500×10）：
+
+```text
+CPU 538.75%（5.4核）
+ok 4786/5000（95.7%）
+```
+
+Hub 结果：
+
+```text
+CPU 从 5.4核降到约1.6核
+成功率从95.7%降到88.3%
+```
+
+判断：
+
+```text
+Hub 方向正确，CPU 大幅下降
+但逐 socket write_all 让慢客户端影响整条流，成功率下降
+下一步：try_write + 每连接缓冲/丢帧，避免慢客户端阻塞
+```
