@@ -54,3 +54,10 @@ config/*.pfx
 /m7s-kiri.tar
 /node.tar
 /deploy/k8s/load-job*.yaml
+
+/loadgen-linux
+/loadgen.tar
+/m7s2.tar
+/m7s-kiri.tar
+/node.tar
+/deploy/k8s/go-load-*.yaml
