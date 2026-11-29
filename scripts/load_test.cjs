@@ -88,7 +88,6 @@ async function main() {
     count
   );
   let next = 0;
-  let next = 0;
   const rampMs = Number(process.env.LOAD_RAMP_MS || 0);
   const workers = Array.from({ length: concurrency }, async (_, workerId) => {
     if (rampMs > 0) {
