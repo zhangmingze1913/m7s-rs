@@ -45,3 +45,22 @@ K8s 集群未启动成功，未执行部署。
 ## 结论
 
 服务端容器可构建、可运行、健康检查通过；高并发全链路受 Kiri/Docker Desktop 端口代理限制，不能将 439/5000 当作 m7s-rs 性能上限。需要 Linux host network 或 K8s pod 内压测。
+
+## 2026-11-29 共享网络全链路
+
+使用 `--network container:m7s-kiri`，让 Node 压测容器与 m7s 容器共享网络命名空间，绕过 Kiri/Docker Desktop 端口代理：
+
+```text
+2000 viewers -> ok=2000/2000
+10000 viewers -> ok=10000/10000 elapsed=21.57s
+```
+
+压测后：
+
+```text
+container CPU 0.34%（空闲）
+container mem 259.7MiB
+latency_p99_us 396937
+```
+
+这说明此前的 439/5000 是端口代理瓶颈；Kiri 共享网络下 10K HTTP-FLV 全部成功。容器内 CPU 峰值/内存仍需采样脚本，但已证明全链路可达 10K。
