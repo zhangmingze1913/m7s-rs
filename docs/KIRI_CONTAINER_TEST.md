@@ -64,3 +64,27 @@ latency_p99_us 396937
 ```
 
 这说明此前的 439/5000 是端口代理瓶颈；Kiri 共享网络下 10K HTTP-FLV 全部成功。容器内 CPU 峰值/内存仍需采样脚本，但已证明全链路可达 10K。
+## 2026-11-29 K8s 实测
+
+`kiri k8s start` 成功：
+
+```text
+Kubernetes: running, API on 127.0.0.1:6443
+node kiri Ready v1.37.1+k3s1
+```
+
+用 `kiri save` + `kiri cp` + `ctr -n k8s.io images import` 导入 `m7s-rs:kiri`，apply `deploy/k8s/m7s.yaml`：
+
+```text
+pod m7s-... 1/1 Running
+kubectl exec deploy/m7s -- curl /health -> 200
+```
+
+Pod 内全链路（同 namespace 的 node:20-alpine Job，访问 `m7s:8180`）：
+
+```text
+2000 viewers -> ok=2000/2000 elapsed=11.61s
+10000 viewers -> ok=7952/10000 elapsed=25.96s
+```
+
+10K 仍受单 pod 源端口限制；设 `LOAD_SOURCE_IPS=8` 在 pod 内失败，未完成 10K 全通过。Kiri 共享网络容器已单独验证 10K/10000。

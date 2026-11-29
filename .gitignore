@@ -48,3 +48,9 @@ config/*.pfx
 /hls-bench.*
 
 *.etl
+
+/kubectl.exe
+/kubeconfig-kiri.yaml
+/m7s-kiri.tar
+/node.tar
+/deploy/k8s/load-job*.yaml
