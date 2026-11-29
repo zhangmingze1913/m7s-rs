@@ -160,13 +160,17 @@ impl Stream {
 
     /// Recent GOP snapshot for SDP/config probing without registering a subscriber.
     pub fn cache_snapshot(&self) -> Vec<SharedTag> {
-        let mut out: Vec<SharedTag> = self
+        let configs: Vec<SharedTag> = self
             .configs
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .cloned()
             .collect();
+        // Reserve the maximum GOP size once; otherwise every join grows the
+        // vector after configs and copies the tag pointers again.
+        let mut out: Vec<SharedTag> = Vec::with_capacity(configs.len() + self.gop_cache);
+        out.extend(configs);
         // Replay at most the latest keyframe GOP. Sending all 500 tags to
         // every new 10K viewer made join bursts write megabytes per client.
         let mut recent = self.ring.snapshot(self.gop_cache);
