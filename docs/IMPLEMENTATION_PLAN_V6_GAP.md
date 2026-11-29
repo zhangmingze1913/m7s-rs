@@ -288,3 +288,8 @@ P2 需要真正的按流 fan-out 合并/非阻塞写，而不是每订阅者 sle
 try_write + 每连接缓冲，避免每订阅者独立 wakeup
 frame-boundary 批量，不增加每连接定时器
 ```
+## P2 hub 实现（待镜像验证）
+
+已实现 opt-in M7S_FLV_HUB=1：每流一个 hub task，订阅一次 dispatch，把同一 tag batch 写给所有 viewer，减少每订阅者 wakeup。
+
+编译通过；Docker 构建 server3 在本轮卡住，未取得 hub 的 CPU 对比数据。下一轮先完成镜像并复测 500×10。

@@ -7,12 +7,14 @@
 
 
 
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::Result;
 use serde_json::json;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
+use tokio::sync::mpsc;
 
 use crate::http::{AppState, respond_json, respond_redirect};
 
@@ -25,7 +27,7 @@ use crate::http::{AppState, respond_json, respond_redirect};
 #[tracing::instrument(name = "http_flv", skip(socket, state), fields(app = app, name = name))]
 pub async fn serve<S>(mut socket: S, state: AppState, app: &str, name: &str) -> Result<()>
 where
-    S: AsyncWrite + Unpin,
+    S: AsyncWrite + Unpin + Send + 'static,
 {
     // Edge node: pull the stream from the origin only when it is not local.
     // `ensure_relay` is idempotent; a failed relay leaves the stream absent so
@@ -60,6 +62,16 @@ where
         h
     });
     socket.write_all(header).await?;
+
+    // Optional per-stream fan-out hub: one task owns all viewers of a stream,
+    // so a 10-subscriber stream does 10 socket writes instead of 10 task
+    // wakeups per tag. Opt-in for A/B; the per-viewer path remains fallback.
+    if hub_enabled() {
+        let key = format!("{app}/{name}");
+        let tx = hub_sender(&key, stream.clone());
+        tx.send(Box::new(socket)).await.ok();
+        return Ok(());
+    }
 
     // One subscriber cursor per viewer. The dispatcher uses a shared broadcast
     // ring, so creating this reader does not create a per-viewer frame queue.
@@ -148,3 +160,57 @@ fn batch_ms() -> u64 {
 }
 
 static FLV_HEADER: OnceLock<Vec<u8>> = OnceLock::new();
+
+type BoxWriter = Box<dyn AsyncWrite + Unpin + Send>;
+static FLV_HUBS: OnceLock<Mutex<HashMap<String, mpsc::Sender<BoxWriter>>>> = OnceLock::new();
+
+fn hub_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("M7S_FLV_HUB").is_ok_and(|v| v == "1"))
+}
+
+fn hub_sender(key: &str, stream: Arc<crate::stream::Stream>) -> mpsc::Sender<BoxWriter> {
+    let hubs = FLV_HUBS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut map = hubs.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(tx) = map.get(key) {
+        return tx.clone();
+    }
+    let (tx, rx) = mpsc::channel(64);
+    map.insert(key.to_string(), tx.clone());
+    tokio::spawn(run_hub(stream, rx));
+    tx
+}
+
+/// One task per stream: subscribe once, then write the same serialized tag
+/// batch to every viewer. This replaces one wakeup per viewer per tag with one
+/// wakeup per stream per tag.
+async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<BoxWriter>) {
+    let mut reader = stream.dispatch_reader();
+    let mut clients: Vec<BoxWriter> = Vec::new();
+    loop {
+        tokio::select! {
+            maybe = rx.recv() => {
+                match maybe {
+                    Some(w) => clients.push(w),
+                    None => break,
+                }
+            }
+            tag = reader.recv() => {
+                let Some(tag) = tag else { break };
+                let mut buf = tag.bytes().to_vec();
+                while let Some(t) = reader.try_next() {
+                    buf.extend_from_slice(t.bytes());
+                }
+                let mut i = 0;
+                while i < clients.len() {
+                    if clients[i].write_all(&buf).await.is_err() {
+                        clients.swap_remove(i);
+                        stream.leave();
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+        }
+    }
+}
