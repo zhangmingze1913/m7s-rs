@@ -100,6 +100,7 @@ async function main() {
       await viewer();
     }
   });
+  await Promise.all(workers);
   console.log(
     `viewers=${count} ok=${ok} failed=${failed} ` +
       `elapsed=${((Date.now() - start) / 1000).toFixed(2)}s ` +
