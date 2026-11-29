@@ -546,6 +546,19 @@ where
             crate::audit::log(&caller, &role, "tenant.delete", name, removed);
             json!({"code":0,"removed":removed})
         }
+        "/metrics" => {
+            let list = state.streams.list();
+            let streams = list.len();
+            let subscribers: u64 = list
+                .iter()
+                .map(|s| s["subscribers"].as_u64().unwrap_or(0))
+                .sum();
+            let bytes: u64 = list.iter().map(|s| s["bytes"].as_u64().unwrap_or(0)).sum();
+            let body = format!(
+                "# HELP m7s_streams Active streams\n# TYPE m7s_streams gauge\nm7s_streams {streams}\n# HELP m7s_subscribers Active subscribers\n# TYPE m7s_subscribers gauge\nm7s_subscribers {subscribers}\n# HELP m7s_bytes_total Stream bytes\n# TYPE m7s_bytes_total counter\nm7s_bytes_total {bytes}\n"
+            );
+            return respond_text(&mut socket, 200, "text/plain; version=0.0.4", &body).await;
+        }
         "/api/streams" => json!({"code":0,"data":{"streams":state.streams.list()}}),
         "/api/admin/overview" => {
             let plugins = crate::plugins::list();
