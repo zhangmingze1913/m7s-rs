@@ -107,7 +107,8 @@ impl Stream {
 
     pub fn key(&self) -> String {
         format!("{}/{}", self.app, self.name)
-    }
+        // Built once at construction; avoid reformatting per status read.
+        self.key.clone()
 
     /// Publish one media/metadata tag into the stream.
     ///
