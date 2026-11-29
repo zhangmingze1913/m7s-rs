@@ -74,7 +74,18 @@ func main() {
 				return
 			}
 			atomic.AddInt64(&ok, 1)
-			time.Sleep(time.Duration(*seconds) * time.Second)
+			// Keep reading: real FLV players drain the socket. A client that
+			// stops after the header only fills TCP/hub buffers.
+			deadline := time.Now().Add(time.Duration(*seconds) * time.Second)
+			for time.Now().Before(deadline) {
+				_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+				if _, err := r.Read(buf); err != nil {
+					if ne, isTimeout := err.(net.Error); isTimeout && ne.Timeout() {
+						continue
+					}
+					break
+				}
+			}
 		}(i)
 	}
 	wg.Wait()

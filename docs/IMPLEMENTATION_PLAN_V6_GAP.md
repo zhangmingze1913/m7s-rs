@@ -374,3 +374,21 @@ Hub 的 1MiB/连接缓冲在 10 订阅/流时丢弃慢客户端
 ## 监控验证
 
 现有 /metrics 已返回 Prometheus 指标：m7s_streams、m7s_subscribers、m7s_active_connections、m7s_max_connections、m7s_stream_bytes、m7s_stream_subscribers、m7s_dispatch_dropped_total。无需重复实现；已移除本轮误加的重复路由。
+
+## 1000×10 修正：客户端持续读取
+
+此前 63% 的失败主要因为压测客户端在收到 FLV 头后停止读取，TCP/Hub 缓冲被填满。改为持续 drain：
+
+```text
+viewers=10000 ok=9854 failed=146 elapsed=79.86s
+CPU=76.9%（4C，约3.08核）
+RSS=1.38GiB
+```
+
+结论：
+
+```text
+1000×10 从 63% 提升到 98.5%
+4C 下约 3.1 核，接近但未完全 99%
+真实播放器会持续读取，这更接近实际
+```
