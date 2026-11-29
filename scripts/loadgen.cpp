@@ -148,6 +148,9 @@ int main(int argc, char** argv) {
             }
         }
     }
+    for (auto& c : cs) {
+        if (c.state != IDLE) { close(c.fd); c.state = IDLE; ++failed; --active; }
+    }
     printf("viewers=%d ok=%d failed=%d elapsed=%.2fs target=%s\n", n, ok, failed,
            (now_ms() - start) / 1000.0, target.c_str());
     close(ep);

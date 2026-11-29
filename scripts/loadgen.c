@@ -168,11 +168,12 @@ int main(int argc, char **argv) {
             }
         }
     }
+    for (int i = 0; i < n; i++) {
+        if (cs[i].state != 0) { close(cs[i].fd); cs[i].state = 0; failed++; active--; }
+    }
     long elapsed = now_ms() - start;
     printf("viewers=%d ok=%d failed=%d elapsed=%.2fs target=%s\n",
            n, ok, failed, elapsed / 1000.0, target);
-    free(cs);
-    close(ep);
     freeaddrinfo(res);
     return failed > 0 ? 1 : 0;
 }
