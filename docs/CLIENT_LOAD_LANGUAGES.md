@@ -35,3 +35,27 @@
 ## 2026-11-29 C 镜像构建
 
 `m7s-loadgen-c:local` 构建成功（528kB）。但 Kiri Docker 网络无法访问 Windows 宿主 m7s：`host.docker.internal`、WLAN IP、WSL 网关均连接失败；K8s 未创建、服务端镜像不在 containerd。C 客户端未取得有效压测结果。
+
+## 2026-11-29 三语言容器实测
+
+Kiri Docker 网络 bench，服务端 `m7s-server`：
+
+| 客户端 | 并发 | 结果 |
+|---|---:|---:|
+| C epoll | 10000 | 10000/10000，13.65s |
+| C++ epoll | 10000 | 10000/10000，14.00s |
+| Go | 10000 | 10000/10000，13.06s |
+
+服务端 10K 内存约 577MiB；C++ 与 Go 同时各 10K（合计 20K）也全部成功，内存约 828MiB。
+
+C 客户端并发运行测试时多次无 stdout 输出（exit 0），单独 10K 曾成功；该并发异常仍需排查，因此不宣称三语言同时 30K 全通过。
+
+客户端优化：
+
+```text
+C/C++：epoll 非阻塞、TCP_NODELAY、ramp、连接/HOLD 状态机
+Go：goroutine + ramp + buffered reader
+系统：独立容器、多进程分散
+网络：TCP_NODELAY、每容器 10K 端口上限内
+应用：批量状态机、避免每连接线程
+```
