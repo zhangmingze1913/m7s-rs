@@ -88,3 +88,31 @@ Pod 内全链路（同 namespace 的 node:20-alpine Job，访问 `m7s:8180`）�
 ```
 
 10K 仍受单 pod 源端口限制；设 `LOAD_SOURCE_IPS=8` 在 pod 内失败，未完成 10K 全通过。Kiri 共享网络容器已单独验证 10K/10000。
+## 2026-11-29 K8s 分布式 10K 全链路
+
+K8s Job `completions=5, parallelism=5`，每个 pod 2000 viewers，访问 Service `m7s:8180`：
+
+```text
+pod1 ok=2000/2000
+pod2 ok=2000/2000
+pod3 ok=2000/2000
+pod4 ok=2000/2000
+pod5 ok=2000/2000
+合计 10000/10000
+```
+
+服务端 Pod：
+
+```text
+kubectl top pod
+m7s-... 1303m 313Mi
+```
+
+API：
+
+```text
+latency_p99_us = 70042
+streams = 1
+```
+
+结论：K8s 多 pod 客户端全链路 10K HTTP-FLV 全部成功；服务端约 1.3 核、313MB、p99 约 70ms。单 pod 10K 的失败是源端口限制，不是服务端。
