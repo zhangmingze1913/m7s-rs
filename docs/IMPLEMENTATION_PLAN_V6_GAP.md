@@ -253,3 +253,38 @@ RTMP fan-out（5.5 核）仍明显弱于 FLV fan-out
 ```
 
 P1 完成。下一步 P2 针对 500×10 的 fan-out CPU 优化；P3 再冲 1000 路/更多订阅。
+## P2 批量参数试验：500×10
+
+`M7S_FLV_BATCH_MS=5`：
+
+```text
+CPU=316.75%（约3.2核）
+RSS=961MiB
+subscribers=3885
+viewers=5000 ok=3240 failed=1760
+```
+
+对比默认 `BATCH_MS=0`：
+
+```text
+CPU=538.75%（约5.4核）
+RSS=1.02GiB
+subscribers=4786
+ok=4786/5000（95.7%）
+```
+
+判断：
+
+```text
+batch=5ms 降 CPU 到 3.2 核，但成功率降到 64.8%，不可接受
+默认 0 更稳，CPU 5.4 核仍超 4C 预算
+P2 需要真正的按流 fan-out 合并/非阻塞写，而不是每订阅者 sleep
+```
+
+下一步实现方向：
+
+```text
+每流一个 hub task，集中写多个 socket
+try_write + 每连接缓冲，避免每订阅者独立 wakeup
+frame-boundary 批量，不增加每连接定时器
+```
