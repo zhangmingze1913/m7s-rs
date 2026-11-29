@@ -303,3 +303,12 @@ ok=27265/30000
 ```
 
 单 pod 2000 连接导致客户端 CPU/事件循环压力更大，优于 25×1200 但不如 30×1000 的 29581/30000。最佳仍是 30 pods ×1000 + 15s ramp。
+## 2026-11-29 固定响应头 5K 验证
+
+release 二进制，宿主机 5K：
+
+```text
+viewers=5000 ok=5000 failed=0 elapsed=9.64s
+```
+
+`Stream::key` 与 HTTP-FLV 固定响应头复用已生效；`scripts/load_test.cjs` 修复了两处语法/await 回归（此前 K8s ramp 参数实际未进入 ConfigMap，旧结果需注意口径）。
