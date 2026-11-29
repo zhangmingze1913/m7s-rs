@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,10 +21,11 @@ func main() {
 	seconds := flag.Int("seconds", 10, "hold seconds")
 	target := flag.String("target", "127.0.0.1:8180/live", "host:port/app")
 	rampMs := flag.Int("ramp", 0, "ramp milliseconds")
+	name := flag.String("name", "test", "stream name template, %d replaced")
+	streams := flag.Int("streams", 0, "distinct streams (round-robin)")
 	flag.Parse()
 
 	hostPort, app := splitTarget(*target)
-	path := "/flv/" + app + "/test.flv"
 	var ok, failed int64
 	var wg sync.WaitGroup
 	start := time.Now()
@@ -35,6 +38,12 @@ func main() {
 				delay := time.Duration(int64(i) * int64(*rampMs) * int64(time.Millisecond) / int64(*n))
 				time.Sleep(delay)
 			}
+			idx := i
+			if *streams > 0 {
+				idx = i % *streams
+			}
+			nm := strings.ReplaceAll(*name, "%d", strconv.Itoa(idx))
+			path := "/flv/" + app + "/" + nm + ".flv"
 			conn, err := net.DialTimeout("tcp", hostPort, 5*time.Second)
 			if err != nil {
 				atomic.AddInt64(&failed, 1)

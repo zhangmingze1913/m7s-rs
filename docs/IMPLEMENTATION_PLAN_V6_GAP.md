@@ -187,3 +187,42 @@ RSS 低是因为 test.mp4 码率小
 这是目前最接近 V6 “100 路/1000 订阅”口径的当前项目数据。先前 100/542、CPU 32% 是拉流未完全建立时的欠采样，不作为结论。
 
 P1 后续 500×10、1000×1 在 4C 下预期 CPU 不足，需要先做 P2 热路径优化。
+## P1 更正：100 路 ×10 HTTP-FLV（1000 订阅）
+
+先前 5.5 核数据是 **RTMP 拉流 fan-out**，不是 V6 对照的 RTMP→FLV。改用自研 Go 客户端拉 HTTP-FLV：
+
+```bash
+loadgen-linux -n 1000 -streams 100 -name stress_%d \
+  -target 172.19.0.2:8180/live -seconds 20 -ramp 5000
+```
+
+服务端：`server2` + `config/perf.toml`（HLS/record 关闭）。
+
+结果：
+
+```text
+streams=100
+subscribers=1000
+viewers=1000 ok=1000 failed=0 elapsed=25.09s
+CPU=19.65%（约 0.2 核）
+RSS=192.7MiB
+```
+
+对照 V6：
+
+```text
+100 路 / 1000 订阅
+CPU 15%（8C，约 1.2 核）
+RSS 800MB
+```
+
+判断：
+
+```text
+100 路/1000 FLV 订阅下，当前 CPU 低于 V6 参考值
+RSS 也低于 V6 参考值
+但 test.mp4 码率明显低于 V6 基准，不能直接宣称全面超越
+RTMP fan-out（5.5 核）仍明显弱于 FLV fan-out
+```
+
+这是当前最有效的 100/1000 对比数据。
