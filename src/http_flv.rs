@@ -92,9 +92,7 @@ where
         }
         seen = seen.wrapping_add(1);
 
-        // Serialize the tag directly into the reusable buffer. `write_to` avoids
-        // the temporary `Vec` that `to_bytes()` allocates per tag.
-        tag.write_to(&mut out);
+        out.extend_from_slice(tag.bytes());
 
         // Drain everything already queued before touching the socket. Video and
         // audio for the same frame usually arrive together, so this halves the
@@ -106,7 +104,7 @@ where
                 );
             }
             seen = seen.wrapping_add(1);
-            tag.write_to(&mut out);
+            out.extend_from_slice(tag.bytes());
 
             // Bound memory if a slow client accumulates many tags. On a write
             // failure the viewer is gone; release its subscriber immediately.

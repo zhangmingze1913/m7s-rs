@@ -108,3 +108,22 @@ RSS 低是因为 demo 流码率小，不代表真实媒体
 - P0 完成：官方 stress Linux 推 100 路成功；拉流 230 订阅；CPU/RSS 已记录。
 - P1 待执行：100×10、100×50、500×10、1000×1。
 - P2 待实现：FLV 预序列化/批量写。
+
+## P2 代码进展（2026-11-29）
+
+已实现 **FlvTag 预序列化复用**：
+
+- `FlvTag` 增加 `OnceLock<Vec<u8>>` 缓存；
+- 新增 `FlvTag::bytes()`；
+- HTTP-FLV 订阅者改为 `out.extend_from_slice(tag.bytes())`；
+- 同一 tag 的 11 字节头 + data + PreviousTagSize 只序列化一次，所有订阅者共享。
+
+验证：
+
+```text
+cargo check -p m7s-rs 通过
+cargo test -p m7s-codec 通过
+hls::tests::segments_h264_keyframes 仍失败（与本次改动无关，待单独排查）
+```
+
+性能复测待重建 Kiri 镜像后进行：100 路 /230 订阅，目标 CPU 从 4.2 核下降。

@@ -1,7 +1,7 @@
 //! Foundation media types for m7s (zero internal deps).
 #![allow(clippy::collapsible_if)]
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 #[derive(Debug, Clone)]
@@ -11,6 +11,7 @@ pub struct FlvTag {
     pub timestamp: u32,
     pub data: Vec<u8>,
     pub created: Instant,
+    serialized: OnceLock<Vec<u8>>,
 }
 
 impl FlvTag {
@@ -20,7 +21,13 @@ impl FlvTag {
             timestamp,
             data,
             created: Instant::now(),
+            serialized: OnceLock::new(),
         }
+    }
+
+    /// Serialize once and share the exact bytes across all subscribers.
+    pub fn bytes(&self) -> &[u8] {
+        self.serialized.get_or_init(|| self.to_bytes())
     }
 
     /// Full FLV tag including the 11-byte header and PreviousTagSize.
@@ -210,6 +217,7 @@ impl FlvReader {
                     tag_type,
                     timestamp,
                     data,
+                    serialized: OnceLock::new(),
                 }));
             }
         }
