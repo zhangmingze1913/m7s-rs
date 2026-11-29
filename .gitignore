@@ -61,3 +61,11 @@ config/*.pfx
 /m7s-kiri.tar
 /node.tar
 /deploy/k8s/go-load-*.yaml
+
+/stress_v6/
+/stress_v6.zip
+/stress100.out
+/m7s-stress.*
+/c100_*.out
+/cpp100_*.out
+/go50_*.out
