@@ -146,3 +146,44 @@ hls::tests::segments_h264_keyframes 仍失败（与本次改动无关，待单�
 ```
 
 旧镜像已被 Docker 清理，无法做同脚本 A/B；预序列化的 CPU 降幅尚未严格隔离验证。下一步需要固定镜像做 A/B。
+## P1 基线：100 路 × 10 订阅（1000 订阅，HLS/record 关闭）
+
+配置：`config/perf.toml`（`[hls] enabled=false`、`[record] enabled=false`），服务端 `m7s-rs:server2`。
+
+官方 stress：
+
+```text
+100 路 RTMP 推流
+10 个进程 ×100 RTMP 拉流
+30s 采样
+```
+
+结果：
+
+```text
+streams=100
+subscribers=1000
+CPU=553.41%（约 5.5 核）
+RSS=156MiB
+```
+
+对照 V6 官方基准：
+
+```text
+100 路 / 1000 订阅
+CPU 15%（8C，约 1.2 核）
+RSS 800MB
+P99 <500ms
+```
+
+结论：
+
+```text
+CPU 约 4.6 倍于 V6（同订阅量，但媒体/码率/客户端不同）
+1000 订阅已超过 4C/10G 的 4 核预算
+RSS 低是因为 test.mp4 码率小
+```
+
+这是目前最接近 V6 “100 路/1000 订阅”口径的当前项目数据。先前 100/542、CPU 32% 是拉流未完全建立时的欠采样，不作为结论。
+
+P1 后续 500×10、1000×1 在 4C 下预期 CPU 不足，需要先做 P2 热路径优化。
