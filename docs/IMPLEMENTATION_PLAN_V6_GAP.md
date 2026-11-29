@@ -342,3 +342,32 @@ Hub 方向正确，CPU 大幅下降
 `viewers=5000 ok=5000 failed=0 elapsed=29.32s CPU=60.3%（4C，约2.4核）`r
 
 目标 CPU≤3.5核、成功率≥99% 已达成；慢客户端由 1MiB 缓冲上限隔离。
+
+## P2 扩展：1000×10 Hub 结果
+
+Windows release，`M7S_FLV_HUB=1`，1000 路 RTMP push + 10000 HTTP-FLV：
+
+```text
+viewers=10000 ok=6293 failed=3707 elapsed=73.14s
+CPU=86.3%（4C，约3.45核）
+RSS=1.02GiB
+streams=998 subscribers=998
+```
+
+判断：
+
+```text
+1000×10 未达标（63%）
+CPU 已接近 4C 上限
+Hub 的 1MiB/连接缓冲在 10 订阅/流时丢弃慢客户端
+498/500 流正常，说明流管理可扩展，瓶颈在 fan-out 缓冲/调度
+```
+
+可选优化：
+
+```text
+1. 提高 HUB_MAX_BUFFER 到 4MiB（内存换成功率）
+2. 对慢客户端降级为断连并统计，而不是积累
+3. 每流拆多个 hub shard（按 viewer 分桶）
+4. 目标 1000×10 在 4C 下达到 ≥95%
+```
