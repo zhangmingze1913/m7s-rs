@@ -50,13 +50,16 @@ where
 
     // Write fixed headers once. `Connection: close` keeps lifecycle simple:
     // a viewer is exactly one TCP connection and one dispatch subscriber.
-    // One write for response headers + FLV header: halves TCP syscalls on join.
-    let mut header = Vec::with_capacity(256);
-    header.extend_from_slice(
-        b"HTTP/1.1 200 OK\r\nContent-Type: video/x-flv\r\nCache-Control: no-cache\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
-    );
-    header.extend_from_slice(&crate::flv::flv_header(true, true));
-    socket.write_all(&header).await?;
+    // The bytes are identical for every viewer, so build them once.
+    let header = FLV_HEADER.get_or_init(|| {
+        let mut h = Vec::with_capacity(256);
+        h.extend_from_slice(
+            b"HTTP/1.1 200 OK\r\nContent-Type: video/x-flv\r\nCache-Control: no-cache\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+        );
+        h.extend_from_slice(&crate::flv::flv_header(true, true));
+        h
+    });
+    socket.write_all(header).await?;
 
     // One subscriber cursor per viewer. The dispatcher uses a shared broadcast
     // ring, so creating this reader does not create a per-viewer frame queue.
@@ -64,7 +67,8 @@ where
 
     // 8 KiB is enough for a typical A/V frame pair. Starting at 64 KiB made
     // 20K connections reserve ~1.2 GiB of virtual buffers and raised RSS a lot.
-    let mut out = Vec::with_capacity(8 * 1024);
+    // Most demo/frame tags fit in 4KB; grow only when a large tag needs it.
+    let mut out = Vec::with_capacity(4 * 1024);
 
     // Latency is recorded for every 64th tag per viewer. The histogram is
     // global per stream and lock-protected, so sampling prevents 10K viewers
@@ -144,3 +148,5 @@ fn batch_ms() -> u64 {
             .min(50)
     })
 }
+
+static FLV_HEADER: OnceLock<Vec<u8>> = OnceLock::new();
