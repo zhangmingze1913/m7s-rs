@@ -66,3 +66,36 @@ pull.active=0, pull.bytes=0, pull.bitrate_kbps=0, pull.connecting=0, pull.spawne
 - 准备合法 `test.mp4`，验证 `--push-file`；
 - 若官方工具仍 spawned=0，提交 issue 并附 URL/配置/日志；
 - 本项目补齐推流、HLS/RTSP 压测，才能与官方工具同口径对比。
+
+## 2026-11-29 补充：官方 stress 推流已跑通
+
+用 ffmpeg 容器生成合法 `test.mp4`（H.264/AAC，3s，99508B）。
+
+命令：
+
+```powershell
+.\stress_v6\stress.exe --push 1 `
+  --push-url rtmp://127.0.0.1:1935/live/stress_%d `
+  --push-file test.mp4 `
+  --pull 100 `
+  --pull-url http://127.0.0.1:8180/flv/live/stress_0.flv `
+  --duration 60
+```
+
+日志确认：
+
+```text
+preloaded mp4 into memory
+stress push scheduled count=1 protocol=rtmp
+RTMP publish started stream=stress_0
+stress pull scheduled count=100 protocol=flv
+```
+
+结论：
+
+- 官方 stress 的 RTMP 推流可用；
+- HTTP-FLV 拉流任务被登记，但仍未取得 active/bytes 指标；
+- `--no-serve` 无状态输出；默认 serve 时 `:8787` 偶发不可连接；
+- 没有官方工具的高并发 50K/60K/70K/80K 数据。
+
+因此对比只能确认“官方推流可用、拉流未跑通”，不能据此评价官方工具性能。
