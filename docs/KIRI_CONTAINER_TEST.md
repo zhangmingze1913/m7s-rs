@@ -312,3 +312,14 @@ viewers=5000 ok=5000 failed=0 elapsed=9.64s
 ```
 
 `Stream::key` 与 HTTP-FLV 固定响应头复用已生效；`scripts/load_test.cjs` 修复了两处语法/await 回归（此前 K8s ramp 参数实际未进入 ConfigMap，旧结果需注意口径）。
+## 2026-11-29 固定响应头镜像 20K 复测
+
+重建 `m7s-rs:kiri2`（Rust 1.100 + 静态响应头），更新 ConfigMap 为修复后的 `load_test.cjs`：
+
+```text
+20 pods ×1000 -> 20000/20000
+CPU 443m
+内存 288Mi
+```
+
+确认固定响应头与修复后的压测脚本没有回归，20K 仍全通过。
