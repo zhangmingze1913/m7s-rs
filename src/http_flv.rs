@@ -8,7 +8,9 @@
 
 
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -181,17 +183,23 @@ fn hub_sender(key: &str, stream: Arc<crate::stream::Stream>) -> mpsc::Sender<Box
     tx
 }
 
-/// One task per stream: subscribe once, then write the same serialized tag
-/// batch to every viewer. This replaces one wakeup per viewer per tag with one
-/// wakeup per stream per tag.
+struct HubClient {
+    w: BoxWriter,
+    out: Vec<u8>,
+}
+
+const HUB_MAX_BUFFER: usize = 1 << 20;
+
+/// One task per stream: non-blocking writes to every viewer, with a bounded
+/// per-client buffer. A slow viewer is dropped instead of stalling the stream.
 async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<BoxWriter>) {
     let mut reader = stream.dispatch_reader();
-    let mut clients: Vec<BoxWriter> = Vec::new();
+    let mut clients: Vec<HubClient> = Vec::new();
     loop {
         tokio::select! {
             maybe = rx.recv() => {
                 match maybe {
-                    Some(w) => clients.push(w),
+                    Some(w) => clients.push(HubClient { w, out: Vec::with_capacity(4096) }),
                     None => break,
                 }
             }
@@ -203,7 +211,25 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
                 }
                 let mut i = 0;
                 while i < clients.len() {
-                    if clients[i].write_all(&buf).await.is_err() {
+                    let c = &mut clients[i];
+                    if c.out.len() + buf.len() > HUB_MAX_BUFFER {
+                        clients.swap_remove(i);
+                        stream.leave();
+                        continue;
+                    }
+                    c.out.extend_from_slice(&buf);
+                    let mut dead = false;
+                    while !c.out.is_empty() {
+                        let waker = Waker::noop();
+                        let mut cx = Context::from_waker(waker);
+                        match Pin::new(&mut *c.w).poll_write(&mut cx, &c.out) {
+                            Poll::Ready(Ok(0)) => { dead = true; break; }
+                            Poll::Ready(Ok(n)) => { c.out.drain(..n); }
+                            Poll::Ready(Err(_)) => { dead = true; break; }
+                            Poll::Pending => break,
+                        }
+                    }
+                    if dead {
                         clients.swap_remove(i);
                         stream.leave();
                     } else {

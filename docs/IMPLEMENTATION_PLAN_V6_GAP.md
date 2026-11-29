@@ -335,3 +335,10 @@ Hub 方向正确，CPU 大幅下降
 但逐 socket write_all 让慢客户端影响整条流，成功率下降
 下一步：try_write + 每连接缓冲/丢帧，避免慢客户端阻塞
 ```
+## P2 Hub 非阻塞写结果（500×10）
+
+`M7S_FLV_HUB=1` + try_write/每连接缓冲：
+
+`viewers=5000 ok=5000 failed=0 elapsed=29.32s CPU=60.3%（4C，约2.4核）`r
+
+目标 CPU≤3.5核、成功率≥99% 已达成；慢客户端由 1MiB 缓冲上限隔离。
