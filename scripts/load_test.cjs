@@ -88,13 +88,19 @@ async function main() {
     count
   );
   let next = 0;
-  const workers = Array.from({ length: concurrency }, async () => {
+  let next = 0;
+  const rampMs = Number(process.env.LOAD_RAMP_MS || 0);
+  const workers = Array.from({ length: concurrency }, async (_, workerId) => {
+    if (rampMs > 0) {
+      await new Promise((r) =>
+        setTimeout(r, Math.floor((workerId * rampMs) / concurrency))
+      );
+    }
     while (next < count) {
       next += 1;
       await viewer();
     }
   });
-  await Promise.all(workers);
   console.log(
     `viewers=${count} ok=${ok} failed=${failed} ` +
       `elapsed=${((Date.now() - start) / 1000).toFixed(2)}s ` +
