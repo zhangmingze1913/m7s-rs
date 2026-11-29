@@ -168,7 +168,7 @@ static FLV_HUBS: OnceLock<Mutex<HashMap<String, mpsc::Sender<BoxWriter>>>> = Onc
 
 fn hub_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("M7S_FLV_HUB").is_ok_and(|v| v == "1"))
+    *ENABLED.get_or_init(|| std::env::var("M7S_FLV_HUB").map(|v| v != "0").unwrap_or(true))
 }
 
 fn hub_sender(key: &str, stream: Arc<crate::stream::Stream>) -> mpsc::Sender<BoxWriter> {
