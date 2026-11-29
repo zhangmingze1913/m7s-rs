@@ -371,3 +371,6 @@ Hub 的 1MiB/连接缓冲在 10 订阅/流时丢弃慢客户端
 3. 每流拆多个 hub shard（按 viewer 分桶）
 4. 目标 1000×10 在 4C 下达到 ≥95%
 ```
+## 监控验证
+
+现有 /metrics 已返回 Prometheus 指标：m7s_streams、m7s_subscribers、m7s_active_connections、m7s_max_connections、m7s_stream_bytes、m7s_stream_subscribers、m7s_dispatch_dropped_total。无需重复实现；已移除本轮误加的重复路由。
