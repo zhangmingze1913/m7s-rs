@@ -31,3 +31,7 @@
 ## 当前阻塞
 
 `kiri daemon/build` 报 Docker API `npipe:////./pipe/kiri` 不存在；Kiri 引擎未启动，无法构建 C/C++ 镜像，也无法在 Kiri 中完成三语言压测。
+
+## 2026-11-29 C 镜像构建
+
+`m7s-loadgen-c:local` 构建成功（528kB）。但 Kiri Docker 网络无法访问 Windows 宿主 m7s：`host.docker.internal`、WLAN IP、WSL 网关均连接失败；K8s 未创建、服务端镜像不在 containerd。C 客户端未取得有效压测结果。
