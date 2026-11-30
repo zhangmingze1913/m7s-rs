@@ -165,3 +165,20 @@ GB28181/ONVIF 真机
 - <https://monibuca.com/concepts/architecture/>
 - <https://monibuca.com/advanced/performance/>
 - <https://monibuca.com/guides/stress/>
+
+## 5000 路推流复测（仅 push，无 FLV）
+
+```text
+官方 stress push 5000
+观察点：streams=2749
+服务端进程随后退出，RSS 采样为 0
+```
+
+结论：
+
+```text
+5000 路仅推流也在约 2750 路时崩溃
+不是 FLV fan-out 导致
+需继续定位：fd/任务数/内存峰值/客户端压力
+2000 路仍是通过上限
+```
