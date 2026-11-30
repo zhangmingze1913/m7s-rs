@@ -546,8 +546,7 @@ where
             crate::audit::log(&caller, &role, "tenant.delete", name, removed);
             json!({"code":0,"removed":removed})
         }
-        "/v6/api/streams" => json!({"code":0,"data":{"streams":state.streams.list()}}),
-        "/v6/api/system/info" => {
+        "/api/system/info" => {
             let list = state.streams.list();
             let subscribers: u64 = list
                 .iter()
