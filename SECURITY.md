@@ -18,7 +18,3 @@ never be reused in production.
 
 Only the latest `main` and the latest tagged release receive security fixes
 while the project is pre-1.0.
-
-## Static analysis exceptions
-
-`.safe-anything-ignore` excludes the generated web/admin.js bundle and test-only TLS private keys under 	ests/fixtures/. These are not production credentials; the TLS files exist only for mTLS/gRPC/QUIC tests and must never be deployed.

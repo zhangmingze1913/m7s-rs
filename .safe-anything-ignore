@@ -1,4 +1,0 @@
-# Generated React bundle from the Admin build; not hand-written application code.
-web/admin.js
-# Test-only TLS material for mTLS/gRPC/QUIC tests; not production credentials.
-tests/fixtures/*-key.pem

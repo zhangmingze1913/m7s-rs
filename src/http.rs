@@ -1244,7 +1244,6 @@ where
             let endpoint = q.split('&').find_map(|kv| kv.strip_prefix("endpoint=")).unwrap_or("");
             let profile = q.split('&').find_map(|kv| kv.strip_prefix("profile=")).unwrap_or("profile1");
             let user = q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or("");
-            // safe-anything:ignore secret.hardcoded-password
             let password = q.split('&').find_map(|kv| kv.strip_prefix("password=")).unwrap_or("");
             let (app, name) = key.split_once('/').unwrap_or(("", ""));
             if app.is_empty() || name.is_empty() || endpoint.is_empty() {
