@@ -268,3 +268,32 @@ t=45 streams=0   RSS=124MiB
 ```
 
 单节点服务端容量不能由当前 Windows stress 多进程可靠验证；需要 K8s 或多台压测机。
+## 5000 路慢速 ramp
+
+官方 stress：
+
+```text
+--push 5000 --ramp-batch 50 --ramp-interval 2 --duration 240
+```
+
+监控：
+
+```text
+t=30  streams=749  RSS=464MiB
+t=60  streams=1508 RSS=1408MiB
+t=90  streams=2106 RSS=2549MiB
+t=120 streams=2715 RSS=3786MiB
+t=150 streams=3215 RSS=4846MiB
+t=180 streams=3700 RSS=5968MiB
+```
+
+结论：
+
+```text
+慢速 ramp 可稳定注册到 3700 路，服务端存活
+180s 仍在增长，需更长 duration 才能到 5000
+每流 RSS 约 1.6MB，是 10K 路的主要障碍
+5000 路需要约 8GB，10K 路单节点不可行
+```
+
+优化方向：降低每流缓存/缓冲，或对无订阅者的流不保留完整 GOP。
