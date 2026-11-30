@@ -218,3 +218,31 @@ t=84 streams=0 RSS=186MiB
 ```
 
 另一轮 5000 路 + 45s 后启动 5000 FLV：服务端 RSS 8MiB、FLV 全失败，进一步说明 5000 路不稳定。
+## gop_cache=100 与多客户端 5000 路测试
+
+gop_cache=100：
+
+```text
+t=12 streams=4498 RSS=675MiB
+t=24 streams=4992 RSS=1518MiB
+t=36 streams=5000 RSS=2285MiB
+t=48 streams=5000 RSS=3264MiB
+t=60 streams=5000 RSS=2672MiB
+t=72 streams=0  RSS=934MiB
+```
+
+两个 stress 进程各 2500 路（a_/b_）：
+
+```text
+30s 时 streams=465
+5000 FLV: ok=2 failed=4998
+```
+
+结论：
+
+```text
+5000 路可短暂注册到 5000，但官方 stress 客户端在 ~60s 停止/断开
+两个 2500 客户端反而注册更慢（465 路）
+当前 5000 路失败主要是客户端压力与注册速率，不是服务端明确崩溃
+2000 路仍是可稳定验证上限
+```
