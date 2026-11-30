@@ -409,3 +409,6 @@ RSS=1.52GiB
 4C/10G 下仍有余量
 ramp 从10s放宽到20s，避免建连/首帧高峰丢连接
 ```
+## Ring 容量 A/B（2026-11-30）
+
+将 stream ring 从 2×gop_cache 降到 gop_cache，1000 路 push RSS 实测 474MiB，未优于原 383MiB（含采样波动），无收益，已回滚。
