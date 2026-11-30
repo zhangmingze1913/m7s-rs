@@ -249,3 +249,22 @@ t=72 streams=0  RSS=934MiB
 ## SSE 监控
 
 新增 GET /events，每秒推送 stream/subscriber 计数，已验证连续两帧输出。
+
+## 5×1000 分布式推流
+
+```text
+5 个 stress 进程，各 1000 路，间隔 2s 启动
+t=15 streams=4381 RSS=1250MiB
+t=30 streams=0   RSS=538MiB
+t=45 streams=0   RSS=124MiB
+```
+
+判断：
+
+```text
+服务端在 15s 内接收 4381 路，进程存活
+30s 时所有流消失，5 个 stress 客户端均停止/崩溃
+5000 路验证仍受客户端进程数/资源限制
+```
+
+单节点服务端容量不能由当前 Windows stress 多进程可靠验证；需要 K8s 或多台压测机。
