@@ -546,6 +546,20 @@ where
             crate::audit::log(&caller, &role, "tenant.delete", name, removed);
             json!({"code":0,"removed":removed})
         }
+        "/events" => {
+            socket.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+            ).await?;
+            loop {
+                let list = state.streams.list();
+                let subscribers: u64 = list.iter().map(|s| s["subscribers"].as_u64().unwrap_or(0)).sum();
+                let body = serde_json::json!({"streams": list.len(), "subscribers": subscribers});
+                let frame = format!("data: {body}\n\n");
+                if socket.write_all(frame.as_bytes()).await.is_err() { break; }
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            return Ok(());
+        }
         "/dashboard" => {
             return respond_text(&mut socket, 200, "text/html; charset=utf-8", DASHBOARD_HTML).await;
         }
