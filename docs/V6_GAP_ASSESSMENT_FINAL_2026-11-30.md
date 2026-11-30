@@ -300,3 +300,22 @@ t=180 streams=3700 RSS=5968MiB
 ## 懒 GOP 缓存结果
 
 无订阅者时不写 ring；5000 ramp 在 3165 路时 RSS 4582MiB（原约 4846MiB），仅小幅下降。每流约 1.45MB，说明 ring 不是主要内存来源，需继续查 Stream/缓冲/任务固定开销。
+
+## 5000 路长 ramp 最终结果
+
+```text
+t=60  streams=1500 RSS=1174MiB
+t=120 streams=2733 RSS=3478MiB
+t=180 streams=3653 RSS=4738MiB
+t=240 streams=0    RSS=29MiB
+t=300 streams=0    RSS=302MiB
+```
+
+结论：
+
+```text
+3653 路时 RSS 4.7GiB，随后服务端崩溃/流清零
+5000 路长 ramp 仍不可用
+单节点稳定上限约 2000–3000 路
+5000/10000 必须分片/多节点
+```
