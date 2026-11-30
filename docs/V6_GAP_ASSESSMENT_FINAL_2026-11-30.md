@@ -196,3 +196,25 @@ GB28181/ONVIF 真机
 2000 路是稳定上限
 5000 路不是简单“FLV 导致”
 ```
+## 5000 路监控复测
+
+```text
+t=12 streams=3977 RSS=788MiB handles=4414
+t=24 streams=4275 RSS=1514MiB
+t=36 streams=4465 RSS=2045MiB
+t=48 streams=4939 RSS=2519MiB
+t=60 streams=5000 RSS=2378MiB
+t=72 streams=5000 RSS=99MiB
+t=84 streams=0 RSS=186MiB
+```
+
+结论：
+
+```text
+服务端可注册 5000 路，峰值 RSS 约 2.5GiB
+但 72s 后 RSS 骤降、流被清空
+5000 路长时间运行不稳定
+2000 路仍是稳定上限
+```
+
+另一轮 5000 路 + 45s 后启动 5000 FLV：服务端 RSS 8MiB、FLV 全失败，进一步说明 5000 路不稳定。
