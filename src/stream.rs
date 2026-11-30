@@ -126,7 +126,10 @@ impl Stream {
             tag = Arc::new(fixed);
         }
         // Append to the per-stream history ring used by debug/backlog paths.
-        self.ring.push(tag.clone());
+        // Cache history only while someone consumes it.
+        if self.subscribers.load(Ordering::Relaxed) > 0 || self.tap_tx.receiver_count() > 0 {
+            self.ring.push(tag.clone());
+        }
         if self.tap_tx.receiver_count() > 0 {
             let _ = self.tap_tx.send(Arc::new(m7s_sdk::Tag { tag_type: tag.tag_type, timestamp: tag.timestamp, data: tag.data.clone() }));
         }
@@ -507,9 +510,10 @@ mod tests {
     fn timestamp_reset_is_normalized() {
         let mgr = StreamManager::new(10);
         let stream = mgr.get_or_create("live", "test");
+        let (_initial, _rx) = stream.subscribe();
         stream.push(Arc::new(FlvTag::new(9, 5000, vec![1])));
         stream.push(Arc::new(FlvTag::new(9, 0, vec![2])));
-        let (cache, _rx) = stream.subscribe();
+        let cache = stream.cache_snapshot();
         assert_eq!(cache.last().unwrap().timestamp, 5040);
         stream.leave();
     }
