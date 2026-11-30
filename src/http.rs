@@ -546,6 +546,9 @@ where
             crate::audit::log(&caller, &role, "tenant.delete", name, removed);
             json!({"code":0,"removed":removed})
         }
+        "/dashboard" => {
+            return respond_text(&mut socket, 200, "text/html; charset=utf-8", DASHBOARD_HTML).await;
+        }
         "/api/system/info" => {
             let list = state.streams.list();
             let subscribers: u64 = list
@@ -1635,3 +1638,5 @@ fn http_sndbuf() -> usize {
             .unwrap_or(64 * 1024)
     })
 }
+
+const DASHBOARD_HTML: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>m7s dashboard</title><style>body{font-family:system-ui;margin:2rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:.4rem;text-align:left}</style></head><body><h1>m7s dashboard</h1><p id="summary">loading...</p><table><thead><tr><th>app</th><th>name</th><th>subscribers</th><th>bytes</th><th>p99 us</th></tr></thead><tbody id="rows"></tbody></table><script>async function load(){const r=await fetch('/api/streams');const j=await r.json();const s=(j.data&&j.data.streams)||[];const subs=s.reduce((a,x)=>a+(x.subscribers||0),0);document.getElementById('summary').textContent=`streams=${s.length} subscribers=${subs}`;document.getElementById('rows').innerHTML=s.map(x=>`<tr><td>${x.app}</td><td>${x.name}</td><td>${x.subscribers}</td><td>${x.bytes}</td><td>${x.latency_p99_us||0}</td></tr>`).join('')}load();setInterval(load,5000)</script></body></html>"#;
