@@ -230,6 +230,44 @@ where
             Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
         };
     }
+    if path == "/api/record/list" {
+        let root = std::path::Path::new("data/mp4");
+        let mut list = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(root) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().and_then(|v| v.to_str()) != Some("mp4") {
+                    continue;
+                }
+                let meta = match e.metadata() { Ok(m) => m, Err(_) => continue };
+                list.push(json!({
+                    "path": p.display().to_string(),
+                    "size": meta.len(),
+                    "modified": meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0),
+                }));
+            }
+        }
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
+    }
+    if path == "/api/record/download" {
+        let rel = target.split_once('?').and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("path="))).unwrap_or("");
+        let Some(p) = safe_record_path(rel) else {
+            return respond_text(&mut socket, 404, "text/plain", "not found").await;
+        };
+        let data = match std::fs::read(&p) { Ok(d) => d, Err(_) => return respond_text(&mut socket, 404, "text/plain", "not found").await };
+        let header = format!("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", data.len());
+        socket.write_all(header.as_bytes()).await?;
+        socket.write_all(&data).await?;
+        return Ok(());
+    }
+    if path == "/api/record/delete" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let rel = target.split_once('?').and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("path="))).unwrap_or("");
+        let ok = safe_record_path(rel).map(|p| std::fs::remove_file(p).is_ok()).unwrap_or(false);
+        return respond_json(&mut socket, 200, &json!({"code":0,"removed":ok})).await;
+    }
     if path == "/api/stream/alias/list" {
         return respond_json(&mut socket, 200, &json!({"code":0,"data":state.streams.aliases()})).await;
     }
@@ -1776,6 +1814,12 @@ fn http_sndbuf() -> usize {
             .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(64 * 1024)
     })
+}
+
+fn safe_record_path(rel: &str) -> Option<std::path::PathBuf> {
+    let root = std::fs::canonicalize("data/mp4").ok()?;
+    let p = root.join(rel).canonicalize().ok()?;
+    (p.starts_with(&root) && p.is_file()).then_some(p)
 }
 
 async fn serve_annexb<S>(socket: &mut S, state: &AppState, rest: &str) -> Result<()>

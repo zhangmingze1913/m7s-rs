@@ -233,3 +233,27 @@ ftyp
 ```
 
 这是原生录制首版：同步等待 N 秒后落盘，尚未实现 RecordJob/DB catalog/分片自动切分。
+### P0-3 录制目录 API
+
+新增：
+
+```text
+GET  /api/record/list
+GET  /api/record/download?path=FILE
+POST /api/record/delete?path=FILE
+```
+
+- 列出 `data/mp4/*.mp4`，返回 path/size/modified；
+- 下载带 `video/mp4` 与 Content-Length；
+- 删除做 canonicalize + 前缀校验，防目录穿越。
+
+实测：
+
+```text
+POST fmp4 secs=2 -> data/mp4/live_test_*.mp4 (5465 bytes)
+GET  record/list -> 2 个文件
+GET  download?path=... -> 200 5465
+POST delete?path=... -> removed=true
+```
+
+仍缺：RecordJob ID、DB 表、自动分片、event 模式。
