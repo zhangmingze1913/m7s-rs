@@ -2120,3 +2120,17 @@ lib 65 passed
 - ffmpeg 解码 exit=0。
 
 注意：HEVC 的 `type=mp4` 实际是 fMP4 容器，不是传统单 moov box。
+### H265 HLS 录制
+
+`/api/record/start?type=hls` 对 HEVC 流：
+
+- 依赖 HEVC TS Segmenter；
+- 输出 TS 分段 + VOD playlist；
+- 单段 ffmpeg 解码 exit=0。
+
+实测：
+
+```text
+dir=data/hls/live_hevc_*
+seg-*.ts -> ffmpeg -f null -> exit=0
+```
