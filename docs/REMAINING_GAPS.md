@@ -127,3 +127,12 @@ seg-3.ts -> ffmpeg 识别 hevc + aac
 ```
 
 结论：Linux 容器可构建/运行/播放；大规模压测需容器网络或 K8s 内直连。
+## 全 workspace 测试
+
+```text
+cargo test --workspace
+```
+
+结果：所有 crate 测试通过（lib 68 passed，GB28181 33 passed 等）。
+
+K8s：本机无 kubectl/集群，暂不能多机复测。
