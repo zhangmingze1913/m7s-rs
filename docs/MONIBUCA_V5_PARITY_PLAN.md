@@ -370,3 +370,21 @@ fmp4/list/live/test -> 2 条
 ```
 
 路由顺序需先于 `/api/record/fmp4/{app}/{name}` 匹配，否则会被录制入口拦截。
+### P0-3 分片按 IDR 对齐
+
+分片不再固定 2s 切，而是在 >=2s 后的下一个关键帧前 flush：
+
+```text
+分发片只在下个 IDR 到达时结束
+下一片从 IDR 开始
+```
+
+实测 6s：
+
+```text
+id=1 duration=3213 size=6250
+id=2 duration=2336 size=3145
+id=3 duration=283  size=1500（停止时尾片）
+```
+
+段边界与关键帧对齐，尾片可能很短。

@@ -77,20 +77,23 @@ async fn record_segmented(
         if stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
             break;
         }
-        if Instant::now() >= next_flush {
-            if let Ok(path) = pack_write(&tags, app, name) {
-                let end = crate::time::now_ms() as u64;
-                let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                if let Some(db) = crate::meta_db::global() {
-                    let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "fmp4", seg_start, end, size);
-                }
-            }
-            tags.retain(|t| (t.tag_type == 9 || t.tag_type == 8) && t.data.len() > 1 && t.data[1] == 0);
-            seg_start = crate::time::now_ms() as u64;
-            next_flush = Instant::now() + Duration::from_secs(2);
-        }
         match timeout(Duration::from_millis(200), rx.recv()).await {
-            Ok(Ok(tag)) => tags.push(tag),
+            Ok(Ok(tag)) => {
+                let key = tag.tag_type == 9 && tag.data.len() > 5 && tag.data[1] == 1 && tag.data[0] >> 4 == 1;
+                if key && Instant::now() >= next_flush {
+                    if let Ok(path) = pack_write(&tags, app, name) {
+                        let end = crate::time::now_ms() as u64;
+                        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                        if let Some(db) = crate::meta_db::global() {
+                            let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "fmp4", seg_start, end, size);
+                        }
+                    }
+                    tags.retain(|t| (t.tag_type == 9 || t.tag_type == 8) && t.data.len() > 1 && t.data[1] == 0);
+                    seg_start = crate::time::now_ms() as u64;
+                    next_flush = Instant::now() + Duration::from_secs(2);
+                }
+                tags.push(tag);
+            }
             Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
             _ => {}
         }
