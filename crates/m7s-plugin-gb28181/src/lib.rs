@@ -156,12 +156,12 @@ impl GbState {
     }
 
     /// Send INVITE with SDP, ACK a 200 response and remember the dialog.
-    async fn invite_with_sdp(&self, device_id: &str, sdp: &str, mode: &str) -> Result<()> {
+    async fn invite_with_sdp(&self, device_id: &str, sdp: &str, mode: &str) -> Result<Option<String>> {
         let resp = self.send_sip_resp(device_id, "INVITE", "application/sdp", sdp).await?;
         *self.last_invite.write().unwrap_or_else(|e| e.into_inner()) = mode.to_string();
-        let Some(resp) = resp else { return Ok(()) };
+        let Some(resp) = resp else { return Ok(None) };
         if !resp.lines().next().unwrap_or("").contains(" 200 ") {
-            return Ok(());
+            return Ok(None);
         }
         let contact = header_value(&resp, "Contact")
             .or_else(|| {
@@ -192,7 +192,7 @@ impl GbState {
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .insert(device_id.to_string(), InviteDialog { contact, from, to, call_id, from_tag });
-        Ok(())
+        Ok(Some(resp))
     }
 
     pub async fn send_invite(&self, device_id: &str, stream: &str) -> Result<()> {
@@ -203,7 +203,7 @@ impl GbState {
             self.media_port,
             stream.split('@').last().unwrap_or("0000000001")
         );
-        self.invite_with_sdp(device_id, &sdp, "Live").await
+        self.invite_with_sdp(device_id, &sdp, "Live").await.map(|_| ())
     }
 
     /// Start an audio broadcast (Talk) to a device.
@@ -213,7 +213,37 @@ impl GbState {
             "v=0\r\no={} 0 0 IN IP4 {local}\r\ns=Talk\r\nc=IN IP4 {local}\r\nt=0 0\r\nm=audio {} RTP/AVP 8\r\na=sendonly\r\na=rtpmap:8 PCMA/8000\r\n",
             self.domain, self.media_port
         );
-        self.invite_with_sdp(device_id, &sdp, "Talk").await
+        self.invite_with_sdp(device_id, &sdp, "Talk").await.map(|_| ())
+    }
+
+    /// Send PCMA silence RTP after a Talk INVITE (simple intercom downlink).
+    pub async fn send_broadcast_audio(&self, device_id: &str, secs: u32) -> Result<u32> {
+        let local = std::env::var("M7S_GB_LOCAL_IP").unwrap_or_else(|_| "127.0.0.1".to_string());
+        let sdp = format!(
+            "v=0\r\no={} 0 0 IN IP4 {local}\r\ns=Talk\r\nc=IN IP4 {local}\r\nt=0 0\r\nm=audio {} RTP/AVP 8\r\na=sendonly\r\na=rtpmap:8 PCMA/8000\r\n",
+            self.domain, self.media_port
+        );
+        let resp = self
+            .invite_with_sdp(device_id, &sdp, "Talk")
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("no INVITE response"))?;
+        let (ip, port) = parse_sdp_media(&resp).ok_or_else(|| anyhow::anyhow!("no media in SDP"))?;
+        let target: std::net::SocketAddr = format!("{ip}:{port}").parse().map_err(|_| anyhow::anyhow!("bad media addr"))?;
+        let socket = UdpSocket::bind("0.0.0.0:0").await?;
+        let packets = secs.clamp(1, 60) * 50;
+        for i in 0..packets {
+            let seq = (i % 65536) as u16;
+            let ts = i * 160;
+            let mut pkt = Vec::with_capacity(13);
+            pkt.extend_from_slice(&[0x80, 0x08]);
+            pkt.extend_from_slice(&seq.to_be_bytes());
+            pkt.extend_from_slice(&ts.to_be_bytes());
+            pkt.extend_from_slice(&0x6d37735fu32.to_be_bytes());
+            pkt.push(0xd5); // PCMA silence
+            socket.send_to(&pkt, target).await?;
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        Ok(packets)
     }
 
     /// Start playback of a recorded range on a device.
@@ -223,7 +253,7 @@ impl GbState {
             "v=0\r\no={} 0 0 IN IP4 {local}\r\ns=Playback\r\nc=IN IP4 {local}\r\nt={start} {end}\r\nm=video {} RTP/AVP 96\r\na=recvonly\r\na=rtpmap:96 PS/90000\r\na=downloadspeed:1\r\n",
             self.domain, self.media_port
         );
-        self.invite_with_sdp(device_id, &sdp, "Playback").await
+        self.invite_with_sdp(device_id, &sdp, "Playback").await.map(|_| ())
     }
 
     /// Send BYE for the remembered dialog.
@@ -1540,6 +1570,19 @@ fn header_value(response: &str, name: &str) -> Option<String> {
         }
     })
 }
+
+fn parse_sdp_media(response: &str) -> Option<(String, u16)> {
+    let mut ip = None;
+    let mut port = None;
+    for line in response.lines() {
+        if let Some(rest) = line.trim().strip_prefix("c=IN IP4 ") {
+            ip = Some(rest.split('/').next()?.to_string());
+        } else if let Some(rest) = line.trim().strip_prefix("m=audio ") {
+            port = rest.split_whitespace().next()?.parse::<u16>().ok();
+        }
+    }
+    Some((ip?, port?))
+}
 fn parse_sip_addr(contact: &str) -> Option<std::net::SocketAddr> {
     let contact = contact.trim().trim_start_matches('<').trim_end_matches('>');
     let rest = contact.strip_prefix("sip:")?;
@@ -1643,6 +1686,63 @@ mod invite_tests {
             let (n, _) = timeout(Duration::from_secs(3), device.recv_from(&mut buf)).await.unwrap().unwrap();
             let bye = String::from_utf8_lossy(&buf[..n]).to_string();
             assert!(bye.starts_with("BYE "), "{bye}");
+        });
+    }
+}
+
+#[cfg(test)]
+mod broadcast_tests {
+    use super::*;
+    use tokio::time::{Duration, timeout};
+    struct Null;
+    impl StreamApi for Null {
+        fn stream(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> { None }
+        fn get(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> { None }
+        fn list(&self) -> Vec<m7s_sdk::StreamInfo> { Vec::new() }
+        fn count(&self) -> usize { 0 }
+    }
+    fn null_streams() -> Arc<dyn StreamApi> { Arc::new(Null) }
+    #[test]
+    fn broadcast_audio_sends_rtp() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let listener = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let state = GbState::new("3402000000", "", 30000, null_streams());
+            tokio::spawn(run(listener, state.clone()));
+            let device = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let device_addr = device.local_addr().unwrap();
+            let register = format!("REGISTER sip:3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:34020000001320000001@3402000000>;tag=x\r\nTo: <sip:34020000001320000001@3402000000>\r\nCall-ID: 1\r\nCSeq: 1 REGISTER\r\nContact: <sip:34020000001320000001@{device_addr}>\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n");
+            device.send_to(register.as_bytes(), addr).await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = timeout(Duration::from_secs(2), device.recv_from(&mut buf)).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let send = tokio::spawn({
+                let state = state.clone();
+                async move { state.send_broadcast_audio("34020000001320000001", 1).await }
+            });
+            let (n, peer) = timeout(Duration::from_secs(2), device.recv_from(&mut buf)).await.unwrap().unwrap();
+            let invite = String::from_utf8_lossy(&buf[..n]).to_string();
+            let call_id = header_value(&invite, "Call-ID").unwrap();
+            let from = header_value(&invite, "From").unwrap();
+            let to = header_value(&invite, "To").unwrap();
+            let via = header_value(&invite, "Via").unwrap();
+            let ok = format!("SIP/2.0 200 OK\r\nVia: {via}\r\nFrom: {from}\r\nTo: {to};tag=d1\r\nCall-ID: {call_id}\r\nCSeq: 2 INVITE\r\nContact: <sip:34020000001320000001@{device_addr}>\r\nContent-Type: application/sdp\r\nContent-Length: 60\r\n\r\nv=0\r\nc=IN IP4 127.0.0.1\r\nm=audio {} RTP/AVP 8\r\n", device_addr.port());
+            device.send_to(ok.as_bytes(), peer).await.unwrap();
+            let packets = send.await.unwrap().unwrap();
+            assert_eq!(packets, 50);
+            let mut got_rtp = false;
+            for _ in 0..5 {
+                let (n, _) = timeout(Duration::from_secs(2), device.recv_from(&mut buf)).await.unwrap().unwrap();
+                if buf[0] == 0x80 && n == 13 {
+                    got_rtp = true;
+                    break;
+                }
+            }
+            assert!(got_rtp);
         });
     }
 }

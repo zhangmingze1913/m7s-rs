@@ -817,6 +817,21 @@ where
             None => respond_text(&mut socket, 404, "text/plain", "gb28181 disabled").await,
         };
     }
+    if path == "/api/gb28181/broadcast/audio" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let device = q.split('&').find_map(|kv| kv.strip_prefix("device=")).unwrap_or("");
+        let secs = q.split('&').find_map(|kv| kv.strip_prefix("secs=")).and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
+        return match crate::gb_state() {
+            Some(s) => match s.send_broadcast_audio(device, secs).await {
+                Ok(packets) => respond_json(&mut socket, 200, &json!({"code":0,"packets":packets})).await,
+                Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
+            },
+            None => respond_json(&mut socket, 400, &json!({"code":400,"message":"gb28181 disabled"})).await,
+        };
+    }
     if path == "/api/gb28181/playback/invite" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;

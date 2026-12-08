@@ -1368,3 +1368,18 @@ a=downloadspeed:1
 ```
 
 复用 invite_with_sdp（INVITE/Digest/ACK/dialog）。
+### P0-4 GB28181 语音 RTP 下发
+
+- `send_broadcast_audio(device, secs)`：
+  - Talk INVITE + ACK；
+  - 解析 200 OK SDP 的 `c=IN IP4` / `m=audio PORT`；
+  - 每 20ms 发送 PCMA 静音 RTP（PT=8，13 字节）；
+- `POST /api/gb28181/broadcast/audio?device=&secs=`。
+
+测试 `broadcast_audio_sends_rtp`：
+
+```text
+INVITE -> 200 SDP -> ACK -> 50 个 RTP 包
+broadcast_audio_sends_rtp ... ok
+m7s-plugin-gb28181: 33 passed
+```
