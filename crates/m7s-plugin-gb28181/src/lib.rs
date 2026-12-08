@@ -133,6 +133,14 @@ impl GbState {
         }
     }
 
+    /// Send a Catalog query to a device.
+    pub async fn send_catalog(&self, device_id: &str, sn: &str) -> Result<()> {
+        let body = format!(
+            "<?xml version=\"1.0\"?>\n<Query><CmdType>Catalog</CmdType><SN>{sn}</SN><DeviceID>{device_id}</DeviceID></Query>"
+        );
+        self.send_sip(device_id, "MESSAGE", "Application/MANSCDP+xml", &body).await
+    }
+
     /// Send a PTZ control MESSAGE to a registered device (no digest auth yet).
     pub async fn send_ptz(&self, device_id: &str, cmd: &str) -> Result<()> {
         let body = format!(

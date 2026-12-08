@@ -765,6 +765,22 @@ where
             None => respond_json(&mut socket, 200, &json!({"code":0,"last":null})).await,
         };
     }
+    if path == "/api/gb28181/catalog" {
+        if method == "POST" {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let device = q.split('&').find_map(|kv| kv.strip_prefix("device=")).unwrap_or("");
+            let sn = q.split('&').find_map(|kv| kv.strip_prefix("sn=")).unwrap_or("1");
+            if !device.is_empty() {
+                if let Some(s) = crate::gb_state() {
+                    if let Err(e) = s.send_catalog(device, sn).await {
+                        return respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await;
+                    }
+                }
+            }
+            return respond_json(&mut socket, 200, &json!({"code":0,"device":device,"sn":sn})).await;
+        }
+        return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+    }
     if path == "/api/gb28181/bye" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;

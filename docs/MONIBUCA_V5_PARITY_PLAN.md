@@ -1289,3 +1289,9 @@ test transcode v4l2 webrtc webtransport
 INVITE -> 401 -> INVITE+Digest -> 200 OK -> ACK -> BYE
 30 passed
 ```
+### P0-4 GB28181 Catalog 查询下发
+
+- `GbState::send_catalog(device, sn)` 发送 MANSCDP Catalog Query；
+- `POST /api/gb28181/catalog?device=&sn=1` 触发。
+
+限制：未实现响应解析/通道入库，未用真实设备验证。
