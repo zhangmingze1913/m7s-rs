@@ -207,3 +207,29 @@ GET /api/stream/info/live/alias -> 返回 live/test 的流信息
 ### P0-1 补充：v5 系统/摘要路由
 
 新增 `/api/sysinfo`（兼容 /api/system/info）和 `/api/summary`，返回 streams/subscribers/bytes 及 cpus/os/arch/version。实测 200。
+
+## P0-3 原生 fMP4 录制（首版）
+
+新增：
+
+```text
+POST /api/record/fmp4/{app}/{name}?secs=N
+```
+
+实现：
+
+- 订阅 Stream，收集 cache + 实时 FLV tag；
+- 使用 `src/fmp4.rs` 的 `pack_av_all` / `pack_all`；
+- 写 init segment + media segments 到 `data/mp4/`；
+- 不依赖 ffmpeg/RTSP。
+
+实测：
+
+```text
+POST /api/record/fmp4/live/test?secs=3
+{"code":0,"path":"data/mp4/live_test_...mp4"}
+size=6430
+ftyp
+```
+
+这是原生录制首版：同步等待 N 秒后落盘，尚未实现 RecordJob/DB catalog/分片自动切分。
