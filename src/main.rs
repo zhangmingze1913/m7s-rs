@@ -91,6 +91,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     m7s_rs::onvif_api::restore();
     let streams = StreamManager::new(cfg.server.gop_cache);
     m7s_rs::pull_proxy::restore(&streams);
+    m7s_rs::push_proxy::restore(&streams);
     let cluster = Cluster::new(cfg.cluster.clone(), streams.clone());
     let hls = HlsManager::new(streams.clone(), cfg.hls.clone());
     let recorder = RecordManager::new(streams.clone(), cfg.record.clone());

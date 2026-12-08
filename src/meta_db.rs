@@ -109,10 +109,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!("m7s-migrate-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 7);
+        assert_eq!(db.schema_version(), 8);
         drop(db);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 7);
+        assert_eq!(db.schema_version(), 8);
         db.upsert_stream("live/m", "live", "m", 1, 1).unwrap();
         assert_eq!(db.list_streams().unwrap().len(), 1);
         let _ = std::fs::remove_file(path);
@@ -232,6 +232,19 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
         conn.pragma_update(None, "user_version", 7)
+            .map_err(|e| e.to_string())?;
+    }
+    if version < 8 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS m7s_push_proxies (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 url TEXT NOT NULL,
+                 stream TEXT NOT NULL,
+                 created_ms INTEGER NOT NULL
+             );",
+        )
+        .map_err(|e| e.to_string())?;
+        conn.pragma_update(None, "user_version", 8)
             .map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -411,6 +424,34 @@ impl MetaDb {
     pub fn delete_onvif(&self, endpoint: &str) -> Result<(), String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         c.execute("DELETE FROM m7s_onvif_devices WHERE endpoint=?1", [endpoint])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn insert_push_proxy(&self, url: &str, stream: &str) -> Result<(), String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.execute(
+            "INSERT INTO m7s_push_proxies(url,stream,created_ms) VALUES(?1,?2,?3)",
+            params![url, stream, crate::time::now_ms()],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_push_proxies(&self) -> Result<Vec<ProxyRow>, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = c
+            .prepare("SELECT url,stream FROM m7s_push_proxies ORDER BY id")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn delete_push_proxy(&self, stream: &str) -> Result<(), String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.execute("DELETE FROM m7s_push_proxies WHERE stream=?1", [stream])
             .map_err(|e| e.to_string())?;
         Ok(())
     }

@@ -118,9 +118,13 @@ async fn run(stream: Arc<crate::stream::Stream>, url: String, name: String) -> a
 pub fn start(streams: &crate::stream::StreamManager, app: &str, name: &str, url: &str) -> Option<u64> {
     let stream = streams.get(app, name)?;
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let stream_path = format!("{app}/{name}");
+    if let Some(db) = crate::meta_db::global() {
+        let _ = db.insert_push_proxy(url, &stream_path);
+    }
     let info = PushProxy {
         id,
-        stream: format!("{app}/{name}"),
+        stream: stream_path,
         url: url.to_string(),
         started: crate::time::now_ms() as u64,
         status: "running".to_string(),
@@ -128,10 +132,12 @@ pub fn start(streams: &crate::stream::StreamManager, app: &str, name: &str, url:
     let url = url.to_string();
     let target = name.to_string();
     let task = tokio::spawn(async move {
-        if let Err(e) = run(stream, url.clone(), target).await {
-            log::warn!("push {id} {url}: {e:#}");
+        loop {
+            if let Err(e) = run(stream.clone(), url.clone(), target.clone()).await {
+                log::warn!("push {id} {url}: {e:#}");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         }
-        map().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     });
     map().lock().unwrap_or_else(|e| e.into_inner()).insert(id, Entry { info, task });
     Some(id)
@@ -146,8 +152,26 @@ pub fn stop(id: u64) -> bool {
     match entry {
         Some(e) => {
             e.task.abort();
+            if let Some(db) = crate::meta_db::global() {
+                let _ = db.delete_push_proxy(&e.info.stream);
+            }
             true
         }
         None => false,
+    }
+}
+
+/// Restart persisted push proxies at startup.
+pub fn restore(streams: &crate::stream::StreamManager) {
+    let Some(db) = crate::meta_db::global() else {
+        return;
+    };
+    let Ok(rows) = db.list_push_proxies() else {
+        return;
+    };
+    for (url, stream) in rows {
+        if let Some((app, name)) = stream.split_once('/') {
+            let _ = start(streams, app, name, &url);
+        }
     }
 }

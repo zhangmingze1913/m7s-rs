@@ -870,3 +870,12 @@ GET /api/streams:
 ```
 
 目标流已真实创建并收到数据。
+### P0-4 推流代理重连/持久化
+
+- push 任务改为 3s 退避循环重连；
+- schema v8 增加 `m7s_push_proxies(url,stream,created_ms)`；
+- start 写 DB，stop 删 DB；
+- 启动时 `push_proxy::restore`。
+
+限制：restore 仅当源流已存在时才能启动代理；源流未就绪时需后续按需拉起。
+meta_db 单测 2 passed（schema 8）。
