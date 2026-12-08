@@ -747,6 +747,18 @@ where
         };
     }
     if path == "/api/gb28181/invite" {
+        if method == "POST" {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let device = q.split('&').find_map(|kv| kv.strip_prefix("device=")).unwrap_or("");
+            let stream = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("live/test");
+            if !device.is_empty() {
+                if let Some(s) = crate::gb_state() {
+                    if let Err(e) = s.send_invite(device, stream).await {
+                        return respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await;
+                    }
+                }
+            }
+        }
         return match crate::gb_state() {
             Some(s) => respond_json(&mut socket, 200, &json!({"code":0,"last":s.last_invite()})).await,
             None => respond_json(&mut socket, 200, &json!({"code":0,"last":""})).await,

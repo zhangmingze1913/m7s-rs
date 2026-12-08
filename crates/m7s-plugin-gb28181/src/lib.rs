@@ -124,6 +124,29 @@ impl GbState {
 
     /// Send a PTZ control MESSAGE to a registered device (no digest auth yet).
     pub async fn send_ptz(&self, device_id: &str, cmd: &str) -> Result<()> {
+        let body = format!(
+            "<?xml version=\"1.0\"?>\n<Control><CmdType>DeviceControl</CmdType><SN>1</SN><DeviceID>{device_id}</DeviceID><PTZCmd>{cmd}</PTZCmd></Control>"
+        );
+        self.send_sip(device_id, "MESSAGE", "Application/MANSCDP+xml", &body).await?;
+        self.set_ptz_cmd(cmd);
+        Ok(())
+    }
+
+    /// Send an INVITE for a live PS/RTP stream (no digest auth yet).
+    pub async fn send_invite(&self, device_id: &str, stream: &str) -> Result<()> {
+        let local = std::env::var("M7S_GB_LOCAL_IP").unwrap_or_else(|_| "127.0.0.1".to_string());
+        let sdp = format!(
+            "v=0\r\no={} 0 0 IN IP4 {local}\r\ns=Play\r\nc=IN IP4 {local}\r\nt=0 0\r\nm=video {} RTP/AVP 96\r\na=recvonly\r\na=rtpmap:96 PS/90000\r\ny={}\r\n",
+            self.domain,
+            self.media_port,
+            stream.split('@').last().unwrap_or("0000000001")
+        );
+        self.send_sip(device_id, "INVITE", "application/sdp", &sdp).await?;
+        *self.last_invite.write().unwrap_or_else(|e| e.into_inner()) = "Live".to_string();
+        Ok(())
+    }
+
+    async fn send_sip(&self, device_id: &str, method: &str, ctype: &str, body: &str) -> Result<()> {
         let contact = {
             let devices = self.devices.read().unwrap_or_else(|e| e.into_inner());
             devices
@@ -133,13 +156,10 @@ impl GbState {
         };
         let addr = parse_sip_addr(&contact).ok_or_else(|| anyhow::anyhow!("bad contact"))?;
         let socket = UdpSocket::bind("0.0.0.0:0").await?;
-        let body = format!(
-            "<?xml version=\"1.0\"?>\n<Control><CmdType>DeviceControl</CmdType><SN>1</SN><DeviceID>{device_id}</DeviceID><PTZCmd>{cmd}</PTZCmd></Control>"
-        );
         let branch = format!("z9hG4bK{}", now_ms());
         let call_id = format!("{}@{}", now_ms(), self.domain);
         let msg = format!(
-            "MESSAGE {contact} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch}\r\nFrom: <sip:{}@{}>;tag={}\r\nTo: <{contact}>\r\nCall-ID: {call_id}\r\nCSeq: 1 MESSAGE\r\nContent-Type: Application/MANSCDP+xml\r\nMax-Forwards: 70\r\nContent-Length: {}\r\n\r\n{body}",
+            "{method} {contact} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch}\r\nFrom: <sip:{}@{}>;tag={}\r\nTo: <{contact}>\r\nCall-ID: {call_id}\r\nCSeq: 1 {method}\r\nContent-Type: {ctype}\r\nMax-Forwards: 70\r\nContent-Length: {}\r\n\r\n{body}",
             socket.local_addr()?,
             self.domain,
             self.domain,
@@ -147,7 +167,6 @@ impl GbState {
             body.len()
         );
         socket.send_to(msg.as_bytes(), addr).await?;
-        self.set_ptz_cmd(cmd);
         Ok(())
     }
 

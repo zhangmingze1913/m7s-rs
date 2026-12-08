@@ -1143,3 +1143,12 @@ sip_tests::parses_contact ... ok
 ```
 
 限制：未实现 401 Digest 认证、无响应跟踪、无 INVITE 下发。
+### P0-4 GB28181 SIP INVITE 下发（首版）
+
+- `GbState::send_invite(device_id, stream)`：
+  - 生成 PS/RTP SDP；
+  - SIP INVITE 发送到设备 contact；
+  - 设置 last_invite=Live；
+- `POST /api/gb28181/invite?device=&stream=` 触发。
+
+限制：未实现 Digest 认证、ACK/Bye 状态机、响应跟踪；未用真实设备验证。
