@@ -2215,3 +2215,20 @@ exit=0
 ```
 
 - lib 66 passed。
+### AV1 fMP4 HLS
+
+- 解析 Enhanced-RTMP `av01`：
+  - 配置 tag -> AV1CodecConfigurationRecord；
+  - coded tag -> OBU 序列；
+- fMP4 init 使用 `av01/av1C`；
+- `/fmp4/{app}/{name}/av.m3u8` 输出 AV1。
+
+实测：
+
+```text
+ffmpeg AV1 FLV -> RTMP live/av1
+init+segment -> ffmpeg:
+  Video: av1 (High) (av01)
+exit=0
+lib 67 passed
+```

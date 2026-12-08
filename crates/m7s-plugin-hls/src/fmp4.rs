@@ -192,6 +192,11 @@ pub fn init_segment_hevc(hvcc: &[u8], width: u16, height: u16, timescale: u32) -
     init_video(b"hvc1", &boxed(b"hvcC", hvcc), width, height, timescale)
 }
 
+/// AV1 video init segment. `av1c` is an AV1CodecConfigurationRecord payload.
+pub fn init_segment_av1(av1c: &[u8], width: u16, height: u16, timescale: u32) -> Vec<u8> {
+    init_video(b"av01", &boxed(b"av1C", av1c), width, height, timescale)
+}
+
 pub fn media_segment(sequence: u32, base_time: u64, samples: &[Sample], timescale: u32) -> Vec<u8> {
     let mut trun = Vec::new();
     trun.extend_from_slice(&be32(samples.len() as u32));

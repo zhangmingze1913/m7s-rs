@@ -1,7 +1,7 @@
 //! On-demand fMP4 pack from the current GOP cache (video-only).
 
 use m7s_codec::FlvTag;
-use m7s_plugin_hls::fmp4::{Sample, init_segment, init_segment_av_hevc, media_segment};
+use m7s_plugin_hls::fmp4::{Sample, init_segment, init_segment_av_hevc, init_segment_av1, media_segment};
 
 pub struct Part {
     pub data: Vec<u8>,
@@ -291,6 +291,69 @@ pub fn pack_mp4_hevc(tags: &[FlvTag]) -> Option<Vec<u8>> {
     out.extend_from_slice(&mdat);
     Some(out)
 }
+
+fn av1_config(tags: &[FlvTag]) -> Option<Vec<u8>> {
+    tags.iter().find_map(|t| {
+        if t.tag_type != 9 || t.data.len() < 10 || t.data[0] & 0x80 == 0 || t.data[0] & 1 != 0 {
+            return None;
+        }
+        if &t.data[1..5] != b"av01" {
+            return None;
+        }
+        let cfg = &t.data[5..];
+        (cfg.len() >= 4 && cfg[0] & 0x80 != 0).then(|| cfg.to_vec())
+    })
+}
+
+fn av1_sample(tag: &FlvTag) -> Option<Sample> {
+    if tag.tag_type != 9 || tag.data.len() < 8 || tag.data[0] & 0x80 == 0 || tag.data[0] & 1 == 0 {
+        return None;
+    }
+    if &tag.data[1..5] != b"av01" {
+        return None;
+    }
+    Some(Sample { data: tag.data[5..].to_vec(), duration: 0, key: true })
+}
+
+pub fn pack_all_av1(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
+    let av1c = av1_config(tags)?;
+    let mut samples = Vec::new();
+    for (i, tag) in tags.iter().enumerate() {
+        let Some(mut s) = av1_sample(tag) else { continue };
+        let next = tags
+            .get(i + 1)
+            .filter(|t| t.tag_type == 9)
+            .map(|t| t.timestamp)
+            .unwrap_or(tag.timestamp + 40);
+        s.duration = next.saturating_sub(tag.timestamp).max(1) * 90;
+        samples.push(s);
+    }
+    if samples.is_empty() {
+        return None;
+    }
+    let init = init_segment_av1(&av1c, 320, 240, 90_000);
+    let mut segs = Vec::new();
+    let mut cur: Vec<Sample> = Vec::new();
+    let mut base = 0u64;
+    let mut seq = 1u32;
+    for s in samples {
+        if cur.len() >= 50 {
+            let total: u32 = cur.iter().map(|x| x.duration).sum();
+            let data = media_segment(seq, base, &cur, 90_000);
+            segs.push(Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() });
+            base += total as u64;
+            seq += 1;
+            cur.clear();
+        }
+        cur.push(s);
+    }
+    if !cur.is_empty() {
+        let total: u32 = cur.iter().map(|x| x.duration).sum();
+        let data = media_segment(seq, base, &cur, 90_000);
+        segs.push(Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() });
+    }
+    Some((init, segs))
+}
 pub fn pack_all_hevc(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
     let hvcc = hevc_config(tags)?;
     let mut samples = Vec::new();
@@ -313,6 +376,9 @@ pub fn pack_all_hevc(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
     Some((init, vec![Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() }]))
 }
 pub fn pack_all(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
+    if av1_config(tags).is_some() {
+        return pack_all_av1(tags);
+    }
     if hevc_config(tags).is_some() {
         return pack_all_hevc(tags);
     }
@@ -523,6 +589,11 @@ fn pack_av_all_hevc(tags: &[FlvTag], hvcc: &[u8]) -> Option<(Vec<u8>, Vec<AvSegm
 }
 
 pub fn pack_av_all(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<AvSegment>)> {
+    if av1_config(tags).is_some() {
+        let (init, segs) = pack_all_av1(tags)?;
+        let segs = segs.into_iter().map(|s| (s.data, s.duration)).collect();
+        return Some((init, segs));
+    }
     if let Some(hvcc) = hevc_config(tags) {
         return pack_av_all_hevc(tags, &hvcc);
     }
@@ -713,6 +784,17 @@ mod tests {
         assert!(mp4.windows(4).any(|w| w == b"moov"));
         assert!(mp4.windows(4).any(|w| w == b"stco"));
         assert!(mp4.windows(4).any(|w| w == b"mdat"));
+    }
+
+    #[test]
+    fn av1_pack_boxes() {
+        let cfg = vec![0x90, b'a', b'v', b'0', b'1', 0x81, 0x20, 0, 0, 0x0a, 0x0d];
+        let sample = vec![0x91, b'a', b'v', b'0', b'1', 0x12, 0x00, 0x0a, 0x0d, 0x20];
+        let tags = vec![FlvTag::new(9, 0, cfg), FlvTag::new(9, 40, sample)];
+        let (init, segs) = pack_all_av1(&tags).expect("av1");
+        assert!(init.windows(4).any(|w| w == b"av01"));
+        assert!(init.windows(4).any(|w| w == b"av1C"));
+        assert!(!segs.is_empty());
     }
 
     #[test]

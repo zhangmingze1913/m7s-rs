@@ -8,7 +8,7 @@
 | # | 缺口 | v5 参考 | 当前 | 验收标准 |
 |---|---|---|---|---|
 | P0-1 | H265/HEVC 录制与 HLS/fMP4 | `plugin/mp4`、`plugin/hls` | 已完成（含传统 MP4 box） | 推送 HEVC 流，录出可播放 MP4/HLS |
-| P0-2 | AV1/VP9/VP8 | `plugin/webrtc`、`hls` | 缺失 | 至少 WebRTC/HLS 一种链路可播 |
+| P0-2 | AV1/VP9/VP8 | `plugin/webrtc`、`hls` | AV1 fMP4 HLS 已通 | 至少 WebRTC/HLS 一种链路可播 |
 | P0-3 | Opus/ALaw/ULaw | `plugin/webrtc`、`rtmp` | 仅 AAC | 音频 codec 协商 + 录播 |
 | P0-4 | GB28181 真实设备 | `plugin/gb28181` | loopback 验证 | 真实 IPC 注册/Catalog/点播/PTZ |
 | P0-5 | 海康 SDK 接入 | `plugin/hiksdk` | 缺失 | 设备预览/回放 |
