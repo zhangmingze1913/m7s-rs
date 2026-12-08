@@ -25,20 +25,25 @@ pub fn start_fmp4(
         .unwrap_or_else(|e| e.into_inner())
         .insert(id, stop.clone());
     tokio::spawn(async move {
-        let start = crate::time::now_ms() as u64;
-        if let Ok(path) = record_fmp4_until(&streams, &app, &name, secs, Some(stop)).await {
-            let end = crate::time::now_ms() as u64;
-            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            if let Some(db) = crate::meta_db::global() {
-                let _ = db.insert_record(
-                    &format!("{app}/{name}"),
-                    &path.display().to_string(),
-                    "fmp4",
-                    start,
-                    end,
-                    size,
-                );
+        let mut left = secs.clamp(1, 3600);
+        while left > 0 && !stop.load(Ordering::Relaxed) {
+            let chunk = left.min(2);
+            let start = crate::time::now_ms() as u64;
+            if let Ok(path) = record_fmp4_until(&streams, &app, &name, chunk, Some(stop.clone())).await {
+                let end = crate::time::now_ms() as u64;
+                let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                if let Some(db) = crate::meta_db::global() {
+                    let _ = db.insert_record(
+                        &format!("{app}/{name}"),
+                        &path.display().to_string(),
+                        "fmp4",
+                        start,
+                        end,
+                        size,
+                    );
+                }
             }
+            left -= chunk;
         }
         jobs()
             .lock()

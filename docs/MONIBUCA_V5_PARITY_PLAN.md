@@ -318,3 +318,21 @@ download?id=1 -> 200 5500
 delete?id=1 -> {"removed":true}
 list -> []
 ```
+### P0-3 自动分片
+
+`/api/record/start` 现在按 2 秒切分（总 secs 可大于 2）：
+
+```text
+start secs=6 -> 3 个 fMP4 分片
+每片一条 m7s_records 行
+```
+
+实测：
+
+```text
+id=1 duration=2008 size=5200
+id=2 duration=2044 size=7025
+id=3 duration=2044 size=8885
+```
+
+限制：每个分片重新订阅，分片边界可能有轻微时间缺口；后续改为单订阅持续 mux。
