@@ -45,6 +45,33 @@ pub fn master_playlist(variants: &[Variant]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use m7s_sdk::Tag;
+
+    #[test]
+    fn segmenter_emits_audio_pid() {
+        let mut seg = Segmenter::new(1);
+        let mut vcfg = vec![0x17, 0, 0, 0, 0, 0x01, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4];
+        vcfg.extend_from_slice(&[0x67, 0x42, 0, 0x1e]);
+        vcfg.push(1);
+        vcfg.extend_from_slice(&[0, 4, 0x68, 0xce, 6, 0xe2]);
+        let mut out = Vec::new();
+        seg.push(&Tag { tag_type: 9, timestamp: 0, data: vcfg }, &mut out);
+        seg.push(&Tag { tag_type: 8, timestamp: 0, data: vec![0xaf, 0, 0x12, 0x10] }, &mut out);
+        let mut key = vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4];
+        key.extend_from_slice(&[0x65, 1, 2, 3]);
+        seg.push(&Tag { tag_type: 9, timestamp: 0, data: key.clone() }, &mut out);
+        seg.push(&Tag { tag_type: 8, timestamp: 100, data: vec![0xaf, 1, 1, 2, 3] }, &mut out);
+        seg.push(&Tag { tag_type: 9, timestamp: 1500, data: key }, &mut out);
+        let data = &out.last().expect("segment").data;
+        let mut audio = 0;
+        for p in data.chunks(188) {
+            if p.len() == 188 && p[0] == 0x47 && (((p[1] as u16 & 0x1f) << 8) | p[2] as u16) == 0x101 {
+                audio += 1;
+            }
+        }
+        assert!(audio > 0, "no audio packets");
+    }
+
     #[test]
     fn renders() {
         let text = playlist(&[PlaylistSegment { seq: 3, duration: 2.0 }], 2);
