@@ -163,7 +163,7 @@ impl HlsManager {
 }
 
 async fn segment_loop(stream: Arc<crate::stream::Stream>, hls: Arc<HlsStream>, target_secs: u64) {
-    let mut reader = stream.tag_reader();
+    let mut reader = stream.tag_reader_all();
     let mut segmenter = m7s_plugin_hls::Segmenter::new(target_secs.max(1));
     loop {
         let mut got = false;

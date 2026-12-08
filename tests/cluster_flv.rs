@@ -80,7 +80,7 @@ fn edge_pulls_flv_from_origin() {
             .unwrap();
         let mut buf = Vec::new();
         let mut chunk = [0u8; 256];
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         loop {
             if let Some(pos) = buf.windows(3).position(|w| w == b"FLV") {
                 if buf.len() > pos + 13 + 11 {

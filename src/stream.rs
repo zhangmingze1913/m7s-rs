@@ -59,10 +59,13 @@ impl LatencySamples {
     }
 }
 
+static NEXT_HUB_ID: AtomicU64 = AtomicU64::new(1);
+
 pub struct Stream {
     pub app: String,
     pub name: String,
     key: String,
+    hub_id: u64,
     metadata: RwLock<Option<SharedTag>>,
     configs: RwLock<Vec<SharedTag>>,
     tx: broadcast::Sender<SharedTag>,
@@ -88,6 +91,7 @@ impl Stream {
         let (tx, _) = broadcast::channel(64);
         Self {
             app: app.to_string(),
+            hub_id: NEXT_HUB_ID.fetch_add(1, Ordering::Relaxed),
             name: name.to_string(),
             key: format!("{app}/{name}"),
             metadata: RwLock::new(None),
@@ -105,6 +109,10 @@ impl Stream {
             dispatcher: crate::dispatcher::Dispatcher::new(150),
             worker_idx: std::sync::OnceLock::new(),
         }
+    }
+
+    pub fn hub_id(&self) -> u64 {
+        self.hub_id
     }
 
     pub fn key(&self) -> String {
@@ -191,6 +199,19 @@ impl Stream {
         out
     }
 
+    /// Full cache without latest-GOP trimming, for VOD/fMP4 playlist logic.
+    pub fn cache_snapshot_all(&self) -> Vec<SharedTag> {
+        let mut out: Vec<SharedTag> = self
+            .configs
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect();
+        out.extend(self.ring.snapshot(self.gop_cache));
+        out
+    }
+
     pub fn ring_reader_latest(&self) -> crate::ring::RingReader<FlvTag> {
         self.subscribers.fetch_add(1, Ordering::Relaxed);
         self.ring.subscribe_latest()
@@ -199,6 +220,14 @@ impl Stream {
     pub fn dispatch_reader(&self) -> crate::dispatcher::DispatchReader {
         self.subscribers.fetch_add(1, Ordering::Relaxed);
         self.dispatcher.subscribe(self.cache_snapshot())
+    }
+
+    /// Full ring backlog (no latest-GOP trimming), for segmenters/recorders.
+    pub fn tag_reader_all(&self) -> Box<dyn m7s_sdk::TagReader> {
+        self.subscribers.fetch_add(1, Ordering::Relaxed);
+        Box::new(StreamTagReaderAll(
+            self.dispatcher.subscribe(self.ring.snapshot(self.gop_cache)),
+        ))
     }
 
     /// Reader for shared hubs that account subscribers per client instead.
@@ -425,6 +454,19 @@ impl m7s_sdk::TagSink for Stream {
 }
 
 struct StreamTagReader(crate::dispatcher::DispatchReader);
+
+struct StreamTagReaderAll(crate::dispatcher::DispatchReader);
+
+impl m7s_sdk::TagReader for StreamTagReaderAll {
+    fn try_next(&mut self) -> Option<m7s_sdk::Tag> {
+        let tag = self.0.try_next()?;
+        Some(m7s_sdk::Tag {
+            tag_type: tag.tag_type,
+            timestamp: tag.timestamp,
+            data: tag.data.clone(),
+        })
+    }
+}
 
 impl m7s_sdk::TagReader for StreamTagReader {
     fn try_next(&mut self) -> Option<m7s_sdk::Tag> {

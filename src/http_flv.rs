@@ -69,7 +69,7 @@ where
     // so a 10-subscriber stream does 10 socket writes instead of 10 task
     // wakeups per tag. Opt-in for A/B; the per-viewer path remains fallback.
     if hub_enabled() {
-        let key = format!("{app}/{name}#{:p}", Arc::as_ptr(&stream));
+        let key = format!("{app}/{name}#{}", stream.hub_id());
         let (closed_tx, closed_rx) = watch::channel(false);
         let (mut read_half, write_half) = tokio::io::split(socket);
         tokio::spawn(async move {
@@ -211,6 +211,7 @@ const HUB_MAX_BUFFER: usize = 1 << 20;
 async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubMsg>) {
     let mut reader = stream.dispatch_reader_uncounted();
     let mut clients: Vec<HubClient> = Vec::new();
+    let mut pending: Vec<u8> = Vec::new();
     let mut sweeper = tokio::time::interval_at(
         tokio::time::Instant::now() + std::time::Duration::from_secs(2),
         std::time::Duration::from_secs(2),
@@ -221,7 +222,29 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
                 match maybe {
                     Some((w, closed)) => {
                         stream.add_subscriber();
-                        clients.push(HubClient { w, out: Vec::with_capacity(4096), closed });
+                        let out = std::mem::take(&mut pending);
+                        clients.push(HubClient { w, out, closed });
+                        let i = clients.len() - 1;
+                        let mut dead = false;
+                        {
+                            let c = &mut clients[i];
+                            let w = &mut c.w;
+                            let out = &mut c.out;
+                            while !out.is_empty() {
+                                let waker = Waker::noop();
+                                let mut cx = Context::from_waker(waker);
+                                match Pin::new(&mut **w).poll_write(&mut cx, out) {
+                                    Poll::Ready(Ok(0)) => { dead = true; break; }
+                                    Poll::Ready(Ok(n)) => { out.drain(..n); }
+                                    Poll::Ready(Err(_)) => { dead = true; break; }
+                                    Poll::Pending => break,
+                                }
+                            }
+                        }
+                        if dead {
+                            clients.remove(i);
+                            stream.leave();
+                        }
                     }
                     None => break,
                 }
@@ -231,6 +254,14 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
                 let mut buf = tag.bytes().to_vec();
                 while let Some(t) = reader.try_next() {
                     buf.extend_from_slice(t.bytes());
+                }
+                if clients.is_empty() {
+                    pending.extend_from_slice(&buf);
+                    if pending.len() > 1 << 20 {
+                        let cut = pending.len() - (1 << 20);
+                        pending.drain(..cut);
+                    }
+                    continue;
                 }
                 let mut i = 0;
                 while i < clients.len() {

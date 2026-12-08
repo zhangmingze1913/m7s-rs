@@ -1617,3 +1617,21 @@ live/test#<addr>
 cluster_flv: edge_pulls_flv_from_origin ... ok
 cluster_allocate: 1 passed
 ```
+## 全量测试回归修复（2026-12-09）
+
+修复后：
+
+```text
+cargo test -p m7s-rs --lib       62 passed
+cargo test -p m7s-rs --tests    全部 test binary 通过
+```
+
+修复项：
+
+1. HLS segmenter 使用 `tag_reader_all()`，避免 latest-GOP 裁剪导致无分片；
+2. fMP4/HLS playlist 等使用 `cache_snapshot_all()`；
+3. Hub 增加启动 pending 缓冲，首个 client 加入立即 flush；
+4. Hub key 使用全局 `hub_id`，避免多 StreamManager/指针复用冲突；
+5. cluster_flv 测试超时放宽到 15s；
+6. meta_kv schema 期望更新为 8；
+7. plugin_matrix 期望真实插件名 cluster/webtransport。

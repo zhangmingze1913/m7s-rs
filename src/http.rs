@@ -1471,7 +1471,7 @@ where
             return respond_text(&mut socket, 404, "text/plain", "stream not found").await;
         };
         let tags: Vec<m7s_codec::FlvTag> = stream
-            .cache_snapshot()
+            .cache_snapshot_all()
             .iter()
             .map(|t| m7s_codec::FlvTag::new(t.tag_type, t.timestamp, t.data.clone()))
             .collect();
@@ -1569,7 +1569,7 @@ where
                 let deadline = std::time::Instant::now() + Duration::from_secs(5);
                 loop {
                     let tags: Vec<m7s_codec::FlvTag> = stream
-                        .cache_snapshot()
+                        .cache_snapshot_all()
                         .iter()
                         .map(|t| m7s_codec::FlvTag::new(t.tag_type, t.timestamp, t.data.clone()))
                         .collect();
@@ -1624,7 +1624,7 @@ where
                 let deadline = std::time::Instant::now() + Duration::from_secs(5);
                 loop {
                     let tags: Vec<m7s_codec::FlvTag> = stream
-                        .cache_snapshot()
+                        .cache_snapshot_all()
                         .iter()
                         .map(|t| m7s_codec::FlvTag::new(t.tag_type, t.timestamp, t.data.clone()))
                         .collect();
@@ -1749,7 +1749,7 @@ where
             let Some(stream) = state.streams.get(app, name) else {
                 return respond_json(&mut socket, 404, &json!({"code":404,"message":"stream not found"})).await;
             };
-            let tags = stream.cache_snapshot();
+            let tags = stream.cache_snapshot_all();
             let (sps, _pps) = m7s_codec::avc_config(&tags);
             let dims = m7s_codec::sps_dimensions(&sps);
             let asc = tags.iter().find(|t| t.tag_type == 8 && t.data.len() > 3 && t.data[1] == 0).and_then(|t| m7s_codec::parse_asc(&t.data[2..4]));
@@ -2457,7 +2457,7 @@ where
             let (_, avcc) = m7s_codec::annexb_to_avcc(&sei);
             let mut data = vec![0x27, 0, 0, 0, 0];
             data.extend_from_slice(&avcc);
-            let ts = stream.cache_snapshot().iter().rev().find(|t| t.tag_type == 9).map(|t| t.timestamp).unwrap_or(0);
+            let ts = stream.cache_snapshot_all().iter().rev().find(|t| t.tag_type == 9).map(|t| t.timestamp).unwrap_or(0);
             m7s_sdk::TagSink::push_tag(stream.as_ref(), 9, ts, data);
             json!({"code":0,"stream":stream_key,"bytes":sei.len()})
         }
@@ -2967,7 +2967,7 @@ where
     let Some(stream) = state.streams.get(app, name) else {
         return respond_text(socket, 404, "text/plain", "stream not found").await;
     };
-    let tags = stream.cache_snapshot();
+    let tags = stream.cache_snapshot_all();
     let mut out = Vec::new();
     if let Some(config) = tags
         .iter()

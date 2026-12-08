@@ -50,7 +50,8 @@ fn plugin_matrix_26_and_toggle() {
             assert!(plugins.iter().all(|p| p["module"].as_str().is_some_and(|m| !m.is_empty())));
             assert!(plugins.iter().any(|p| p["name"] == "rtmp"));
             assert!(plugins.iter().any(|p| p["name"] == "hls"));
-            assert!(plugins.iter().any(|p| p["name"] == "cluster-quic"));
+            assert!(plugins.iter().any(|p| p["name"] == "cluster"));
+            assert!(plugins.iter().any(|p| p["name"] == "webtransport"));
 
             let (_, body) = get(port, "/api/plugins/toggle?name=rtmp&enabled=0").await;
             assert!(String::from_utf8_lossy(&body).contains("\"code\":0"));

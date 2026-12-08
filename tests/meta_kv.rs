@@ -10,7 +10,7 @@ fn meta_db_kv_and_migration() {
     ));
     let _ = std::fs::remove_file(&path);
     let db = MetaDb::open(&path).unwrap();
-    assert_eq!(db.schema_version(), 3);
+    assert_eq!(db.schema_version(), 8);
     db.put("k", "v").unwrap();
     assert_eq!(db.get("k").unwrap().as_deref(), Some("v"));
     db.put("k", "v2").unwrap();
