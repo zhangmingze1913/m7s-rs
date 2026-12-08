@@ -607,6 +607,42 @@ where
             None => respond_text(&mut socket, 404, "text/plain", "not found").await,
         };
     }
+    if path == "/api/gb28181/list" || path == "/api/gb28181/devices" {
+        return match crate::gb_state() {
+            Some(s) => respond_json(&mut socket, 200, &json!({"code":0,"data":s.devices_json(),"count":s.device_count()})).await,
+            None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"devices":[]},"count":0})).await,
+        };
+    }
+    if path == "/api/gb28181/stats" {
+        return match crate::gb_state() {
+            Some(s) => {
+                let m = s.media_stats();
+                respond_json(&mut socket, 200, &json!({"code":0,"data":{"rtp_packets":m.rtp_packets,"ps_packets":m.ps_packets,"bytes":m.bytes}})).await
+            }
+            None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"rtp_packets":0,"ps_packets":0,"bytes":0}})).await,
+        };
+    }
+    if path == "/api/gb28181/playback" {
+        return match crate::gb_state() {
+            Some(s) => {
+                let p = s.playback();
+                respond_json(&mut socket, 200, &json!({"code":0,"data":{"paused":p.paused,"speed":p.speed,"range":p.range}})).await
+            }
+            None => respond_json(&mut socket, 200, &json!({"code":0,"data":{}})).await,
+        };
+    }
+    if path == "/api/gb28181/ptz" {
+        return match crate::gb_state() {
+            Some(s) => respond_json(&mut socket, 200, &json!({"code":0,"last":s.last_ptz()})).await,
+            None => respond_json(&mut socket, 200, &json!({"code":0,"last":null})).await,
+        };
+    }
+    if path == "/api/gb28181/invite" {
+        return match crate::gb_state() {
+            Some(s) => respond_json(&mut socket, 200, &json!({"code":0,"last":s.last_invite()})).await,
+            None => respond_json(&mut socket, 200, &json!({"code":0,"last":""})).await,
+        };
+    }
     if path == "/api/device/list" || path == "/api/device/gb28181/list" {
         return match crate::gb_state() {
             Some(state) => respond_json(&mut socket, 200, &json!({"code":0,"data":state.devices_json()})).await,

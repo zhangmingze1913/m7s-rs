@@ -946,3 +946,24 @@ record/list?type=mp4 -> duration=2023
 ```
 
 流不存在时仍回退 ffmpeg/RTSP 路径。
+### P0-4 GB28181 API 表面
+
+新增：
+
+```text
+GET /api/gb28181/list | /api/gb28181/devices
+GET /api/gb28181/stats
+GET /api/gb28181/playback
+GET /api/gb28181/ptz
+GET /api/gb28181/invite
+```
+
+- 通过全局 GbState 暴露设备、RTP/PS 统计、回放状态、最近 PTZ、最近 INVITE；
+- 未启用 GB28181 时返回空结构。
+
+实测：
+
+```json
+{"code":0,"count":0,"data":{"devices":[]}}
+{"code":0,"data":{"bytes":0,"ps_packets":0,"rtp_packets":0}}
+```

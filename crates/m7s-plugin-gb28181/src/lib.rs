@@ -117,8 +117,11 @@ impl GbState {
         self.devices.read().unwrap_or_else(|e| e.into_inner()).len()
     }
 
-    pub fn devices_json(&self) -> Value {
-        json!({
+    pub fn media_stats(&self) -> MediaStats {
+        self.media.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn devices_json(&self) -> Value {        json!({
             "devices": self.devices.read().unwrap_or_else(|e| e.into_inner()).values().map(|d| json!({
                 "id": d.id,
                 "contact": d.contact,
