@@ -385,7 +385,7 @@ pub fn pack_all_vp9(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
         if cur.len() >= 50 {
             let total: u32 = cur.iter().map(|x| x.duration).sum();
             let data = media_segment(seq, base, &cur, 90_000);
-            segs.push(Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() });
+            segs.push(seg_part(data, total as f64 / 90_000.0));
             base += total as u64;
             seq += 1;
             cur.clear();
@@ -395,9 +395,12 @@ pub fn pack_all_vp9(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
     if !cur.is_empty() {
         let total: u32 = cur.iter().map(|x| x.duration).sum();
         let data = media_segment(seq, base, &cur, 90_000);
-        segs.push(Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() });
+        segs.push(seg_part(data, total as f64 / 90_000.0));
     }
     Some((init, segs))
+}
+fn seg_part(data: Vec<u8>, duration: f64) -> Segment {
+    Segment { parts: vec![Part { data: data.clone(), duration }], data, duration }
 }
 fn av1_config(tags: &[FlvTag]) -> Option<Vec<u8>> {
     tags.iter().find_map(|t| {
@@ -447,7 +450,7 @@ pub fn pack_all_av1(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
         if cur.len() >= 50 {
             let total: u32 = cur.iter().map(|x| x.duration).sum();
             let data = media_segment(seq, base, &cur, 90_000);
-            segs.push(Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() });
+            segs.push(seg_part(data, total as f64 / 90_000.0));
             base += total as u64;
             seq += 1;
             cur.clear();
@@ -457,7 +460,7 @@ pub fn pack_all_av1(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
     if !cur.is_empty() {
         let total: u32 = cur.iter().map(|x| x.duration).sum();
         let data = media_segment(seq, base, &cur, 90_000);
-        segs.push(Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() });
+        segs.push(seg_part(data, total as f64 / 90_000.0));
     }
     Some((init, segs))
 }
@@ -480,7 +483,7 @@ pub fn pack_all_hevc(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
     let init = m7s_plugin_hls::fmp4::init_segment_hevc(&hvcc, 320, 240, 90_000);
     let total: u32 = samples.iter().map(|s| s.duration).sum();
     let data = media_segment_hevc(1, 0, &samples);
-    Some((init, vec![Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() }]))
+    Some((init, vec![seg_part(data, total as f64 / 90_000.0)]))
 }
 pub fn pack_all(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
     if vp9_config(tags).is_some() {
@@ -710,7 +713,12 @@ pub fn pack_av_all(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<AvSegment>)> {
         return Some((init, segs));
     }
     if let Some(hvcc) = hevc_config(tags) {
-        return pack_av_all_hevc(tags, &hvcc);
+        if let Some(v) = pack_av_all_hevc(tags, &hvcc) {
+            return Some(v);
+        }
+        let (init, segs) = pack_all_hevc(tags)?;
+        let segs = segs.into_iter().map(|s| (s.data, s.duration)).collect();
+        return Some((init, segs));
     }
     let vcfg = tags.iter().find(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 0)?;
     let (sps, pps) = avc_config(&vcfg.data)?;

@@ -2319,3 +2319,13 @@ summary: streams=20000 subscribers=0
 
 说明：本次为 19.64K/20K，接近全通过；失败集中在少量连接超时。
 早期同一环境曾 20000/20000 全通过，属于客户端端口/调度抖动。
+### H265 video-only av.m3u8 修复
+
+`pack_av_all` 对 HEVC：
+
+- 有音频时用 `pack_av_all_hevc`；
+- 无音频时回退 `pack_all_hevc`。
+
+避免 video-only HEVC 的 `/fmp4/.../av.m3u8` 返回 no A/V。
+
+同时为 HEVC/AV1/VP9 segment 添加单 part 数据，作为 LL-HLS 基础（av.m3u8 仍走 AvSegment，PART 暂不输出）。
