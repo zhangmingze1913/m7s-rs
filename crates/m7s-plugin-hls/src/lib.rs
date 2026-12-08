@@ -82,6 +82,8 @@ pub struct Segmenter {
     nal_len: usize,
     asc: Vec<u8>,
     last_audio_pts: u64,
+    hvcc: Vec<u8>,
+    hevc: bool,
 }
 
 impl Segmenter {
@@ -98,6 +100,8 @@ impl Segmenter {
             nal_len: 4,
             asc: Vec::new(),
             last_audio_pts: 0,
+            hvcc: Vec::new(),
+            hevc: false,
         }
     }
 
@@ -110,6 +114,13 @@ impl Segmenter {
     }
 
     fn video(&mut self, tag: &m7s_sdk::Tag, out: &mut Vec<Output>) {
+        if tag.data.len() > 8
+            && tag.data[0] & 0x80 != 0
+            && (&tag.data[1..5] == b"hvc1" || &tag.data[1..5] == b"hev1")
+        {
+            self.video_hevc(tag, out);
+            return;
+        }
         if tag.data.len() < 5 || (tag.data[0] & 0x0f) != 7 {
             return;
         }
@@ -153,6 +164,98 @@ impl Segmenter {
                 self.mux.write_video(&mut self.buffer, &annex, pts, dts);
             }
             _ => {}
+        }
+    }
+
+    fn video_hevc(&mut self, tag: &m7s_sdk::Tag, out: &mut Vec<Output>) {
+        if tag.data.len() < 13 {
+            return;
+        }
+        if tag.data[0] & 1 == 0 || (tag.data[5] == 1 && tag.data[6] == 1) {
+            self.parse_hevc_config(&tag.data[5..]);
+            return;
+        }
+        if !self.hevc {
+            return;
+        }
+        let len_at = |off: usize| -> Option<u32> {
+            let b = tag.data.get(off..off + 4)?;
+            let n = u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
+            (n > 0 && n <= tag.data.len().saturating_sub(off + 4)).then_some(n as u32)
+        };
+        let off = if len_at(5).is_some() { 5 } else { 8 };
+        let keyframe = tag.data.get(off + 4).map(|b| (16..=21).contains(&(b >> 1))).unwrap_or(false);
+        if keyframe
+            && self.seg_start_set
+            && self.enabled
+            && tag.timestamp.wrapping_sub(self.seg_start_ms) >= self.target_ms
+            && !self.buffer.is_empty()
+        {
+            self.finalize(out);
+        }
+        if !self.enabled {
+            self.enabled = true;
+            self.seg_start_ms = tag.timestamp;
+            self.seg_start_set = true;
+            self.buffer.clear();
+            self.mux.write_tables(&mut self.buffer);
+        }
+        let mut annex = Vec::new();
+        if keyframe {
+            annex.extend_from_slice(&self.hvcc);
+        }
+        let mut pos = off;
+        while pos + 4 <= tag.data.len() {
+            let len = u32::from_be_bytes([
+                tag.data[pos],
+                tag.data[pos + 1],
+                tag.data[pos + 2],
+                tag.data[pos + 3],
+            ]) as usize;
+            pos += 4;
+            if len == 0 || pos + len > tag.data.len() {
+                break;
+            }
+            annex.extend_from_slice(&[0, 0, 0, 1]);
+            annex.extend_from_slice(&tag.data[pos..pos + len]);
+            pos += len;
+        }
+        let cts = if off == 8 {
+            ((tag.data[5] as i32) << 16 | (tag.data[6] as i32) << 8 | tag.data[7] as i32) as i64
+        } else {
+            0
+        };
+        let dts = tag.timestamp as u64 * 90;
+        let pts = ((tag.timestamp as i64 + cts).max(0) as u64) * 90;
+        self.mux.write_video(&mut self.buffer, &annex, pts, dts);
+    }
+
+    fn parse_hevc_config(&mut self, data: &[u8]) {
+        if data.len() < 23 {
+            return;
+        }
+        self.hevc = true;
+        self.mux = TsMuxer::new_hevc();
+        self.enabled = false;
+        self.buffer.clear();
+        self.hvcc.clear();
+        let mut pos = 23;
+        while pos + 3 <= data.len() {
+            let num = ((data[pos + 1] as usize) << 8) | data[pos + 2] as usize;
+            pos += 3;
+            for _ in 0..num {
+                if pos + 2 > data.len() {
+                    return;
+                }
+                let len = ((data[pos] as usize) << 8) | data[pos + 1] as usize;
+                pos += 2;
+                if len == 0 || pos + len > data.len() {
+                    return;
+                }
+                self.hvcc.extend_from_slice(&[0, 0, 0, 1]);
+                self.hvcc.extend_from_slice(&data[pos..pos + len]);
+                pos += len;
+            }
         }
     }
 
@@ -244,7 +347,11 @@ impl Segmenter {
             data: std::mem::take(&mut self.buffer),
         });
         self.seq += 1;
-        self.mux = TsMuxer::new();
+        self.mux = if self.hevc {
+            TsMuxer::new_hevc()
+        } else {
+            TsMuxer::new()
+        };
         self.enabled = false;
         self.seg_start_set = false;
     }
@@ -311,5 +418,27 @@ mod segment_tests {
         seg.push(&Tag { tag_type: 9, timestamp: 1500, data: key }, &mut out);
         assert!(!out.is_empty());
         assert_eq!(out[0].data[0], 0x47);
+    }
+
+    #[test]
+    fn segmenter_emits_hevc_ts() {
+        let mut seg = Segmenter::new(1);
+        let mut hvcc = vec![1, 1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 0x1e, 0, 0, 0, 0, 0, 0, 0, 0, 0x0f, 1];
+        hvcc.extend_from_slice(&[0x20, 0x00, 0x01, 0x00, 0x02, 0x40, 0x01]);
+        let mut cfg = vec![0x90, b'h', b'v', b'c', b'1'];
+        cfg.extend_from_slice(&hvcc);
+        let mut out = Vec::new();
+        seg.push(&Tag { tag_type: 9, timestamp: 0, data: cfg }, &mut out);
+        let sample = vec![0x91, b'h', b'v', b'c', b'1', 0, 0, 0, 0, 0, 0, 2, 0x28, 0x01];
+        seg.push(&Tag { tag_type: 9, timestamp: 0, data: sample.clone() }, &mut out);
+        seg.push(&Tag { tag_type: 9, timestamp: 2000, data: sample }, &mut out);
+        assert!(!out.is_empty());
+        assert!(out[0].data.windows(6).any(|w| w == [0, 0, 0, 1, 0x28, 0x01]));
+        let pmt = out[0]
+            .data
+            .windows(3)
+            .position(|w| w == [0x02, 0xb0, 0x17])
+            .expect("PMT");
+        assert_eq!(out[0].data[pmt + 12], 0x24, "PMT stream_type should be HEVC");
     }
 }

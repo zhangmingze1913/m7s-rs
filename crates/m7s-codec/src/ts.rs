@@ -9,6 +9,7 @@ pub struct TsMuxer {
     continuity: [u8; 0x2000],
     pat_written: bool,
     pmt_written: bool,
+    video_stream_type: u8,
 }
 
 impl Default for TsMuxer {
@@ -23,7 +24,14 @@ impl TsMuxer {
             continuity: [0; 0x2000],
             pat_written: false,
             pmt_written: false,
+            video_stream_type: 0x1b,
         }
+    }
+
+    pub fn new_hevc() -> Self {
+        let mut m = Self::new();
+        m.video_stream_type = 0x24;
+        m
     }
 
     pub fn write_tables(&mut self, out: &mut Vec<u8>) {
@@ -32,7 +40,7 @@ impl TsMuxer {
             self.pat_written = true;
         }
         if !self.pmt_written {
-            self.write_psi(out, PMT_PID, pmt_section());
+            self.write_psi(out, PMT_PID, pmt_section(self.video_stream_type));
             self.pmt_written = true;
         }
     }
@@ -122,7 +130,7 @@ fn pat_section() -> Vec<u8> {
     s
 }
 
-fn pmt_section() -> Vec<u8> {
+fn pmt_section(video_stream_type: u8) -> Vec<u8> {
     let mut s = Vec::with_capacity(32);
     s.push(0x02);
     s.push(0xb0);
@@ -133,7 +141,7 @@ fn pmt_section() -> Vec<u8> {
     s.push(0);
     s.extend_from_slice(&(0xe000u16 | VIDEO_PID).to_be_bytes());
     s.extend_from_slice(&0xf000u16.to_be_bytes());
-    s.push(0x1b);
+    s.push(video_stream_type);
     s.extend_from_slice(&(0xe000u16 | VIDEO_PID).to_be_bytes());
     s.extend_from_slice(&0xf000u16.to_be_bytes());
     s.push(0x0f);

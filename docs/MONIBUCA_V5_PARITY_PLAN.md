@@ -2093,3 +2093,21 @@ ffmpeg -i file -f null NUL -> exit=0
 - init + segment 拼接后 ffmpeg 解码 exit=0；
 - 仍存在 B 帧 dts warning，文件可解码；
 - lib 65 passed。
+### H265 TS HLS
+
+- `TsMuxer::new_hevc()`：PMT stream_type=0x24；
+- HLS Segmenter 支持 Enhanced-RTMP HEVC：
+  - hvcC -> Annex-B 参数集；
+  - NAL length -> Annex-B；
+  - finalize 后保持 HEVC muxer；
+- `/hls/{app}/{name}/index.m3u8` 输出 HEVC TS。
+
+实测：
+
+```text
+PMT stream_type = 0x24
+ffmpeg -i seg-1.ts -f null -> exit=0
+hls tests 9 passed
+codec tests 12 passed
+lib 65 passed
+```
