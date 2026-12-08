@@ -221,6 +221,14 @@ impl Stream {
         self.ring.subscribe_latest()
     }
 
+    /// Reader whose cached backlog starts at the first tag >= `start`.
+    pub fn dispatch_reader_seek(&self, start: u32) -> crate::dispatcher::DispatchReader {
+        self.subscribers.fetch_add(1, Ordering::Relaxed);
+        let mut tags = self.ring.snapshot(self.gop_cache);
+        tags.retain(|t| t.timestamp >= start);
+        self.dispatcher.subscribe(tags)
+    }
+
     pub fn dispatch_reader(&self) -> crate::dispatcher::DispatchReader {
         self.subscribers.fetch_add(1, Ordering::Relaxed);
         self.dispatcher.subscribe(self.cache_snapshot())

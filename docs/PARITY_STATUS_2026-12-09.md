@@ -34,7 +34,7 @@
 | stop publish | `POST /api/stream/stop` | `[x]` | `[x]` |
 | subscribers | `GET /api/subscribers` | `[x]` | `[x]` |
 | alias | `/api/stream/alias` | `[x]` 含播放解析 | `[x]` |
-| speed/seek | `/api/stream/speed|seek` | 缺失 | `[ ]` |
+| speed/seek | `/api/stream/speed|seek` | HTTP-FLV `?start=`/`?seek=`（cache 窗口） | `[~]` |
 | subscriber stop/change | `StopSubscribe/ChangeSubscribe` | 缺失 | `[ ]` |
 | sysinfo/summary | `/api/sysinfo`、`/api/summary` | `[x]` | `[x]` |
 | 配置 JSON/YAML | `/api/config/*` | `[x]` 读写/脱敏 | `[x]` |

@@ -1756,3 +1756,24 @@ POST /api/record/event/{app}/{name}?pre=5&post=5
 ftyp=ftyp size=4465
 catalog type=event duration=5056
 ```
+### HTTP-FLV seek
+
+支持：
+
+```text
+GET /flv/{app}/{name}.flv?start=<ms>
+GET /flv/{app}/{name}.flv?seek=<ms>
+```
+
+- 从 ring GOP cache 中过滤 `timestamp >= start` 作为 backlog；
+- 实时 tag 小于 start 的跳过；
+- seek 时禁用共享 Hub，走 per-viewer 路径。
+
+实测：
+
+```text
+?start=0      -> 7895 bytes（有 tag）
+?seek=600000  -> 13 bytes（仅 FLV header，无 tag）
+```
+
+限制：只能 seek 到 ring cache 窗口内的历史，不是完整历史录像。

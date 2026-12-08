@@ -28,7 +28,7 @@ use crate::http::{AppState, respond_json, respond_redirect};
 /// - FLV file header (9 bytes + PreviousTagSize);
 /// - a continuous stream of FLV tags until the client disconnects.
 #[tracing::instrument(name = "http_flv", skip(socket, state), fields(app = app, name = name))]
-pub async fn serve<S>(mut socket: S, state: AppState, app: &str, name: &str) -> Result<()>
+pub async fn serve<S>(mut socket: S, state: AppState, app: &str, name: &str, start: Option<u32>) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -70,7 +70,7 @@ where
     // Optional per-stream fan-out hub: one task owns all viewers of a stream,
     // so a 10-subscriber stream does 10 socket writes instead of 10 task
     // wakeups per tag. Opt-in for A/B; the per-viewer path remains fallback.
-    if hub_enabled() {
+    if hub_enabled() && start.is_none() {
         let key = format!("{app}/{name}#{}", stream.hub_id());
         let (closed_tx, closed_rx) = watch::channel(false);
         let (mut read_half, write_half) = tokio::io::split(socket);
@@ -93,7 +93,10 @@ where
 
     // One subscriber cursor per viewer. The dispatcher uses a shared broadcast
     // ring, so creating this reader does not create a per-viewer frame queue.
-    let mut reader = stream.dispatch_reader();
+    let mut reader = match start {
+        Some(s) => stream.dispatch_reader_seek(s),
+        None => stream.dispatch_reader(),
+    };
 
     // 8 KiB is enough for a typical A/V frame pair. Starting at 64 KiB made
     // 20K connections reserve ~1.2 GiB of virtual buffers and raised RSS a lot.
@@ -116,6 +119,9 @@ where
         let Some(tag) = reader.recv().await else {
             break;
         };
+        if start.is_some_and(|s| tag.timestamp < s) {
+            continue;
+        }
 
         if batch_ms > 0 {
             tokio::time::sleep(Duration::from_millis(batch_ms)).await;
@@ -131,6 +137,9 @@ where
         // audio for the same frame usually arrive together, so this halves the
         // number of syscalls without adding a batching delay.
         while let Some(tag) = reader.try_next() {
+            if start.is_some_and(|s| tag.timestamp < s) {
+                continue;
+            }
         if seen >= 16 && seen & 63 == 0 {
                 stream.record_latency(
                     tag.created.elapsed().as_micros().min(u32::MAX as u128) as u32,
