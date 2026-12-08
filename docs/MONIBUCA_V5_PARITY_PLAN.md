@@ -1152,3 +1152,37 @@ sip_tests::parses_contact ... ok
 - `POST /api/gb28181/invite?device=&stream=` 触发。
 
 限制：未实现 Digest 认证、ACK/Bye 状态机、响应跟踪；未用真实设备验证。
+### P0-2 MCP Streamable HTTP（首版）
+
+新增：
+
+```text
+POST /mcp
+```
+
+方法：
+
+```text
+initialize
+notifications/initialized
+ping
+tools/list
+tools/call
+```
+
+工具：
+
+```text
+list_streams / get_stream / system_info / start_record
+```
+
+实测：
+
+```text
+initialize -> protocolVersion 2024-11-05, serverInfo m7s-rs
+tools/call list_streams -> live/test
+```
+
+同时修复 HTTP body 读取：按 Content-Length 继续读满，避免 POST JSON 被截断。
+
+仍缺 MCP SSE、鉴权、更多工具。

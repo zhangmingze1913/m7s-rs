@@ -99,6 +99,25 @@ where
             break;
         }
     }
+    let header_end = buf[..used]
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map(|p| p + 4)
+        .unwrap_or(used);
+    let head_text = String::from_utf8_lossy(&buf[..header_end]);
+    let content_len = head_text
+        .lines()
+        .find_map(|l| l.strip_prefix("Content-Length: ").or_else(|| l.strip_prefix("content-length: ")))
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+    let need = (header_end + content_len).min(buf.len());
+    while used < need && used < buf.len() {
+        let n = socket.read(&mut buf[used..]).await?;
+        if n == 0 {
+            break;
+        }
+        used += n;
+    }
     let request = String::from_utf8_lossy(&buf[..used]);
     let (head, request_body) = request
         .split_once("\r\n\r\n")
@@ -951,6 +970,70 @@ where
         socket.write_all(header.as_bytes()).await?;
         socket.write_all(&data).await?;
         return Ok(());
+    }
+    if path == "/mcp" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let req: Value = match serde_json::from_str(request_body) {
+            Ok(v) => v,
+            Err(e) => return respond_json(&mut socket, 400, &json!({"jsonrpc":"2.0","error":{"code":-32700,"message":e.to_string()},"id":null})).await,
+        };
+        let id = req.get("id").cloned().unwrap_or(Value::Null);
+        let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
+        let result = match method {
+            "initialize" => json!({
+                "protocolVersion":"2024-11-05",
+                "capabilities":{"tools":{}},
+                "serverInfo":{"name":"m7s-rs","version":env!("CARGO_PKG_VERSION")}
+            }),
+            "notifications/initialized" => Value::Null,
+            "ping" => json!({}),
+            "tools/list" => json!({"tools":[
+                {"name":"list_streams","description":"List active streams","inputSchema":{"type":"object","properties":{}}},
+                {"name":"get_stream","description":"Get one stream","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}},
+                {"name":"system_info","description":"Server system info","inputSchema":{"type":"object","properties":{}}},
+                {"name":"start_record","description":"Start fMP4 recording for a stream","inputSchema":{"type":"object","properties":{"stream":{"type":"string"},"secs":{"type":"number"}},"required":["stream"]}}
+            ]}),
+            "tools/call" => {
+                let name = req.get("params").and_then(|p| p.get("name")).and_then(|v| v.as_str()).unwrap_or("");
+                let args = req.get("params").and_then(|p| p.get("arguments")).cloned().unwrap_or(json!({}));
+                let arg = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("");
+                let payload = match name {
+                    "list_streams" => json!({"streams":state.streams.list()}),
+                    "get_stream" => {
+                        let path = arg("path");
+                        let (app, name) = path.split_once('/').unwrap_or(("", ""));
+                        match state.streams.get(app, name) {
+                            Some(s) => s.json(),
+                            None => json!({"error":"not found"}),
+                        }
+                    }
+                    "system_info" => json!({
+                        "cpus":std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
+                        "os":std::env::consts::OS,
+                        "arch":std::env::consts::ARCH,
+                        "version":env!("CARGO_PKG_VERSION"),
+                        "streams":state.streams.count()
+                    }),
+                    "start_record" => {
+                        let path = arg("stream");
+                        let secs = args.get("secs").and_then(|v| v.as_u64()).unwrap_or(30) as u32;
+                        let (app, name) = path.split_once('/').unwrap_or(("", ""));
+                        if app.is_empty() || name.is_empty() {
+                            json!({"error":"stream=app/name required"})
+                        } else {
+                            let id = crate::mp4::start_fmp4(state.streams.clone(), app.to_string(), name.to_string(), secs, true);
+                            json!({"record_id":id})
+                        }
+                    }
+                    _ => json!({"error":"unknown tool"}),
+                };
+                json!({"content":[{"type":"text","text":serde_json::to_string(&payload).unwrap_or_default()}]})
+            }
+            _ => json!({"error":{"code":-32601,"message":"method not found"}}),
+        };
+        return respond_json(&mut socket, 200, &json!({"jsonrpc":"2.0","id":id,"result":result})).await;
     }
     if path == "/api/stream/list" {
         let list = state.streams.list();
