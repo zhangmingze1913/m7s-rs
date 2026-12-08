@@ -1822,3 +1822,21 @@ start=49152 num=16384
 - 支持多 localAddress。
 
 结论：服务端 20K 流/观众可通过；单机压测需注意客户端端口范围。
+### release 20K 复测
+
+扩大 Windows 动态端口范围后，release 构建：
+
+```text
+bulk create 20000 streams: 578ms
+viewers_ok=20000 failed=0
+elapsed=16.96s
+rss=1091.5MiB
+cpu=6.48s
+summary: streams=20000 subscribers=0
+```
+
+结论：
+
+```text
+release 20K 流 + 20K 观众通过，且观众释放后 subscribers 归零。
+```
