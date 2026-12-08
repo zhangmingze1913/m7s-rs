@@ -450,3 +450,17 @@ M7S_WEBHOOK_URL=http://host:port/path
 ```
 
 仍缺：重试队列、签名、15 种 hook 类型、告警表。
+### P0-5 Webhook 签名/重试
+
+- `M7S_WEBHOOK_SECRET` 存在时发送：
+  `X-M7S-Signature: sha256=<hmac-sha256(body)>`
+- 失败重试 3 次，间隔 1s；
+- 仅 2xx 视为成功。
+
+实测请求头：
+
+```text
+x-m7s-signature: sha256=c619...678c7c
+```
+
+仍缺：持久队列、死信、15 种 hook、告警表。
