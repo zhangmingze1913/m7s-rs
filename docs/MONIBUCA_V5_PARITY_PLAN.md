@@ -1945,3 +1945,19 @@ run1 add rule id=1
 run2 rules -> id=1 仍在
 lib 63 passed
 ```
+### 租户持久化（schema v10）
+
+- 新增表 `m7s_tenants`；
+- token 使用 `secret::encrypt`（M7S_SECRET_KEY 设置时 AES-GCM）；
+- `tenant::restore()` 启动加载；
+- create/remove 同步 SQLite；
+- schema 9 -> 10。
+
+实测（M7S_SECRET_KEY 设置）：
+
+```text
+create t1 -> created=true
+重启后 /api/tenants -> t1 仍在
+Bearer abc123 可认证
+lib 63 passed
+```

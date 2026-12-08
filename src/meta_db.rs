@@ -109,10 +109,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!("m7s-migrate-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 9);
+        assert_eq!(db.schema_version(), 10);
         drop(db);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 9);
+        assert_eq!(db.schema_version(), 10);
         db.upsert_stream("live/m", "live", "m", 1, 1).unwrap();
         assert_eq!(db.list_streams().unwrap().len(), 1);
         let _ = std::fs::remove_file(path);
@@ -260,6 +260,20 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
         conn.pragma_update(None, "user_version", 9)
+            .map_err(|e| e.to_string())?;
+    }
+    if version < 10 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS m7s_tenants (
+                 name TEXT PRIMARY KEY,
+                 token TEXT NOT NULL,
+                 max_streams INTEGER NOT NULL,
+                 max_viewers INTEGER NOT NULL,
+                 created INTEGER NOT NULL
+             );",
+        )
+        .map_err(|e| e.to_string())?;
+        conn.pragma_update(None, "user_version", 10)
             .map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -423,6 +437,50 @@ impl MetaDb {
             .execute("DELETE FROM m7s_alarm_rules WHERE id=?1", params![id])
             .map_err(|e| e.to_string())?;
         Ok(n)
+    }
+
+    pub fn upsert_tenant(
+        &self,
+        name: &str,
+        token: &str,
+        max_streams: usize,
+        max_viewers: usize,
+        created: u64,
+    ) -> Result<(), String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.execute(
+            "INSERT OR REPLACE INTO m7s_tenants(name,token,max_streams,max_viewers,created) VALUES(?1,?2,?3,?4,?5)",
+            params![name, token, max_streams as i64, max_viewers as i64, created as i64],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn delete_tenant(&self, name: &str) -> Result<usize, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let n = c
+            .execute("DELETE FROM m7s_tenants WHERE name=?1", params![name])
+            .map_err(|e| e.to_string())?;
+        Ok(n)
+    }
+
+    pub fn list_tenants(&self) -> Result<Vec<(String, String, i64, i64, i64)>, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = c
+            .prepare("SELECT name,token,max_streams,max_viewers,created FROM m7s_tenants ORDER BY name")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, i64>(4)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
     }
 
     pub fn upsert_proxy(&self, url: &str, stream: &str) -> Result<i64, String> {

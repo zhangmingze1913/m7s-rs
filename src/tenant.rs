@@ -35,15 +35,56 @@ pub fn create(name: &str, token: &str, max_streams: usize, max_viewers: usize) -
             created: crate::time::now_ms().max(0) as u64 / 1000,
         },
     );
+    if let Some(db) = crate::meta_db::global() {
+        let _ = db.upsert_tenant(
+            name,
+            &crate::secret::encrypt(token),
+            max_streams.max(1),
+            max_viewers.max(1),
+            crate::time::now_ms().max(0) as u64 / 1000,
+        );
+    }
     true
 }
 
 pub fn remove(name: &str) -> bool {
-    tenants()
+    let removed = tenants()
         .write()
         .unwrap_or_else(|e| e.into_inner())
         .remove(name)
-        .is_some()
+        .is_some();
+    if removed {
+        if let Some(db) = crate::meta_db::global() {
+            let _ = db.delete_tenant(name);
+        }
+    }
+    removed
+}
+
+/// Restore tenants from SQLite at startup (tokens decrypted via M7S_SECRET_KEY).
+pub fn restore() {
+    let Some(db) = crate::meta_db::global() else {
+        return;
+    };
+    let Ok(rows) = db.list_tenants() else {
+        return;
+    };
+    let mut map = tenants().write().unwrap_or_else(|e| e.into_inner());
+    for (name, enc, max_streams, max_viewers, created) in rows {
+        if map.contains_key(&name) {
+            continue;
+        }
+        map.insert(
+            name.clone(),
+            Tenant {
+                name,
+                token: crate::secret::decrypt(&enc),
+                max_streams: max_streams.max(1) as usize,
+                max_viewers: max_viewers.max(1) as usize,
+                created: created.max(0) as u64,
+            },
+        );
+    }
 }
 
 pub fn list() -> Vec<Tenant> {

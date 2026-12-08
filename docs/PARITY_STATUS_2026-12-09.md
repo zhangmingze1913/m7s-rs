@@ -96,7 +96,7 @@
 | HTTP-FLV 签名 | 有 | md5 key+path+expire | `[x]` |
 | HLS 签名 | 有 | playlist 自动加 query | `[x]` |
 | RTMP 签名 | 有 | md5 校验 | `[x]` |
-| 租户隔离 | 有 | 基础 | `[~]` |
+| 租户隔离 | 有 | token 鉴权 + 配额 + SQLite 持久化 | `[~]` |
 
 ## 7. 性能
 

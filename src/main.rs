@@ -93,6 +93,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     m7s_rs::pull_proxy::restore(&streams);
     m7s_rs::push_proxy::restore(&streams);
     m7s_rs::alarms::restore();
+    m7s_rs::tenant::restore();
     m7s_rs::alarms::spawn_rules(streams.clone());
     let cluster = Cluster::new(cfg.cluster.clone(), streams.clone());
     let hls = HlsManager::new(streams.clone(), cfg.hls.clone());
