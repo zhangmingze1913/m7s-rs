@@ -1543,3 +1543,31 @@ cpu=7.53s rss=1065.9MiB
 
 可能原因：Windows socket/epoll 资源、连接 backlog、内存或异步任务上限。
 需要后续用 Linux/K8s 复测，并增加 20K 场景日志。
+### 20K 复测补充
+
+第二次 20K 测试：
+
+```text
+created 20000 in 21.6s
+viewers_ok=0 failed=34598
+server alive
+```
+
+说明 20K 失败不是进程崩溃，而是：
+- debug 流创建耗时 21s；
+- 观众连接在脚本超时内失败；
+- 服务进程本身仍存活。
+
+### 流列表分页
+
+`GET /api/stream/list` 增加：
+
+```text
+page / pageSize
+```
+
+返回：
+
+```json
+{"total":1,"pageNum":1,"pageSize":1,"list":[...]}
+```

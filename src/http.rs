@@ -1314,11 +1314,17 @@ where
         return respond_json(&mut socket, 200, &json!({"jsonrpc":"2.0","id":id,"result":result})).await;
     }
     if path == "/api/stream/list" {
-        let list = state.streams.list();
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let page = q.split('&').find_map(|kv| kv.strip_prefix("page=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
+        let page_size = q.split('&').find_map(|kv| kv.strip_prefix("pageSize=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(100).clamp(1, 1000);
+        let all = state.streams.list();
+        let total = all.len();
+        let start = (page - 1).saturating_mul(page_size);
+        let list: Vec<_> = all.into_iter().skip(start).take(page_size).collect();
         return respond_json(
             &mut socket,
             200,
-            &json!({"code":0,"data":{"total":list.len(),"list":list}}),
+            &json!({"code":0,"data":{"total":total,"pageNum":page,"pageSize":page_size,"list":list}}),
         )
         .await;
     }
