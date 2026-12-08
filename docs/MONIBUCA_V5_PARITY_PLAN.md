@@ -1020,3 +1020,22 @@ index.m3u8 112
 seg-0.ts 37976
 catalog duration=5000 size=38088
 ```
+### P0-3 HLS VOD 回放
+
+新增：
+
+```text
+GET /vod/{recordId}/index.m3u8
+GET /vod/{recordId}/seg-N.ts
+```
+
+- 通过 catalog id 查 hls 录制目录；
+- canonicalize 校验路径不越界；
+- 返回 playlist 或 TS。
+
+实测：
+
+```text
+/vod/1/index.m3u8 -> #EXTM3U ... #EXT-X-ENDLIST
+/vod/1/seg-0.ts   -> 200
+```

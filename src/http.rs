@@ -862,6 +862,37 @@ where
             None => respond_text(&mut socket, 404, "text/plain", "config not found").await,
         };
     }
+    if let Some(rest) = path.strip_prefix("/vod/") {
+        let (id, file) = rest.split_once('/').unwrap_or((rest, ""));
+        let id = id.parse::<i64>().ok().unwrap_or(0);
+        let rec = crate::meta_db::global().and_then(|db| db.get_record(id).ok().flatten());
+        let Some((_, _, dir, kind, _, _, _)) = rec else {
+            return respond_text(&mut socket, 404, "text/plain", "not found").await;
+        };
+        if kind != "hls" {
+            return respond_text(&mut socket, 404, "text/plain", "not HLS recording").await;
+        }
+        let root = match std::fs::canonicalize(&dir) {
+            Ok(p) => p,
+            Err(_) => return respond_text(&mut socket, 404, "text/plain", "not found").await,
+        };
+        let target_path = match std::fs::canonicalize(root.join(file)) {
+            Ok(p) => p,
+            Err(_) => return respond_text(&mut socket, 404, "text/plain", "not found").await,
+        };
+        if !target_path.starts_with(&root) || !target_path.is_file() {
+            return respond_text(&mut socket, 404, "text/plain", "not found").await;
+        }
+        let data = match std::fs::read(&target_path) {
+            Ok(d) => d,
+            Err(_) => return respond_text(&mut socket, 404, "text/plain", "not found").await,
+        };
+        let ctype = if file.ends_with(".m3u8") { "application/vnd.apple.mpegurl" } else { "video/mp2t" };
+        let header = format!("HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n", data.len());
+        socket.write_all(header.as_bytes()).await?;
+        socket.write_all(&data).await?;
+        return Ok(());
+    }
     if path == "/api/stream/list" {
         let list = state.streams.list();
         return respond_json(
