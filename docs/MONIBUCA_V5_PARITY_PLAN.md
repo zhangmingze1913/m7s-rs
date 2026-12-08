@@ -555,3 +555,9 @@ expired_rejected         通过
 ```
 
 覆盖：正确/错误 key、错误 path、过期。
+### P0-6 HLS 播放签名
+
+- HLS 路由在 `M7S_SUBSCRIBE_KEY` 设置时校验 `expire`/`secret`；
+- m3u8 内 `.ts` / `.m3u8` 行自动追加签名 query；
+- 实测：unsigned 403，signed 返回 playlist；
+- 单测 `signed_hls_tests` 通过。

@@ -535,7 +535,13 @@ where
         return crate::http_flv::serve(socket, state, &app, &name).await;
     }
     if let Some((app, name, file)) = parse_hls_path(&path) {
-        return serve_hls(socket, state, &app, &name, &file).await;
+        let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        if let Some(key) = crate::signed_auth::subscribe_key() {
+            if !crate::signed_auth::check_query(&key, &format!("{app}/{name}"), &target) {
+                return respond_json(&mut socket, 403, &json!({"code":403,"message":"invalid subscribe signature"})).await;
+            }
+        }
+        return serve_hls(socket, state, &app, &name, &file, query).await;
     }
     if let Some(rest) = path.strip_prefix("/fmp4/") {
         let mut parts = rest.split('/');
@@ -1730,6 +1736,7 @@ async fn serve_hls<S>(
     app: &str,
     name: &str,
     file: &str,
+    query: &str,
 ) -> Result<()>
 where
     S: AsyncWrite + Unpin,
@@ -1746,7 +1753,7 @@ where
     if file == "master.m3u8" {
         let master = hls_master(&state, app, name);
         return match master {
-            Some(text) => respond_text(&mut socket, 200, "application/vnd.apple.mpegurl", &text).await,
+            Some(text) => respond_text(&mut socket, 200, "application/vnd.apple.mpegurl", &signed_hls(&text, query)).await,
             None => respond_text(&mut socket, 404, "text/plain", "no HLS variants").await,
         };
     }
@@ -1755,7 +1762,7 @@ where
     }
     if file == "index.m3u8" {
         let playlist = hls.playlist(4);
-        return respond_text(&mut socket, 200, "application/vnd.apple.mpegurl", &playlist).await;
+        return respond_text(&mut socket, 200, "application/vnd.apple.mpegurl", &signed_hls(&playlist, query)).await;
     }
     let seq = file
         .strip_prefix("seg-")
@@ -1999,6 +2006,24 @@ fn http_sndbuf() -> usize {
     })
 }
 
+fn signed_hls(text: &str, query: &str) -> String {
+    if query.is_empty() || !query.contains("secret=") {
+        return text.to_string();
+    }
+    text.lines()
+        .map(|line| {
+            let t = line.trim_end();
+            if (t.ends_with(".ts") || t.ends_with(".m3u8")) && !t.contains('?') {
+                format!("{t}?{query}")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
 fn safe_record_path(rel: &str) -> Option<std::path::PathBuf> {
     let root = std::fs::canonicalize("data/mp4").ok()?;
     let p = root.join(rel).canonicalize().ok()?;
@@ -2081,3 +2106,15 @@ fn append_avcc_config(avcc: &[u8], out: &mut Vec<u8>) {
 }
 
 const DASHBOARD_HTML: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>m7s dashboard</title><style>body{font-family:system-ui;margin:2rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:.4rem;text-align:left}</style></head><body><h1>m7s dashboard</h1><p id="summary">loading...</p><table><thead><tr><th>app</th><th>name</th><th>subscribers</th><th>bytes</th><th>p99 us</th></tr></thead><tbody id="rows"></tbody></table><script>async function load(){const r=await fetch('/api/streams');const j=await r.json();const s=(j.data&&j.data.streams)||[];const subs=s.reduce((a,x)=>a+(x.subscribers||0),0);document.getElementById('summary').textContent=`streams=${s.length} subscribers=${subs}`;document.getElementById('rows').innerHTML=s.map(x=>`<tr><td>${x.app}</td><td>${x.name}</td><td>${x.subscribers}</td><td>${x.bytes}</td><td>${x.latency_p99_us||0}</td></tr>`).join('')}load();setInterval(load,5000);const es=new EventSource('/events');es.onmessage=(e)=>{const j=JSON.parse(e.data);document.getElementById('summary').textContent='streams='+j.streams+' subscribers='+j.subscribers}</script></body></html>"#;
+
+#[cfg(test)]
+mod signed_hls_tests {
+    use super::signed_hls;
+    #[test]
+    fn appends_signature_to_uris() {
+        let text = "#EXTM3U\n#EXTINF:2,\nseg-1.ts\nindex.m3u8";
+        let out = signed_hls(text, "expire=abc&secret=def");
+        assert!(out.contains("seg-1.ts?expire=abc&secret=def"));
+        assert!(out.contains("index.m3u8?expire=abc&secret=def"));
+    }
+}
