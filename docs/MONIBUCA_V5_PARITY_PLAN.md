@@ -2232,3 +2232,15 @@ init+segment -> ffmpeg:
 exit=0
 lib 67 passed
 ```
+### AV1 录制
+
+`record_fmp4` 对 AV1 流：
+
+- pack_av_all 走 AV1 fMP4；
+- ffmpeg 识别：
+
+```text
+Video: av1 (High) (av01)
+```
+
+注意：AV1 传统 MP4 box / TS HLS 尚未接线。
