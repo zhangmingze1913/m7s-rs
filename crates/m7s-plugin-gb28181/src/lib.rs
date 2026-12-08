@@ -167,7 +167,56 @@ impl GbState {
             body.len()
         );
         socket.send_to(msg.as_bytes(), addr).await?;
+        // Best-effort digest authentication: wait briefly for a 401/407 challenge.
+        let mut buf = [0u8; 8192];
+        let challenge = tokio::time::timeout(std::time::Duration::from_secs(2), socket.recv_from(&mut buf))
+            .await
+            .ok()
+            .and_then(|r| r.ok())
+            .map(|(n, _)| String::from_utf8_lossy(&buf[..n]).to_string());
+        if let Some(resp) = challenge {
+            let first = resp.lines().next().unwrap_or("");
+            if first.contains(" 401 ") || first.contains(" 407 ") {
+                if let Some(auth) = self.digest_header(method, &contact, &resp, &branch, &call_id) {
+                    let msg = format!(
+                        "{method} {contact} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch}\r\nFrom: <sip:{}@{}>;tag={}\r\nTo: <{contact}>\r\nCall-ID: {call_id}\r\nCSeq: 2 {method}\r\n{auth}Content-Type: {ctype}\r\nMax-Forwards: 70\r\nContent-Length: {}\r\n\r\n{body}",
+                        socket.local_addr()?,
+                        self.domain,
+                        self.domain,
+                        now_ms(),
+                        body.len()
+                    );
+                    socket.send_to(msg.as_bytes(), addr).await?;
+                }
+            }
+        }
         Ok(())
+    }
+
+    fn digest_header(&self, method: &str, uri: &str, response: &str, _branch: &str, _call_id: &str) -> Option<String> {
+        let line = response.lines().find(|l| {
+            let lower = l.to_ascii_lowercase();
+            lower.starts_with("www-authenticate:") || lower.starts_with("proxy-authenticate:")
+        })?;
+        let realm = header_param(line, "realm")?;
+        let nonce = header_param(line, "nonce")?;
+        let qop = header_param(line, "qop");
+        let user = std::env::var("M7S_GB_USER").unwrap_or_else(|_| self.domain.clone());
+        let cnonce = format!("{:x}", now_ms());
+        let ha1 = md5_hex(&format!("{user}:{realm}:{}", self.password));
+        let ha2 = md5_hex(&format!("{method}:{uri}"));
+        let (response_hash, extra) = if qop.as_deref().is_some_and(|q| q.contains("auth")) {
+            let nc = "00000001";
+            (
+                md5_hex(&format!("{ha1}:{nonce}:{nc}:{cnonce}:auth:{ha2}")),
+                format!(", qop=auth, nc={nc}, cnonce=\"{cnonce}\""),
+            )
+        } else {
+            (md5_hex(&format!("{ha1}:{nonce}:{ha2}")), String::new())
+        };
+        Some(format!(
+            "Authorization: Digest username=\"{user}\", realm=\"{realm}\", nonce=\"{nonce}\", uri=\"{uri}\", response=\"{response_hash}\", algorithm=MD5{extra}\r\n"
+        ))
     }
 
     pub fn playback_target(&self) -> Option<std::net::SocketAddr> {
@@ -1270,5 +1319,27 @@ mod sip_tests {
     fn parses_contact() {
         assert_eq!(parse_sip_addr("sip:34020000001320000001@127.0.0.1:5070"), Some("127.0.0.1:5070".parse().unwrap()));
         assert_eq!(parse_sip_addr("<sip:34020000001320000001@127.0.0.1>"), Some("127.0.0.1:5060".parse().unwrap()));
+    }
+}
+fn header_param(line: &str, key: &str) -> Option<String> {
+    let idx = line.find(&format!("{key}="))?;
+    let rest = &line[idx + key.len() + 1..];
+    if let Some(stripped) = rest.strip_prefix('"') {
+        let end = stripped.find('"')?;
+        Some(stripped[..end].to_string())
+    } else {
+        let end = rest.find(',').unwrap_or(rest.len());
+        Some(rest[..end].trim().to_string())
+    }
+}
+#[cfg(test)]
+mod digest_tests {
+    use super::header_param;
+    #[test]
+    fn parses_challenge_params() {
+        let line = "WWW-Authenticate: Digest realm=\"3402000000\", nonce=\"abc\", qop=\"auth\"";
+        assert_eq!(header_param(line, "realm").unwrap(), "3402000000");
+        assert_eq!(header_param(line, "nonce").unwrap(), "abc");
+        assert!(header_param(line, "qop").unwrap().contains("auth"));
     }
 }

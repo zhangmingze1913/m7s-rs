@@ -1215,3 +1215,17 @@ arming
 ```json
 {"armed":false}
 ```
+### P0-4 SIP Digest 认证（首版）
+
+- `send_sip` 发送后等待 2s 响应；
+- 401/407 时解析 `WWW-Authenticate`/`Proxy-Authenticate`；
+- 计算 MD5 Digest（含 qop=auth 分支）；
+- 带 Authorization 重发。
+
+测试：
+
+```text
+digest_tests::parses_challenge_params ... ok
+```
+
+限制：未用真实设备验证，无 CSeq/ACK 状态跟踪。
