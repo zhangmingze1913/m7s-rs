@@ -192,6 +192,53 @@ pub fn pack_mp4_hevc(tags: &[FlvTag]) -> Option<Vec<u8>> {
         return None;
     }
     let init = m7s_plugin_hls::fmp4::init_segment_hevc(&hvcc, 320, 240, 90_000);
+    let plain: Vec<(Vec<u8>, u32, i32)> = samples.into_iter().map(|s| (s.data, s.duration, s.cts)).collect();
+    mp4_from_init(init, &plain)
+}
+
+pub fn pack_mp4_av1(tags: &[FlvTag]) -> Option<Vec<u8>> {
+    let av1c = av1_config(tags)?;
+    let mut samples = Vec::new();
+    for (i, tag) in tags.iter().enumerate() {
+        let Some(mut s) = av1_sample(tag) else { continue };
+        let next = tags
+            .get(i + 1)
+            .filter(|t| t.tag_type == 9)
+            .map(|t| t.timestamp)
+            .unwrap_or(tag.timestamp + 40);
+        s.duration = next.saturating_sub(tag.timestamp).max(1) * 90;
+        samples.push(s);
+    }
+    if samples.is_empty() {
+        return None;
+    }
+    let init = init_segment_av1(&av1c, 320, 240, 90_000);
+    let plain: Vec<(Vec<u8>, u32, i32)> = samples.into_iter().map(|s| (s.data, s.duration, 0)).collect();
+    mp4_from_init(init, &plain)
+}
+
+pub fn pack_mp4_vp9(tags: &[FlvTag]) -> Option<Vec<u8>> {
+    let vpcc = vp9_config(tags)?;
+    let mut samples = Vec::new();
+    for (i, tag) in tags.iter().enumerate() {
+        let Some(mut s) = vp9_sample(tag) else { continue };
+        let next = tags
+            .get(i + 1)
+            .filter(|t| t.tag_type == 9)
+            .map(|t| t.timestamp)
+            .unwrap_or(tag.timestamp + 40);
+        s.duration = next.saturating_sub(tag.timestamp).max(1) * 90;
+        samples.push(s);
+    }
+    if samples.is_empty() {
+        return None;
+    }
+    let init = init_segment_vp9(&vpcc, 320, 240, 90_000);
+    let plain: Vec<(Vec<u8>, u32, i32)> = samples.into_iter().map(|s| (s.data, s.duration, 0)).collect();
+    mp4_from_init(init, &plain)
+}
+
+fn mp4_from_init(init: Vec<u8>, samples: &[(Vec<u8>, u32, i32)]) -> Option<Vec<u8>> {
     let ftyp_size = u32::from_be_bytes([init[0], init[1], init[2], init[3]]) as usize;
     let ftyp = init[..ftyp_size].to_vec();
     let moov = init[ftyp_size..].to_vec();
@@ -219,14 +266,14 @@ pub fn pack_mp4_hevc(tags: &[FlvTag]) -> Option<Vec<u8>> {
     let mut stts_entries = Vec::new();
     let mut last = None;
     let mut count = 0u32;
-    for s in &samples {
-        if last == Some(s.duration) {
+    for s in samples {
+        if last == Some(s.1) {
             count += 1;
         } else {
             if let Some(d) = last {
                 stts_entries.push((count, d));
             }
-            last = Some(s.duration);
+            last = Some(s.1);
             count = 1;
         }
     }
@@ -241,8 +288,8 @@ pub fn pack_mp4_hevc(tags: &[FlvTag]) -> Option<Vec<u8>> {
     }
     let mut ctts = Vec::new();
     ctts.extend_from_slice(&be32(samples.len() as u32));
-    for s in &samples {
-        ctts.extend_from_slice(&be32(s.cts.max(0) as u32));
+    for s in samples {
+        ctts.extend_from_slice(&be32(s.2.max(0) as u32));
     }
     let mut stsc = Vec::new();
     stsc.extend_from_slice(&be32(1));
@@ -252,8 +299,8 @@ pub fn pack_mp4_hevc(tags: &[FlvTag]) -> Option<Vec<u8>> {
     let mut stsz = Vec::new();
     stsz.extend_from_slice(&be32(0));
     stsz.extend_from_slice(&be32(samples.len() as u32));
-    for s in &samples {
-        stsz.extend_from_slice(&be32(s.data.len() as u32));
+    for s in samples {
+        stsz.extend_from_slice(&be32(s.0.len() as u32));
     }
     let mut stco = Vec::new();
     stco.extend_from_slice(&be32(1));
@@ -276,23 +323,21 @@ pub fn pack_mp4_hevc(tags: &[FlvTag]) -> Option<Vec<u8>> {
     new_moov.extend_from_slice(&new_payload);
 
     let mdat_data_offset = (ftyp.len() + new_moov.len() + 8) as u32;
-    let stco_pos = new_moov.windows(4).position(|w| w == b"stco").map(|p| p + 12);    if let Some(pos) = stco_pos {
+    if let Some(pos) = new_moov.windows(4).position(|w| w == b"stco").map(|p| p + 12) {
         new_moov[pos..pos + 4].copy_from_slice(&mdat_data_offset.to_be_bytes());
     }
 
     let mut mdat = Vec::new();
-    mdat.extend_from_slice(&be32((8 + samples.iter().map(|s| s.data.len()).sum::<usize>()) as u32));
+    mdat.extend_from_slice(&be32((8 + samples.iter().map(|s| s.0.len()).sum::<usize>()) as u32));
     mdat.extend_from_slice(b"mdat");
-    for s in &samples {
-        mdat.extend_from_slice(&s.data);
+    for s in samples {
+        mdat.extend_from_slice(&s.0);
     }
     let mut out = ftyp;
     out.extend_from_slice(&new_moov);
     out.extend_from_slice(&mdat);
     Some(out)
 }
-
-
 fn vp9_config(tags: &[FlvTag]) -> Option<Vec<u8>> {
     tags.iter().find_map(|t| {
         if t.tag_type != 9 || t.data.len() < 10 || t.data[0] & 0x80 == 0 || t.data[0] & 1 != 0 {

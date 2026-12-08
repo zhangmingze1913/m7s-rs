@@ -611,14 +611,10 @@ pub async fn record_mp4_box_until(
         }
         return Ok(path);
     }
-    if let Some((init, segs)) = crate::fmp4::pack_all_av1(&plain).or_else(|| crate::fmp4::pack_all_vp9(&plain)) {
+    if let Some(out) = crate::fmp4::pack_mp4_av1(&plain).or_else(|| crate::fmp4::pack_mp4_vp9(&plain)) {
         let path = PathBuf::from(format!("data/mp4/{app}_{name}_{}.mp4", crate::time::now_ms()));
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        let mut out = init;
-        for seg in segs {
-            out.extend_from_slice(&seg.data);
         }
         std::fs::write(&path, &out).map_err(|e| e.to_string())?;
         let end = crate::time::now_ms() as u64;

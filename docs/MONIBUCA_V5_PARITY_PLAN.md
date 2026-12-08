@@ -2292,3 +2292,15 @@ server cpu=2.36s
 ```
 
 说明共享 Hub 路径下 10K 观众内存占用显著低于早期 per-viewer 路径。
+### AV1/VP9 传统 MP4 box
+
+- 提取通用 `mp4_from_init`；
+- `pack_mp4_av1` / `pack_mp4_vp9` 复用 stbl 写入；
+- type=mp4 对 AV1/VP9 输出非分片 MP4。
+
+实测：
+
+```text
+AV1: Video av1 (av01) 320x240
+VP9: Video vp9 (vp09) 320x240
+```
