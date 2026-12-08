@@ -2066,3 +2066,17 @@ stop stream
 alarm: live/test online 0.00 < 0.50
 lib 64 passed
 ```
+### H265 fMP4 录制
+
+- HEVC Enhanced-RTMP 解析；
+- `hvc1/hvcC` init + 单 fragment 录制；
+- 端到端 ffmpeg 解码 exit=0；
+- 已知 B 帧 PTS/DTS warning（无 ctts）；
+- lib 65 passed。
+
+实测：
+
+```text
+ffmpeg HEVC -> RTMP -> record type=fmp4
+ffmpeg -i file -f null NUL -> exit=0
+```

@@ -177,6 +177,12 @@ fn pack_write(tags: &[crate::flv::SharedTag], app: &str, name: &str) -> Result<P
             b.extend_from_slice(&seg);
         }
         b
+    } else if let Some((init, segs)) = crate::fmp4::pack_all_hevc(&plain) {
+        let mut b = init;
+        for seg in segs {
+            b.extend_from_slice(&seg.data);
+        }
+        b
     } else if let Some((init, segs)) = crate::fmp4::pack_all(&plain) {
         let mut b = init;
         for seg in segs {
@@ -751,6 +757,12 @@ pub async fn record_fmp4_until(
         let mut b = init;
         for (seg, _) in segs {
             b.extend_from_slice(&seg);
+        }
+        b
+    } else if let Some((init, segs)) = crate::fmp4::pack_all_hevc(&plain) {
+        let mut b = init;
+        for seg in segs {
+            b.extend_from_slice(&seg.data);
         }
         b
     } else if let Some((init, segs)) = crate::fmp4::pack_all(&plain) {

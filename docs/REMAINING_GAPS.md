@@ -66,3 +66,21 @@ tests 全部通过
 - **已从录制路径回退，避免产出损坏文件**；H265 录制仍为 `[ ]`。
 
 下一步需要拆解 ffmpeg trace 中失败 sample 的 offset/长度，再接线。
+## H265 fMP4 录制已接线（2026-12-09 更新）
+
+修复：
+
+- 区分 Enhanced-RTMP CodedFrames（3 字节 CTS）与 CodedFramesX（无 CTS）；
+- 通过 NAL 长度合理性选择 payload 偏移；
+- NAL keyframe 检测在 payload 偏移 +4 处。
+
+端到端：
+
+```text
+HEVC RTMP 推送 -> /api/record/start?type=fmp4 -> 录制文件
+ffmpeg -i <file> -f null NUL
+exit=0
+```
+
+仍有一个 B 帧 PTS/DTS 顺序 warning（缺少 ctts），但文件可解码。
+H265 MP4/HLS 尚未接线。

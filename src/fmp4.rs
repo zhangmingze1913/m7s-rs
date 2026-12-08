@@ -216,12 +216,19 @@ fn hevc_sample(tag: &FlvTag) -> Option<Sample> {
     if &tag.data[1..5] != b"hvc1" && &tag.data[1..5] != b"hev1" {
         return None;
     }
-    if tag.data[5] == 1 && tag.data[6] == 1 {
+    if tag.data[0] & 1 == 0 || (tag.data[5] == 1 && tag.data[6] == 1) {
         return None;
     }
-    let nal_type = tag.data.get(12).map(|b| b >> 1)?;
+    let len_at = |off: usize| -> Option<u32> {
+        let b = tag.data.get(off..off + 4)?;
+        let n = u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
+        (n > 0 && n <= tag.data.len().saturating_sub(off + 4)).then_some(n as u32)
+    };
+    // CodedFramesX has no composition-time field; plain CodedFrames has 3 bytes.
+    let off = if len_at(5).is_some() { 5 } else { 8 };
+    let nal_type = tag.data.get(off + 4).map(|b| b >> 1)?;
     Some(Sample {
-        data: tag.data[8..].to_vec(),
+        data: tag.data[off..].to_vec(),
         duration: 0,
         key: (16..=21).contains(&nal_type),
     })
@@ -288,6 +295,9 @@ fn pack_av_all_hevc(tags: &[FlvTag], hvcc: &[u8]) -> Option<(Vec<u8>, Vec<AvSegm
 }
 
 pub fn pack_av_all(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<AvSegment>)> {
+    if let Some(hvcc) = hevc_config(tags) {
+        return pack_av_all_hevc(tags, &hvcc);
+    }
     let vcfg = tags.iter().find(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 0)?;
     let (sps, pps) = avc_config(&vcfg.data)?;
     let acfg = tags.iter().find(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 0)?;
@@ -461,6 +471,20 @@ mod tests {
         let (init, segs) = pack_av_all(&tags).expect("av");
         assert!(init.windows(4).any(|w| w == b"mp4a"));
         assert_eq!(segs.len(), 1);
+    }
+
+    #[test]
+    fn hevc_pack_boxes() {
+        let hvcc = vec![1, 1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 0x1e, 0, 0, 0, 0, 0, 0, 0, 0, 0x0f, 4, 0];
+        let mut cfg = vec![0x90, b'h', b'v', b'c', b'1'];
+        cfg.extend_from_slice(&hvcc);
+        let mut sample = vec![0x91, b'h', b'v', b'c', b'1', 0, 0, 0, 0, 0, 0, 2, 0x28, 0x01];
+        sample.extend_from_slice(&[0; 0]);
+        let tags = vec![FlvTag::new(9, 0, cfg), FlvTag::new(9, 40, sample)];
+        let (init, segs) = pack_all_hevc(&tags).expect("hevc");
+        assert!(init.windows(4).any(|w| w == b"hvc1"));
+        assert!(init.windows(4).any(|w| w == b"hvcC"));
+        assert!(!segs.is_empty());
     }
 }
 
