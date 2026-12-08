@@ -505,3 +505,34 @@ clear -> cleared=1
 ```
 
 单测 meta_db 2 passed（schema 升到 5）。
+### P0-6 发布/订阅签名（v5 兼容）
+
+新增 `src/signed_auth.rs`：
+
+```text
+secret = md5(key + streamPath + expire_hex)
+```
+
+环境变量：
+
+```text
+M7S_SUBSCRIBE_KEY
+M7S_PUBLISH_KEY
+```
+
+API：
+
+```text
+GET /api/secret/{publish|subscribe}/{streamPath}?expire=HEX
+```
+
+HTTP-FLV 在 `M7S_SUBSCRIBE_KEY` 设置时校验
+`expire` / `secret`，否则 403。
+
+实测：
+
+```text
+expire=6b183a0e secret=36ef...
+unsigned -> 403
+signed   -> 200
+```

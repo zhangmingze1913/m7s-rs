@@ -440,6 +440,23 @@ where
         let alarm = crate::alarms::add(val("code="), val("severity="), val("message="), val("stream="));
         return respond_json(&mut socket, 200, &json!({"code":0,"alarm":alarm})).await;
     }
+    if let Some(rest) = path.strip_prefix("/api/secret/") {
+        let (kind, stream_path) = rest.split_once('/').unwrap_or(("", ""));
+        let expire = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("expire=")))
+            .and_then(|v| u64::from_str_radix(v, 16).ok())
+            .unwrap_or_else(|| crate::time::now_ms() as u64 / 1000 + 300);
+        let key = match kind {
+            "publish" => crate::signed_auth::publish_key(),
+            "subscribe" => crate::signed_auth::subscribe_key(),
+            _ => None,
+        };
+        let Some(key) = key else {
+            return respond_json(&mut socket, 400, &json!({"code":400,"message":"signing key not configured"})).await;
+        };
+        return respond_json(&mut socket, 200, &json!({"code":0,"expire":format!("{expire:x}"),"secret":crate::signed_auth::sign(&key, stream_path, expire)})).await;
+    }
     if path == "/api/stream/list" {
         let list = state.streams.list();
         return respond_json(
@@ -499,6 +516,11 @@ where
         return serve_annexb(&mut socket, &state, rest).await;
     }
     if let Some((app, name)) = parse_flv_path(&path) {
+        if let Some(key) = crate::signed_auth::subscribe_key() {
+            if !crate::signed_auth::check_query(&key, &format!("{app}/{name}"), &target) {
+                return respond_json(&mut socket, 403, &json!({"code":403,"message":"invalid subscribe signature"})).await;
+            }
+        }
         if role == "tenant" {
             if app != caller {
                 return respond_json(&mut socket, 403, &json!({"code":403,"message":"tenant stream isolation"})).await;
