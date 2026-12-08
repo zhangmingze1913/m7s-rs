@@ -1481,7 +1481,6 @@ where
                             json!({"record_id":id})
                         }
                     }
-                    "list_streams" => json!({"streams":state.streams.list()}),
                     "pause_stream" => {
                         let path = arg("path");
                         let (app, name) = path.split_once('/').unwrap_or(("", ""));
@@ -1607,7 +1606,7 @@ where
                 "pause" => { stream.pause(); true }
                 _ => { stream.resume(); true }
             };
-            crate::audit::log(&caller, &role, &format!("stream.{action}"), &rest.to_string(), ok);
+            crate::audit::log(&caller, &role, &format!("stream.{action}"), rest, ok);
             return respond_json(&mut socket, 200, &json!({"code":0,"success":ok})).await;
         }
     }

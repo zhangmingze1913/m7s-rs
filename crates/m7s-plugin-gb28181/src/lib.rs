@@ -201,7 +201,7 @@ impl GbState {
             "v=0\r\no={} 0 0 IN IP4 {local}\r\ns=Play\r\nc=IN IP4 {local}\r\nt=0 0\r\nm=video {} RTP/AVP 96\r\na=recvonly\r\na=rtpmap:96 PS/90000\r\ny={}\r\n",
             self.domain,
             self.media_port,
-            stream.split('@').last().unwrap_or("0000000001")
+            stream.split('@').next_back().unwrap_or("0000000001")
         );
         self.invite_with_sdp(device_id, &sdp, "Live").await.map(|_| ())
     }

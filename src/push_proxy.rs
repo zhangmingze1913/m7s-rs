@@ -58,7 +58,7 @@ fn parse_url(url: &str) -> Option<(String, String, String)> {
     Some((host, app.to_string(), name.to_string()))
 }
 
-async fn run(stream: Arc<crate::stream::Stream>, url: String, name: String) -> anyhow::Result<()> {
+async fn run(stream: Arc<crate::stream::Stream>, url: String, _name: String) -> anyhow::Result<()> {
     let (host, app, target) = parse_url(&url).ok_or_else(|| anyhow::anyhow!("bad rtmp url"))?;
     let tcp = tokio::net::TcpStream::connect(&host).await?;
     let mut tcp = tcp;

@@ -177,28 +177,6 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option
                 respond(&mut socket, &request, 200, "Session: m7s\r\n\r\n").await?;
             }
 
-            "SETUP" => {
-                if publishing.is_some() {
-                    let Some((rtp, _rtcp)) = interleaved_channels(&request.headers) else {
-                        respond(&mut socket, &request, 461, "").await?;
-                        continue;
-                    };
-                    if video_chan.is_none() {
-                        video_chan = Some(rtp);
-                    } else {
-                        audio_chan = Some(rtp);
-                    }
-                    respond(
-                        &mut socket,
-                        &request,
-                        200,
-                        &format!("Transport: RTP/AVP/TCP;unicast;interleaved={rtp}-{}\r\nSession: m7s\r\n\r\n", rtp + 1),
-                    )
-                    .await?;
-                    continue;
-                }
-            }
-
             "RECORD" => {
                 respond(&mut socket, &request, 200, "Session: m7s\r\n\r\n").await?;
                 if let Some(stream) = publishing.clone() {
@@ -238,6 +216,25 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option
             }
 
             "SETUP" => {
+                if publishing.is_some() {
+                    let Some((rtp, _rtcp)) = interleaved_channels(&request.headers) else {
+                        respond(&mut socket, &request, 461, "").await?;
+                        continue;
+                    };
+                    if video_chan.is_none() {
+                        video_chan = Some(rtp);
+                    } else {
+                        audio_chan = Some(rtp);
+                    }
+                    respond(
+                        &mut socket,
+                        &request,
+                        200,
+                        &format!("Transport: RTP/AVP/TCP;unicast;interleaved={rtp}-{}\r\nSession: m7s\r\n\r\n", rtp + 1),
+                    )
+                    .await?;
+                    continue;
+                }
                 let track = track_id(&request.url);
                 let multicast = request.headers.to_ascii_lowercase().contains("multicast");
                 log::info!("SETUP track={track} multicast={multicast} udp={}", client_ports(&request.headers).is_some());

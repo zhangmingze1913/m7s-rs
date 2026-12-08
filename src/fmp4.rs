@@ -64,7 +64,6 @@ fn build_segment(seq: u32, base: u64, samples: &[Sample]) -> Segment {
     Segment { data, duration: total as f64 / 90_000.0, parts }
 }
 /// Returns (init, all GOP segments).
-/// Video-only HEVC fMP4 packing.
 pub struct HevcSample {
     pub data: Vec<u8>,
     pub duration: u32,
@@ -144,7 +143,7 @@ fn hevc_sample_ts(tag: &FlvTag) -> Option<HevcSample> {
     let off = if len_at(5).is_some() { 5 } else { 8 };
     let cts = if off == 8 {
         let b = tag.data.get(5..8)?;
-        ((b[0] as i32) << 16 | (b[1] as i32) << 8 | b[2] as i32)
+        (b[0] as i32) << 16 | (b[1] as i32) << 8 | b[2] as i32
     } else {
         0
     };
@@ -157,22 +156,7 @@ fn hevc_sample_ts(tag: &FlvTag) -> Option<HevcSample> {
     })
 }
 
-/// Video-only HEVC fMP4 packing (single fragment, with trun ctts).
 
-fn find_box(data: &[u8], kind: &[u8; 4]) -> Option<(usize, usize)> {
-    let mut pos = 0usize;
-    while pos + 8 <= data.len() {
-        let size = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
-        if size < 8 || pos + size > data.len() {
-            return None;
-        }
-        if &data[pos + 4..pos + 8] == kind {
-            return Some((pos, pos + size));
-        }
-        pos += size;
-    }
-    None
-}
 
 /// Non-fragmented MP4 (ftyp+moov+mdat) for HEVC video.
 pub fn pack_mp4_hevc(tags: &[FlvTag]) -> Option<Vec<u8>> {

@@ -154,3 +154,10 @@ K8s：本机无 kubectl/集群，暂不能多机复测。
 - 未能完成 ONVIF 真实设备/仿真器联调。
 
 结论：ONVIF 真实设备验证仍需实体摄像机或完整 ONVIF 仿真服务。
+## H265 TS HLS AAC 调查（2026-12-09）
+
+- H265+AAC TS 分段可被 ffmpeg 识别为 hevc + aac；
+- 但 ffmpeg 报 `aac 0 channels / unspecified sample rate`；
+- 已检查 `adts_frame` 生成逻辑（profile/freq/channel/len）符合 ADTS，
+  下一步需抓取音频 PES 的 ADTS 头逐字节比对；
+- 未在本轮修复。

@@ -10,6 +10,8 @@ pub type RecordRow = (i64, String, String, String, u64, u64, u64);
 pub type AlarmRow = (i64, u64, String, String, String, String);
 pub type ProxyRow = (String, String);
 
+pub type AlarmRuleRow = (i64, String, String, f64, i64, String);
+pub type TenantRow = (String, String, i64, i64, i64);
 pub struct MetaDb {
     conn: std::sync::Mutex<Connection>,
 }
@@ -411,7 +413,7 @@ impl MetaDb {
         Ok(c.last_insert_rowid())
     }
 
-    pub fn list_alarm_rules(&self) -> Result<Vec<(i64, String, String, f64, i64, String)>, String> {
+    pub fn list_alarm_rules(&self) -> Result<Vec<AlarmRuleRow>, String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = c
             .prepare("SELECT id,stream,metric,threshold,duration_secs,severity FROM m7s_alarm_rules ORDER BY id")
@@ -464,7 +466,7 @@ impl MetaDb {
         Ok(n)
     }
 
-    pub fn list_tenants(&self) -> Result<Vec<(String, String, i64, i64, i64)>, String> {
+    pub fn list_tenants(&self) -> Result<Vec<TenantRow>, String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = c
             .prepare("SELECT name,token,max_streams,max_viewers,created FROM m7s_tenants ORDER BY name")

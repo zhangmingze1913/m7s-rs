@@ -8,7 +8,6 @@
 
 
 use std::collections::HashMap;
-use std::pin::Pin;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll, Waker};
@@ -251,7 +250,7 @@ const HUB_MAX_BUFFER: usize = 1 << 20;
 
 /// One task per stream: non-blocking writes to every viewer, with a bounded
 /// per-client buffer. A slow viewer is dropped instead of stalling the stream.
-async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubMsg>) {
+async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubMsg>) {
     let mut reader = stream.dispatch_reader_uncounted();
     let mut clients: Vec<HubClient> = Vec::new();
     let mut pending: Vec<u8> = Vec::new();

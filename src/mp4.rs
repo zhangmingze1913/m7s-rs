@@ -335,7 +335,7 @@ pub async fn record_flv_until(
     app: &str,
     name: &str,
     secs: u32,
-    stop: Option<Arc<AtomicBool>>,
+    _stop: Option<Arc<AtomicBool>>,
 ) -> Result<PathBuf, String> {
     use std::io::Write;
     use tokio::time::{Duration, Instant, timeout};
@@ -672,7 +672,7 @@ pub async fn record_mp4_box_until(
                     freq_index,
                     chan_conf,
                 });
-                if writer
+                writer
                     .add_track(&TrackConfig {
                         track_type: mp4::TrackType::Audio,
                         timescale: 1000,
@@ -680,11 +680,6 @@ pub async fn record_mp4_box_until(
                         media_conf: config,
                     })
                     .is_ok()
-                {
-                    true
-                } else {
-                    false
-                }
             } else {
                 false
             }
