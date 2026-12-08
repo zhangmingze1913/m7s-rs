@@ -1374,6 +1374,17 @@ where
         };
         return respond_json(&mut socket, 200, &json!({"jsonrpc":"2.0","id":id,"result":result})).await;
     }
+    if path == "/api/subscribe/stop" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let id = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("id=")))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        return respond_json(&mut socket, 200, &json!({"code":0,"stopped":state.streams.stop_session(id)})).await;
+    }
     if path == "/api/stream/list" {
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         let page = q.split('&').find_map(|kv| kv.strip_prefix("page=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
@@ -1430,7 +1441,7 @@ where
             .iter()
             .map(|s| json!({"app":s["app"],"name":s["name"],"subscribers":s["subscribers"]}))
             .collect();
-        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":subs}})).await;
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":subs,"sessions":state.streams.sessions_json()}})).await;
     }
     if let Some(rest) = path
         .strip_prefix("/api/stream/annexb/")

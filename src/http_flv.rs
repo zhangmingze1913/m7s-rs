@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::pin::Pin;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
@@ -64,6 +65,7 @@ where
         h
     });
     socket.write_all(header).await?;
+    let (session_id, stop) = stream.register_session();
 
     // Optional per-stream fan-out hub: one task owns all viewers of a stream,
     // so a 10-subscriber stream does 10 socket writes instead of 10 task
@@ -72,7 +74,7 @@ where
         let key = format!("{app}/{name}#{}", stream.hub_id());
         let (closed_tx, closed_rx) = watch::channel(false);
         let (mut read_half, write_half) = tokio::io::split(socket);
-        tokio::spawn(async move {
+        let read_task = tokio::spawn(async move {
             let mut buf = [0u8; 1024];
             loop {
                 match read_half.read(&mut buf).await {
@@ -85,7 +87,7 @@ where
             }
         });
         let tx = hub_sender(&key, stream.clone());
-        tx.send((Box::new(write_half), closed_rx)).await.ok();
+        tx.send((Box::new(write_half), closed_rx, session_id, stop.clone(), read_task.abort_handle())).await.ok();
         return Ok(());
     }
 
@@ -106,6 +108,9 @@ where
     // streams. Real frame-boundary batching needs Dispatcher batch semantics.
     let batch_ms = batch_ms();
     loop {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            break;
+        }
         // Block until the next tag arrives. This replaces the old 20ms poll:
         // no timer wakeups while a stream is idle, and lower delivery latency.
         let Some(tag) = reader.recv().await else {
@@ -139,6 +144,7 @@ where
             if out.len() >= 64 * 1024 {
                 if socket.write_all(&out).await.is_err() {
                     stream.leave();
+                    stream.unregister_session(session_id);
                     return Ok(());
                 }
                 out.clear();
@@ -156,6 +162,7 @@ where
     // Explicitly decrement the stream subscriber counter even when the reader
     // is dropped later by the function epilogue.
     stream.leave();
+    stream.unregister_session(session_id);
     Ok(())
 }
 
@@ -178,7 +185,7 @@ fn batch_ms() -> u64 {
 static FLV_HEADER: OnceLock<Vec<u8>> = OnceLock::new();
 
 type BoxWriter = Box<dyn AsyncWrite + Unpin + Send>;
-type HubMsg = (BoxWriter, watch::Receiver<bool>);
+type HubMsg = (BoxWriter, watch::Receiver<bool>, u64, Arc<AtomicBool>, tokio::task::AbortHandle);
 static FLV_HUBS: OnceLock<Mutex<HashMap<String, mpsc::Sender<HubMsg>>>> = OnceLock::new();
 
 fn hub_enabled() -> bool {
@@ -202,6 +209,9 @@ struct HubClient {
     w: BoxWriter,
     out: Vec<u8>,
     closed: watch::Receiver<bool>,
+    session: u64,
+    stop: Arc<AtomicBool>,
+    read_task: tokio::task::AbortHandle,
 }
 
 const HUB_MAX_BUFFER: usize = 1 << 20;
@@ -220,10 +230,10 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
         tokio::select! {
             maybe = rx.recv() => {
                 match maybe {
-                    Some((w, closed)) => {
+                    Some((w, closed, session, stop, read_task)) => {
                         stream.add_subscriber();
                         let out = std::mem::take(&mut pending);
-                        clients.push(HubClient { w, out, closed });
+                        clients.push(HubClient { w, out, closed, session, stop, read_task });
                         let i = clients.len() - 1;
                         let mut dead = false;
                         {
@@ -242,8 +252,11 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
                             }
                         }
                         if dead {
+                            let sid = clients[i].session;
+                            if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
                             clients.remove(i);
                             stream.leave();
+                            stream.unregister_session(sid);
                         }
                     }
                     None => break,
@@ -267,8 +280,11 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
                 while i < clients.len() {
                     let c = &mut clients[i];
                     if c.out.len() + buf.len() > HUB_MAX_BUFFER {
+                        let sid = c.session;
+                        if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
                         clients.swap_remove(i);
                         stream.leave();
+                        stream.unregister_session(sid);
                         continue;
                     }
                     c.out.extend_from_slice(&buf);
@@ -284,8 +300,11 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
                         }
                     }
                     if dead {
+                        let sid = c.session;
+                        if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
                         clients.swap_remove(i);
                         stream.leave();
+                        stream.unregister_session(sid);
                     } else {
                         i += 1;
                     }
@@ -294,17 +313,23 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
             _ = sweeper.tick() => {
                 let mut i = 0;
                 while i < clients.len() {
-                    if *clients[i].closed.borrow() {
+                    if *clients[i].closed.borrow() || clients[i].stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        let sid = clients[i].session;
+                        if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
                         clients.swap_remove(i);
                         stream.leave();
+                        stream.unregister_session(sid);
                         continue;
                     }
                     let waker = Waker::noop();
                     let mut cx = Context::from_waker(waker);
                     match Pin::new(&mut *clients[i].w).poll_flush(&mut cx) {
                         Poll::Ready(Err(_)) => {
+                            let sid = clients[i].session;
+                            if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
                             clients.swap_remove(i);
                             stream.leave();
+                            stream.unregister_session(sid);
                         }
                         _ => i += 1,
                     }
@@ -312,7 +337,10 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
             }
         }
     }
-    for _ in clients.drain(..) {
+    for c in clients.drain(..) {
+        c.read_task.abort();
         stream.leave();
+        stream.unregister_session(c.session);
     }
 }
+

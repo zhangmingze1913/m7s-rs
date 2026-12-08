@@ -77,6 +77,8 @@ pub struct Stream {
     /// Monotonic last timestamp; atomic avoids a mutex on every tag.
     last_ts: AtomicU32,
     paused: AtomicBool,
+    sessions: std::sync::Mutex<HashMap<u64, Arc<AtomicBool>>>,
+    next_session: AtomicU64,
     ring: Arc<crate::ring::RingBuffer<FlvTag>>,
     tap_tx: broadcast::Sender<m7s_sdk::SharedTag>,
     dispatcher: Arc<crate::dispatcher::Dispatcher>,
@@ -104,6 +106,8 @@ impl Stream {
             gop_cache: gop_cache.max(1),
             last_ts: AtomicU32::new(0),
             paused: AtomicBool::new(false),
+            sessions: std::sync::Mutex::new(HashMap::new()),
+            next_session: AtomicU64::new(1),
             ring: crate::ring::RingBuffer::new(gop_cache.saturating_mul(2).max(64)),
             tap_tx: broadcast::channel(64).0,
             dispatcher: crate::dispatcher::Dispatcher::new(150),
@@ -277,6 +281,44 @@ impl Stream {
         self.subscribers.fetch_sub(1, Ordering::Relaxed);
     }
 
+    pub fn register_session(&self) -> (u64, Arc<AtomicBool>) {
+        let id = self.next_session.fetch_add(1, Ordering::Relaxed);
+        let stop = Arc::new(AtomicBool::new(false));
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id, stop.clone());
+        (id, stop)
+    }
+
+    pub fn unregister_session(&self, id: u64) {
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
+    }
+
+    pub fn stop_session(&self, id: u64) -> bool {
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&id)
+            .map(|s| {
+                s.store(true, Ordering::Relaxed);
+                true
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn sessions_json(&self) -> Vec<Value> {
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(id, stop)| json!({"id":id,"stream":self.key(),"stopping":stop.load(Ordering::Relaxed)}))
+            .collect()
+    }
+
     /// Current viewer count. Used by the HTTP-FLV path to pick a batching
     /// strategy without touching the subscriber atomic directly.
     pub fn subscriber_count(&self) -> usize {
@@ -414,6 +456,23 @@ impl StreamManager {
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .map(|(alias, path)| json!({"streamPath":path,"alias":alias,"status":1}))
+            .collect()
+    }
+
+    pub fn stop_session(&self, id: u64) -> bool {
+        self.streams
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .any(|s| s.stop_session(id))
+    }
+
+    pub fn sessions_json(&self) -> Vec<Value> {
+        self.streams
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .flat_map(|s| s.sessions_json())
             .collect()
     }
 

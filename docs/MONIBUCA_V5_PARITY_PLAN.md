@@ -1710,3 +1710,29 @@ catalog type=hls duration=4000 size=38088
 ## 状态总览
 
 最新业务对齐状态见 `docs/PARITY_STATUS_2026-12-09.md`，包含协议、流控制、录制、代理、设备、鉴权、性能与测试结果。
+### subscriber 级 stop
+
+- Stream 增加 session 注册表：
+  - `register_session()` -> id + stop flag；
+  - `unregister_session` / `stop_session` / `sessions_json`；
+- StreamManager 聚合 `stop_session` / `sessions_json`；
+- HTTP-FLV 每个 viewer 注册 session，Hub client 保存 stop flag 与 read task abort handle；
+- `POST /api/subscribe/stop?id=` 设置 stop，Hub sweeper abort 读任务并关闭 socket；
+- `/api/subscribers` 返回 sessions。
+
+实测：
+
+```text
+sid=1
+POST /api/subscribe/stop?id=1 -> stopped=true
+curl 客户端 4s 内退出
+sessions=0
+```
+
+测试：
+
+```text
+lib 62 passed
+cluster_flv 1 passed
+hls_http 3 passed
+```
