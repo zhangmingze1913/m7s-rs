@@ -2158,3 +2158,18 @@ lib 66 passed
 - 非 Linux 返回 null（Windows 暂未接 API）。
 
 lib 66 passed。
+### Windows 进程 RSS
+
+`proc_stats::rss_mb` 在 Windows 使用：
+
+```text
+GetProcessMemoryInfo(GetCurrentProcess())
+```
+
+实测 `/api/sysinfo`：
+
+```json
+{"rss_mb":12.875,"threads":null}
+```
+
+threads 仍仅 Linux 可用。

@@ -15,7 +15,21 @@ pub fn rss_mb() -> Option<f64> {
     {
         status_field("VmRSS:").map(|kb| kb as f64 / 1024.0)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        unsafe {
+            let mut counters: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+            counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+            if GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) != 0 {
+                Some(counters.WorkingSetSize as f64 / (1024.0 * 1024.0))
+            } else {
+                None
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         None
     }
