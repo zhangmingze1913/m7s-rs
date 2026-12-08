@@ -99,10 +99,11 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     let cache: Vec<Arc<m7s_codec::FlvTag>> = stream.snapshot().into_iter().map(|t| Arc::new(m7s_codec::FlvTag::new(t.tag_type, t.timestamp, t.data))).collect();
     let mut rx = stream.tap();
     let (sps, pps) = m7s_codec::avc_config(&cache);
+    let vcodec = detect_video_codec(&cache);
     let has_video = offer.contains("m=video");
     let has_audio = offer.contains("m=audio");
     let audio_asc = m7s_codec::audio_config(&cache);
-    let fmtp = if sps.is_empty() {
+    let fmtp = if sps.is_empty() || vcodec != VideoCodec::H264 {
         String::new()
     } else {
         format!(
@@ -134,7 +135,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     let pc = Arc::new(api.new_peer_connection(crate::rtc_config()).await?);
     let track: Arc<TrackLocalStaticSample> = Arc::new(TrackLocalStaticSample::new(
         RTCRtpCodecCapability {
-            mime_type: "video/H264".to_string(),
+            mime_type: vcodec.mime().to_string(),
             clock_rate: 90_000,
             sdp_fmtp_line: fmtp.clone(),
             ..Default::default()
@@ -202,7 +203,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     tokio::spawn(async move {
         let mut seq = 0u16;
         for tag in cache {
-            if let Err(e) = feed_tag(&track, &tag, &mut seq, &sps, &pps).await {
+            if let Err(e) = feed_tag(&track, &tag, &mut seq, &sps, &pps, vcodec).await {
                 log::error!("WHEP video feed: {e}");
                 stream.leave();
             }
@@ -211,7 +212,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
             match rx.recv().await {
                 Ok(tag) => {
                     let tag = m7s_codec::FlvTag::new(tag.tag_type, tag.timestamp, tag.data.clone());
-                    if let Err(e) = feed_tag(&track, &tag, &mut seq, &sps, &pps).await {
+                    if let Err(e) = feed_tag(&track, &tag, &mut seq, &sps, &pps, vcodec).await {
                         log::error!("WHEP video feed: {e}");
                         break;
                     }
@@ -226,13 +227,70 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum VideoCodec {
+    H264,
+    H265,
+    Vp8,
+    Vp9,
+    Av1,
+}
+
+impl VideoCodec {
+    fn mime(self) -> &'static str {
+        match self {
+            VideoCodec::H264 => "video/H264",
+            VideoCodec::H265 => "video/H265",
+            VideoCodec::Vp8 => "video/VP8",
+            VideoCodec::Vp9 => "video/VP9",
+            VideoCodec::Av1 => "video/AV1",
+        }
+    }
+}
+
+fn detect_video_codec(cache: &[Arc<m7s_codec::FlvTag>]) -> VideoCodec {
+    for tag in cache {
+        if tag.tag_type != 9 || tag.data.len() < 5 {
+            continue;
+        }
+        if tag.data[0] & 0x80 != 0 {
+            return match &tag.data[1..5] {
+                b"hvc1" | b"hev1" => VideoCodec::H265,
+                b"vp08" => VideoCodec::Vp8,
+                b"vp09" => VideoCodec::Vp9,
+                b"av01" => VideoCodec::Av1,
+                _ => VideoCodec::H264,
+            };
+        }
+        if tag.data[0] & 0x0f == 7 {
+            return VideoCodec::H264;
+        }
+    }
+    VideoCodec::H264
+}
+
 async fn feed_tag(
     track: &TrackLocalStaticSample,
     tag: &m7s_codec::FlvTag,
     seq: &mut u16,
     sps: &[u8],
     pps: &[u8],
+    vcodec: VideoCodec,
 ) -> Result<()> {
+    if vcodec != VideoCodec::H264 {
+        if tag.tag_type != 9 || tag.data.len() < 6 || tag.data[0] & 1 == 0 {
+            return Ok(());
+        }
+        *seq = seq.wrapping_add(1);
+        track
+            .write_sample(&Sample {
+                data: Bytes::copy_from_slice(&tag.data[5..]),
+                duration: Duration::from_millis(40),
+                ..Default::default()
+            })
+            .await?;
+        return Ok(());
+    }
     if tag.tag_type != 9 || tag.data.len() < 5 || (tag.data[0] & 0x0f) != 7 || tag.data[1] != 1 {
         return Ok(());
     }
@@ -432,4 +490,21 @@ fn mulaw(sample: i16) -> u8 {
     }
     let mantissa = (x >> (exponent + 3)) & 0x0f;
     (sign | (exponent << 4) | mantissa) as u8
+}
+
+#[cfg(test)]
+mod codec_tests {
+    use super::*;
+
+    fn tags(data: Vec<u8>) -> Vec<Arc<m7s_codec::FlvTag>> {
+        vec![Arc::new(m7s_codec::FlvTag::new(9, 0, data))]
+    }
+
+    #[test]
+    fn detects_enhanced_codecs() {
+        assert_eq!(detect_video_codec(&tags(vec![0x90, b'v', b'p', b'0', b'9', 1])), VideoCodec::Vp9);
+        assert_eq!(detect_video_codec(&tags(vec![0x90, b'a', b'v', b'0', b'1', 1])), VideoCodec::Av1);
+        assert_eq!(detect_video_codec(&tags(vec![0x90, b'h', b'v', b'c', b'1', 1])), VideoCodec::H265);
+        assert_eq!(detect_video_codec(&tags(vec![0x17, 1, 0, 0, 0])), VideoCodec::H264);
+    }
 }

@@ -2478,3 +2478,20 @@ subscribers=0
 ```
 
 近期改动未引入回归。
+### WHEP 多编码 + Enhanced config 存储
+
+- `Stream::push_tag` 现在把 Enhanced-RTMP 配置 tag（`0x90/0xA0` + fourcc）
+  也存入 configs；
+- `video_codec` 可正确返回 vp9/av1/h265；
+- WHEP 根据流内配置选择视频编码：
+  - H264 -> annexb + fmtp(sprop)；
+  - VP8/VP9/AV1/H265 -> 原始样本 + 对应 mime；
+- 手工 SDP offer（VP9 payload 98）测试：
+
+```text
+answer m=video ... 98
+a=rtpmap:98 VP9/90000
+```
+
+- 新增 `codec_tests::detects_enhanced_codecs`；
+- `m7s-plugin-webrtc` 11 passed，lib 68 passed。

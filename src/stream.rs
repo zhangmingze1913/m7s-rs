@@ -152,7 +152,10 @@ impl Stream {
         self.bytes
             .fetch_add(tag.data.len() as u64 + 11, Ordering::Relaxed);
         // AVC/AAC sequence headers replace any previous config of same type.
-        if (tag.tag_type == 9 || tag.tag_type == 8) && tag.data.len() > 1 && tag.data[1] == 0 {
+        if (tag.tag_type == 9 || tag.tag_type == 8)
+            && tag.data.len() > 1
+            && (tag.data[1] == 0 || (tag.data[0] & 0x80 != 0 && tag.data[0] & 1 == 0))
+        {
             let mut configs = self.configs.write().unwrap_or_else(|e| e.into_inner());
             configs.retain(|t| t.tag_type != tag.tag_type);
             configs.push(tag.clone());
