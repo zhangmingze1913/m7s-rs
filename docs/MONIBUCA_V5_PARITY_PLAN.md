@@ -2266,3 +2266,16 @@ Stream #0:0 Video: vp9 (Profile 1) (vp09)
 exit=0
 lib 68 passed
 ```
+### AV1/VP9 type=mp4
+
+`record_mp4_box_until` 对 AV1/VP9 回退到 fMP4 封装：
+
+- 输出 `.mp4` 文件（fMP4 容器）；
+- catalog type=mp4；
+- ffmpeg 识别 AV1/VP9。
+
+实测 AV1：
+
+```text
+Video: av1 (High) (av01)
+```

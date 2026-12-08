@@ -611,6 +611,22 @@ pub async fn record_mp4_box_until(
         }
         return Ok(path);
     }
+    if let Some((init, segs)) = crate::fmp4::pack_all_av1(&plain).or_else(|| crate::fmp4::pack_all_vp9(&plain)) {
+        let path = PathBuf::from(format!("data/mp4/{app}_{name}_{}.mp4", crate::time::now_ms()));
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let mut out = init;
+        for seg in segs {
+            out.extend_from_slice(&seg.data);
+        }
+        std::fs::write(&path, &out).map_err(|e| e.to_string())?;
+        let end = crate::time::now_ms() as u64;
+        if let Some(db) = crate::meta_db::global() {
+            let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "mp4", end - secs as u64 * 1000, end, out.len() as u64);
+        }
+        return Ok(path);
+    }
     let cfg_tag = tags.iter().find(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 0).cloned();
     let Some(cfg_tag) = cfg_tag else { return Err("no AVC config".to_string()) };
     let cfg = &cfg_tag.data[5..];
