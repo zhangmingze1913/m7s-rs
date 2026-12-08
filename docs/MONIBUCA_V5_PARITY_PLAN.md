@@ -1070,3 +1070,10 @@ stop -> true
 catalog id=1 type=hls duration=4000 size=38088
 dir: index.m3u8 + seg-0.ts
 ```
+### P0-4 拉流代理 RTT
+
+- 启动时对 RTSP host:port 做 TCP connect 计时；
+- `/api/proxy/pull/list` 返回 `rtt_ms`；
+- 连接失败保持 0。
+
+实测本机 RTSP：`rtt_ms` 有值（毫秒，最小 1）。

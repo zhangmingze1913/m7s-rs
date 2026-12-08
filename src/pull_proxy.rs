@@ -13,6 +13,7 @@ pub struct PullProxy {
     pub started: u64,
     pub status: String,
     pub record_id: Option<u64>,
+    pub rtt_ms: u64,
 }
 
 struct Entry {
@@ -54,10 +55,14 @@ pub fn start(
         started: crate::time::now_ms() as u64,
         status: "running".to_string(),
         record_id,
+        rtt_ms: 0,
     };
     let s = streams.clone();
     let (a, n) = (app.clone(), name.clone());
     let task = tokio::spawn(async move {
+        if let Some(rtt) = measure_rtt(&url).await {
+            set_rtt(id, rtt);
+        }
         loop {
             match crate::rtsp_pull::pull_with_retry(&url, s.clone(), &a, &n, 1).await {
                 Ok(()) => {
@@ -123,6 +128,32 @@ fn set_status(id: u64, status: &str) {
     {
         e.info.status = status.to_string();
     }
+}
+
+fn set_rtt(id: u64, rtt_ms: u64) {
+    if let Some(e) = map()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_mut(&id)
+    {
+        e.info.rtt_ms = rtt_ms;
+    }
+}
+
+async fn measure_rtt(url: &str) -> Option<u64> {
+    let rest = url.strip_prefix("rtsp://")?;
+    let host_port = rest.split('/').next()?;
+    let addr = if host_port.contains(':') {
+        host_port.to_string()
+    } else {
+        format!("{host_port}:554")
+    };
+    let start = std::time::Instant::now();
+    tokio::time::timeout(std::time::Duration::from_secs(3), tokio::net::TcpStream::connect(&addr))
+        .await
+        .ok()?
+        .ok()?;
+    Some((start.elapsed().as_millis() as u64).max(1))
 }
 
 pub fn list() -> Vec<PullProxy> {
