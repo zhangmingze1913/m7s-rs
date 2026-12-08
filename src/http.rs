@@ -622,6 +622,22 @@ where
             Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
         };
     }
+    if path == "/api/config/json/all" || path == "/api/config/yaml/all" {
+        if role != "admin" && role != "api-token" {
+            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+        }
+        return respond_json(&mut socket, 200, &crate::config_value()).await;
+    }
+    if let Some(name) = path.strip_prefix("/api/config/json/") {
+        if role != "admin" && role != "api-token" {
+            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+        }
+        let value = crate::config_value();
+        return match value.get(name) {
+            Some(v) => respond_json(&mut socket, 200, v).await,
+            None => respond_text(&mut socket, 404, "text/plain", "config not found").await,
+        };
+    }
     if path == "/api/stream/list" {
         let list = state.streams.list();
         return respond_json(

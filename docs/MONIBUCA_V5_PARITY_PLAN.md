@@ -729,3 +729,18 @@ GET /api/onvif/channels?endpoint=
 ```json
 {"code":0,"data":{"list":[{"name":"main","token":"profile1"}]}}
 ```
+### P0-1 配置查询 API
+
+新增：
+
+```text
+GET /api/config/json/all
+GET /api/config/json/{name}
+GET /api/config/yaml/all（当前返回 JSON）
+```
+
+- 全局 `set_config` 在启动时保存配置；
+- 仅 admin/api-token 可读；
+- 实测 hls 节返回 enabled/segment_secs 等。
+
+仍缺：YAML 序列化、写配置/热更新、敏感字段脱敏。

@@ -40,6 +40,19 @@ pub mod srt;
 pub mod signed_auth;
 pub mod stream;
 
+static CONFIG: std::sync::OnceLock<crate::config::Config> = std::sync::OnceLock::new();
+
+pub fn set_config(cfg: crate::config::Config) {
+    let _ = CONFIG.set(cfg);
+}
+
+pub fn config_value() -> serde_json::Value {
+    CONFIG
+        .get()
+        .and_then(|c| serde_json::to_value(c).ok())
+        .unwrap_or_else(|| serde_json::json!({}))
+}
+
 static GB_STATE: std::sync::OnceLock<std::sync::Arc<gb28181::GbState>> = std::sync::OnceLock::new();
 
 pub fn set_gb_state(state: std::sync::Arc<gb28181::GbState>) {

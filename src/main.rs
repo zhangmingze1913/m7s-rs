@@ -87,6 +87,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         m7s_rs::wasm_plugin::start_watcher(v.parse().unwrap_or(5));
     }
     m7s_rs::webhook::start();
+    m7s_rs::set_config(cfg.clone());
     m7s_rs::onvif_api::restore();
     let streams = StreamManager::new(cfg.server.gop_cache);
     m7s_rs::pull_proxy::restore(&streams);
