@@ -158,6 +158,139 @@ fn hevc_sample_ts(tag: &FlvTag) -> Option<HevcSample> {
 }
 
 /// Video-only HEVC fMP4 packing (single fragment, with trun ctts).
+
+fn find_box(data: &[u8], kind: &[u8; 4]) -> Option<(usize, usize)> {
+    let mut pos = 0usize;
+    while pos + 8 <= data.len() {
+        let size = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
+        if size < 8 || pos + size > data.len() {
+            return None;
+        }
+        if &data[pos + 4..pos + 8] == kind {
+            return Some((pos, pos + size));
+        }
+        pos += size;
+    }
+    None
+}
+
+/// Non-fragmented MP4 (ftyp+moov+mdat) for HEVC video.
+pub fn pack_mp4_hevc(tags: &[FlvTag]) -> Option<Vec<u8>> {
+    let hvcc = hevc_config(tags)?;
+    let mut samples = Vec::new();
+    for (i, tag) in tags.iter().enumerate() {
+        let Some(mut s) = hevc_sample_ts(tag) else { continue };
+        let next = tags
+            .get(i + 1)
+            .filter(|t| t.tag_type == 9)
+            .map(|t| t.timestamp)
+            .unwrap_or(tag.timestamp + 40);
+        s.duration = next.saturating_sub(tag.timestamp).max(1) * 90;
+        samples.push(s);
+    }
+    if samples.is_empty() {
+        return None;
+    }
+    let init = m7s_plugin_hls::fmp4::init_segment_hevc(&hvcc, 320, 240, 90_000);
+    let ftyp_size = u32::from_be_bytes([init[0], init[1], init[2], init[3]]) as usize;
+    let ftyp = init[..ftyp_size].to_vec();
+    let moov = init[ftyp_size..].to_vec();
+    let payload = &moov[8..];
+    let stbl_pos = payload.windows(4).position(|w| w == b"stbl")?;
+    let stbl_start = stbl_pos - 4;
+    let stbl_size = u32::from_be_bytes([
+        payload[stbl_start],
+        payload[stbl_start + 1],
+        payload[stbl_start + 2],
+        payload[stbl_start + 3],
+    ]) as usize;
+    let stbl_end = stbl_start + stbl_size;
+    let stbl_payload = &payload[stbl_start + 8..stbl_end - 8];
+    let stsd_pos = stbl_payload.windows(4).position(|w| w == b"stsd")?;
+    let stsd_start = stsd_pos - 4;
+    let stsd_size = u32::from_be_bytes([
+        stbl_payload[stsd_start],
+        stbl_payload[stsd_start + 1],
+        stbl_payload[stsd_start + 2],
+        stbl_payload[stsd_start + 3],
+    ]) as usize;
+    let stsd = &stbl_payload[stsd_start..stsd_start + stsd_size];
+
+    let mut stts_entries = Vec::new();
+    let mut last = None;
+    let mut count = 0u32;
+    for s in &samples {
+        if last == Some(s.duration) {
+            count += 1;
+        } else {
+            if let Some(d) = last {
+                stts_entries.push((count, d));
+            }
+            last = Some(s.duration);
+            count = 1;
+        }
+    }
+    if let Some(d) = last {
+        stts_entries.push((count, d));
+    }
+    let mut stts = Vec::new();
+    stts.extend_from_slice(&be32(stts_entries.len() as u32));
+    for (c, d) in &stts_entries {
+        stts.extend_from_slice(&be32(*c));
+        stts.extend_from_slice(&be32(*d));
+    }
+    let mut ctts = Vec::new();
+    ctts.extend_from_slice(&be32(samples.len() as u32));
+    for s in &samples {
+        ctts.extend_from_slice(&be32(s.cts.max(0) as u32));
+    }
+    let mut stsc = Vec::new();
+    stsc.extend_from_slice(&be32(1));
+    stsc.extend_from_slice(&be32(1));
+    stsc.extend_from_slice(&be32(samples.len() as u32));
+    stsc.extend_from_slice(&be32(1));
+    let mut stsz = Vec::new();
+    stsz.extend_from_slice(&be32(0));
+    stsz.extend_from_slice(&be32(samples.len() as u32));
+    for s in &samples {
+        stsz.extend_from_slice(&be32(s.data.len() as u32));
+    }
+    let mut stco = Vec::new();
+    stco.extend_from_slice(&be32(1));
+    stco.extend_from_slice(&be32(0));
+
+    let mut stbl_content = stsd.to_vec();
+    stbl_content.extend_from_slice(&full(b"stts", 0, 0, &stts));
+    stbl_content.extend_from_slice(&full(b"ctts", 0, 0, &ctts));
+    stbl_content.extend_from_slice(&full(b"stsc", 0, 0, &stsc));
+    stbl_content.extend_from_slice(&full(b"stsz", 0, 0, &stsz));
+    stbl_content.extend_from_slice(&full(b"stco", 0, 0, &stco));
+    let stbl = bx(b"stbl", &stbl_content);
+
+    let mut new_payload = payload[..stbl_start].to_vec();
+    new_payload.extend_from_slice(&stbl);
+    new_payload.extend_from_slice(&payload[stbl_end..]);
+    let mut new_moov = Vec::with_capacity(8 + new_payload.len());
+    new_moov.extend_from_slice(&be32((8 + new_payload.len()) as u32));
+    new_moov.extend_from_slice(b"moov");
+    new_moov.extend_from_slice(&new_payload);
+
+    let mdat_data_offset = (ftyp.len() + new_moov.len() + 8) as u32;
+    let stco_pos = new_moov.windows(4).position(|w| w == b"stco").map(|p| p + 12);    if let Some(pos) = stco_pos {
+        new_moov[pos..pos + 4].copy_from_slice(&mdat_data_offset.to_be_bytes());
+    }
+
+    let mut mdat = Vec::new();
+    mdat.extend_from_slice(&be32((8 + samples.iter().map(|s| s.data.len()).sum::<usize>()) as u32));
+    mdat.extend_from_slice(b"mdat");
+    for s in &samples {
+        mdat.extend_from_slice(&s.data);
+    }
+    let mut out = ftyp;
+    out.extend_from_slice(&new_moov);
+    out.extend_from_slice(&mdat);
+    Some(out)
+}
 pub fn pack_all_hevc(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
     let hvcc = hevc_config(tags)?;
     let mut samples = Vec::new();
@@ -568,6 +701,20 @@ mod tests {
         let (init, segs) = pack_av_all(&tags).expect("av");
         assert!(init.windows(4).any(|w| w == b"mp4a"));
         assert_eq!(segs.len(), 1);
+    }
+
+    #[test]
+    fn hevc_mp4_box_output() {
+        let hvcc = vec![1, 1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 0x1e, 0, 0, 0, 0, 0, 0, 0, 0, 0x0f, 1, 0x20, 0, 1, 0, 2, 0x40, 1];
+        let mut cfg = vec![0x90, b'h', b'v', b'c', b'1'];
+        cfg.extend_from_slice(&hvcc);
+        let sample = vec![0x91, b'h', b'v', b'c', b'1', 0, 0, 0, 0, 0, 0, 2, 0x28, 0x01];
+        let tags = vec![FlvTag::new(9, 0, cfg), FlvTag::new(9, 40, sample)];
+        let mp4 = pack_mp4_hevc(&tags).expect("mp4");
+        assert_eq!(&mp4[4..8], b"ftyp");
+        assert!(mp4.windows(4).any(|w| w == b"moov"));
+        assert!(mp4.windows(4).any(|w| w == b"stco"));
+        assert!(mp4.windows(4).any(|w| w == b"mdat"));
     }
 
     #[test]

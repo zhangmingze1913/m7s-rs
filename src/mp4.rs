@@ -599,14 +599,10 @@ pub async fn record_mp4_box_until(
     }
     stream.leave();
     let plain: Vec<crate::flv::FlvTag> = tags.iter().map(|t| (**t).clone()).collect();
-    if let Some((init, segs)) = crate::fmp4::pack_all_hevc(&plain) {
+    if let Some(out) = crate::fmp4::pack_mp4_hevc(&plain) {
         let path = PathBuf::from(format!("data/mp4/{app}_{name}_{}.mp4", crate::time::now_ms()));
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        let mut out = init;
-        for seg in segs {
-            out.extend_from_slice(&seg.data);
         }
         std::fs::write(&path, &out).map_err(|e| e.to_string())?;
         let end = crate::time::now_ms() as u64;

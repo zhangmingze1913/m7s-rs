@@ -2134,3 +2134,19 @@ lib 65 passed
 dir=data/hls/live_hevc_*
 seg-*.ts -> ffmpeg -f null -> exit=0
 ```
+### H265 传统 MP4 box
+
+新增 `pack_mp4_hevc`：
+
+- ftyp + moov + mdat（非分片）；
+- stsd 复用 hvc1/hvcC；
+- stts/ctts/stsc/stsz/stco，stco 指向 mdat 数据；
+- type=mp4 对 HEVC 输出传统 box。
+
+实测：
+
+```text
+ftyp=ftyp
+ffmpeg -i <file> -f null -> exit=0
+lib 66 passed
+```
