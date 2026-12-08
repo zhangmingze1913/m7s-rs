@@ -1050,3 +1050,23 @@ GET /vod/{recordId}/seg-N.ts
 ```json
 {"status":"retrying","stream":"live/retry2","url":"rtsp://127.0.0.1:1/x"}
 ```
+### P0-3 HLS 增量录制
+
+新增：
+
+```text
+POST /api/record/hls/start?stream=app/name
+POST /api/record/hls/stop?id=N
+```
+
+- 后台每秒检查 HlsStream segments；
+- 新 segment 写 `seg-N.ts` 并更新 VOD `index.m3u8`；
+- stop 后写 catalog type=hls。
+
+实测 9s：
+
+```text
+stop -> true
+catalog id=1 type=hls duration=4000 size=38088
+dir: index.m3u8 + seg-0.ts
+```

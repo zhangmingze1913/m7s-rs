@@ -12,6 +12,85 @@ fn jobs() -> &'static Mutex<std::collections::HashMap<u64, Arc<AtomicBool>>> {
     JOBS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
 }
 
+static HLS_JOBS: OnceLock<Mutex<std::collections::HashMap<u64, Arc<AtomicBool>>>> = OnceLock::new();
+
+fn hls_jobs() -> &'static Mutex<std::collections::HashMap<u64, Arc<AtomicBool>>> {
+    HLS_JOBS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Start an incremental HLS recorder; returns a job id.
+pub fn start_hls(
+    hls: Arc<crate::hls::HlsManager>,
+    app: String,
+    name: String,
+) -> u64 {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let stop = Arc::new(AtomicBool::new(false));
+    hls_jobs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id, stop.clone());
+    tokio::spawn(async move {
+        let mut seen = std::collections::HashSet::new();
+        let mut durations = std::collections::HashMap::new();
+        let dir = PathBuf::from(format!("data/hls/{app}_{name}_{}", crate::time::now_ms()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut total_ms = 0u64;
+        while !stop.load(Ordering::Relaxed) {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            let Some(stream) = hls.ensure(&app, &name) else {
+                continue;
+            };
+            for seg in stream.segments() {
+                if !seen.insert(seg.seq) {
+                    continue;
+                }
+                let _ = std::fs::write(dir.join(format!("seg-{}.ts", seg.seq)), seg.data.as_slice());
+                durations.insert(seg.seq, seg.duration);
+                total_ms += (seg.duration * 1000.0) as u64;
+            }
+            let mut playlist = String::from("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:8\n#EXT-X-MEDIA-SEQUENCE:0\n");
+            let mut seqs: Vec<_> = durations.keys().copied().collect();
+            seqs.sort_unstable();
+            for seq in &seqs {
+                playlist.push_str(&format!("#EXTINF:{:.3},\nseg-{}.ts\n", durations[seq], seq));
+            }
+            playlist.push_str("#EXT-X-ENDLIST\n");
+            let _ = std::fs::write(dir.join("index.m3u8"), playlist);
+        }
+        let size = std::fs::read_dir(&dir)
+            .map(|rd| rd.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum())
+            .unwrap_or(0);
+        if let Some(db) = crate::meta_db::global() {
+            let _ = db.insert_record(
+                &format!("{app}/{name}"),
+                &dir.display().to_string(),
+                "hls",
+                crate::time::now_ms() as u64 - total_ms,
+                crate::time::now_ms() as u64,
+                size,
+            );
+        }
+        hls_jobs()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
+    });
+    id
+}
+
+pub fn stop_hls(id: u64) -> bool {
+    hls_jobs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&id)
+        .map(|s| {
+            s.store(true, Ordering::Relaxed);
+            true
+        })
+        .unwrap_or(false)
+}
+
 pub fn start_fmp4(
     streams: Arc<crate::stream::StreamManager>,
     app: String,

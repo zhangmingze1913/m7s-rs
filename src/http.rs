@@ -291,6 +291,29 @@ where
         }
         return respond_json(&mut socket, 200, &json!({"code":0,"removed":removed,"freed":freed,"days":days})).await;
     }
+    if path == "/api/record/hls/start" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let stream = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
+        let Some((app, name)) = stream.split_once('/') else {
+            return respond_text(&mut socket, 400, "text/plain", "stream=app/name required").await;
+        };
+        let id = crate::mp4::start_hls(state.hls.clone(), app.to_string(), name.to_string());
+        return respond_json(&mut socket, 200, &json!({"code":0,"id":id})).await;
+    }
+    if path == "/api/record/hls/stop" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let id = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("id=")))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        return respond_json(&mut socket, 200, &json!({"code":0,"stopped":crate::mp4::stop_hls(id)})).await;
+    }
     if let Some(rest) = path.strip_prefix("/api/record/hls/") {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
