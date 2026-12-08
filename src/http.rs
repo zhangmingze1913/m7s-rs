@@ -226,9 +226,11 @@ where
         let Some((app, name)) = stream.split_once('/') else {
             return respond_text(&mut socket, 400, "text/plain", "stream=app/name required").await;
         };
-        let id = crate::mp4::start_fmp4(state.streams.clone(), app.to_string(), name.to_string(), secs);
+        let mode = q.split('&').find_map(|kv| kv.strip_prefix("mode=")).unwrap_or("segment");
+        let segmented = mode != "append";
+        let id = crate::mp4::start_fmp4(state.streams.clone(), app.to_string(), name.to_string(), secs, segmented);
         crate::audit::log(&caller, &role, "record.start", stream, true);
-        return respond_json(&mut socket, 200, &json!({"code":0,"id":id})).await;
+        return respond_json(&mut socket, 200, &json!({"code":0,"id":id,"mode":mode})).await;
     }
     if path == "/api/record/stop" {
         if method != "POST" {

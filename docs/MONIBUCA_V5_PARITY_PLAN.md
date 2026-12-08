@@ -388,3 +388,20 @@ id=3 duration=283  size=1500（停止时尾片）
 ```
 
 段边界与关键帧对齐，尾片可能很短。
+### P0-3 append/segment 模式
+
+`POST /api/record/start` 支持：
+
+```text
+mode=segment（默认） -> 2s/IDR 分片
+mode=append          -> 单文件连续录制
+```
+
+实测 append secs=4：
+
+```json
+{"id":1,"mode":"append"}
+{"id":1,"duration":4054,"size":7025,"path":"data/mp4/live_test_*.mp4"}
+```
+
+单文件、一条 catalog 记录。
