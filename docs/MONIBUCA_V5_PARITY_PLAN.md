@@ -2421,3 +2421,20 @@ list_srt()
 ```
 
 MCP tools 总数 23。
+### 别名删除
+
+新增：
+
+```text
+POST /api/stream/alias/delete?alias=app/name
+```
+
+实测：
+
+```text
+set alias -> success=true
+delete -> removed=true
+list -> []
+```
+
+lib 68 passed。

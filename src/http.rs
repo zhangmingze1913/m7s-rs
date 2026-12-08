@@ -555,6 +555,18 @@ where
         crate::audit::log(&caller, &role, "stream.alias", alias, ok);
         return respond_json(&mut socket, 200, &json!({"code":0,"success":ok})).await;
     }
+    if path == "/api/stream/alias/delete" {
+        if method != "POST" && method != "DELETE" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let alias = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("alias=")))
+            .unwrap_or("");
+        let ok = state.streams.remove_alias(alias);
+        crate::audit::log(&caller, &role, "stream.alias.delete", alias, ok);
+        return respond_json(&mut socket, 200, &json!({"code":0,"removed":ok})).await;
+    }
     if path == "/api/alarm/list" {
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::alarms::list(),"armed":crate::alarms::armed()}})).await;
     }

@@ -513,6 +513,14 @@ impl StreamManager {
         true
     }
 
+    pub fn remove_alias(&self, alias: &str) -> bool {
+        self.aliases
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(alias)
+            .is_some()
+    }
+
     pub fn aliases(&self) -> Vec<Value> {
         self.aliases
             .read()
