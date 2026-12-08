@@ -458,17 +458,15 @@ where
         return respond_json(&mut socket, 200, &json!({"code":0,"expire":format!("{expire:x}"),"secret":crate::signed_auth::sign(&key, stream_path, expire)})).await;
     }
     if path == "/api/proxy/pull/list" {
+        let stats = crate::pull_proxy::sample(&state.streams);
         let list: Vec<_> = crate::pull_proxy::list()
             .into_iter()
             .map(|p| {
                 let mut v = serde_json::to_value(&p).unwrap_or_default();
-                if let Some((app, name)) = p.stream.split_once('/') {
-                    if let Some(s) = state.streams.get(app, name) {
-                        let sj = s.json();
-                        v["bytes"] = sj["bytes"].clone();
-                        v["subscribers"] = sj["subscribers"].clone();
-                        v["paused"] = json!(s.is_paused());
-                    }
+                if let Some((bytes, subscribers, kbps)) = stats.get(&p.id) {
+                    v["bytes"] = json!(bytes);
+                    v["subscribers"] = json!(subscribers);
+                    v["bitrate_kbps"] = json!(kbps);
                 }
                 v
             })

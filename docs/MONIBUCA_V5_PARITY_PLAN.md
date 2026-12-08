@@ -801,3 +801,19 @@ bytes / subscribers / paused / cached_tags
 ```
 
 用于前端展示代理流量与观看数。
+### P0-4 代理码率采样
+
+`pull_proxy::sample` 记录上次 bytes/时间，计算：
+
+```text
+bitrate_kbps = (bytes_delta * 8) / dt_ms
+```
+
+`/api/proxy/pull/list` 返回 `bytes/subscribers/bitrate_kbps`。
+
+实测两次采样：
+
+```text
+第一次 bitrate_kbps=0, bytes=1496110
+第二次 bitrate_kbps=7208, bytes=3324254
+```

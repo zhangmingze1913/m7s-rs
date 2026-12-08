@@ -19,6 +19,9 @@ struct Entry {
     info: PullProxy,
     task: tokio::task::JoinHandle<()>,
     monitor: Option<tokio::task::JoinHandle<()>>,
+    last_bytes: u64,
+    last_ms: u64,
+    bitrate_kbps: u64,
 }
 
 static PROXIES: OnceLock<Mutex<HashMap<u64, Entry>>> = OnceLock::new();
@@ -90,7 +93,7 @@ pub fn start(
     map()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(id, Entry { info, task, monitor });
+        .insert(id, Entry { info, task, monitor, last_bytes: 0, last_ms: 0, bitrate_kbps: 0 });
     id
 }
 
@@ -109,6 +112,32 @@ pub fn list() -> Vec<PullProxy> {
         .values()
         .map(|e| e.info.clone())
         .collect()
+}
+
+/// Sample per-proxy bytes and bitrate; returns id -> (bytes, subscribers, kbps).
+pub fn sample(streams: &crate::stream::StreamManager) -> HashMap<u64, (u64, usize, u64)> {
+    let now = crate::time::now_ms() as u64;
+    let mut out = HashMap::new();
+    let mut map = map().lock().unwrap_or_else(|e| e.into_inner());
+    for (id, entry) in map.iter_mut() {
+        let Some((app, name)) = entry.info.stream.split_once('/') else {
+            continue;
+        };
+        let Some(stream) = streams.get(app, name) else {
+            continue;
+        };
+        let bytes = stream.json()["bytes"].as_u64().unwrap_or(0);
+        let subscribers = stream.subscriber_count();
+        let dt = now.saturating_sub(entry.last_ms);
+        if dt > 0 && entry.last_ms > 0 {
+            let delta = bytes.saturating_sub(entry.last_bytes);
+            entry.bitrate_kbps = delta.saturating_mul(8) / dt;
+        }
+        entry.last_bytes = bytes;
+        entry.last_ms = now;
+        out.insert(*id, (bytes, subscribers, entry.bitrate_kbps));
+    }
+    out
 }
 
 pub fn stop(id: u64, streams: &crate::stream::StreamManager) -> bool {
