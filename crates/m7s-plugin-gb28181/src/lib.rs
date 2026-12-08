@@ -122,6 +122,35 @@ impl GbState {
         }
     }
 
+    /// Send a PTZ control MESSAGE to a registered device (no digest auth yet).
+    pub async fn send_ptz(&self, device_id: &str, cmd: &str) -> Result<()> {
+        let contact = {
+            let devices = self.devices.read().unwrap_or_else(|e| e.into_inner());
+            devices
+                .get(device_id)
+                .map(|d| d.contact.clone())
+                .ok_or_else(|| anyhow::anyhow!("device not registered"))?
+        };
+        let addr = parse_sip_addr(&contact).ok_or_else(|| anyhow::anyhow!("bad contact"))?;
+        let socket = UdpSocket::bind("0.0.0.0:0").await?;
+        let body = format!(
+            "<?xml version=\"1.0\"?>\n<Control><CmdType>DeviceControl</CmdType><SN>1</SN><DeviceID>{device_id}</DeviceID><PTZCmd>{cmd}</PTZCmd></Control>"
+        );
+        let branch = format!("z9hG4bK{}", now_ms());
+        let call_id = format!("{}@{}", now_ms(), self.domain);
+        let msg = format!(
+            "MESSAGE {contact} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch}\r\nFrom: <sip:{}@{}>;tag={}\r\nTo: <{contact}>\r\nCall-ID: {call_id}\r\nCSeq: 1 MESSAGE\r\nContent-Type: Application/MANSCDP+xml\r\nMax-Forwards: 70\r\nContent-Length: {}\r\n\r\n{body}",
+            socket.local_addr()?,
+            self.domain,
+            self.domain,
+            now_ms(),
+            body.len()
+        );
+        socket.send_to(msg.as_bytes(), addr).await?;
+        self.set_ptz_cmd(cmd);
+        Ok(())
+    }
+
     pub fn playback_target(&self) -> Option<std::net::SocketAddr> {
         *self.playback_target.read().unwrap_or_else(|e| e.into_inner())
     }
@@ -1200,5 +1229,27 @@ impl GbState {
 
     pub fn context(&self) -> Option<&m7s_sdk::EngineContext> {
         self.context.as_ref()
+    }
+}
+
+fn parse_sip_addr(contact: &str) -> Option<std::net::SocketAddr> {
+    let contact = contact.trim().trim_start_matches('<').trim_end_matches('>');
+    let rest = contact.strip_prefix("sip:")?;
+    let host_port = rest.split('@').nth(1)?.split(';').next()?;
+    let host_port = if host_port.contains(':') {
+        host_port.to_string()
+    } else {
+        format!("{host_port}:5060")
+    };
+    host_port.parse().ok()
+}
+
+#[cfg(test)]
+mod sip_tests {
+    use super::parse_sip_addr;
+    #[test]
+    fn parses_contact() {
+        assert_eq!(parse_sip_addr("sip:34020000001320000001@127.0.0.1:5070"), Some("127.0.0.1:5070".parse().unwrap()));
+        assert_eq!(parse_sip_addr("<sip:34020000001320000001@127.0.0.1>"), Some("127.0.0.1:5060".parse().unwrap()));
     }
 }

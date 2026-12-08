@@ -731,7 +731,13 @@ where
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
             if let Some(cmd) = q.split('&').find_map(|kv| kv.strip_prefix("cmd=")) {
                 if let Some(s) = crate::gb_state() {
-                    s.set_ptz_cmd(cmd);
+                    if let Some(device) = q.split('&').find_map(|kv| kv.strip_prefix("device=")) {
+                        if let Err(e) = s.send_ptz(device, cmd).await {
+                            return respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await;
+                        }
+                    } else {
+                        s.set_ptz_cmd(cmd);
+                    }
                 }
             }
         }

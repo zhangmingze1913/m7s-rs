@@ -1127,3 +1127,19 @@ tracks=2
 sps_tests::parses_baseline_sps ... ok
 native_mp4_box_is_readable ... ok（tracks=2）
 ```
+### P0-4 GB28181 SIP PTZ 下发（首版）
+
+- `GbState::send_ptz(device_id, cmd)`：
+  - 查设备 contact；
+  - 构造 SIP MESSAGE + MANSCDP XML；
+  - 从 0.0.0.0:0 发送 UDP；
+- `POST /api/gb28181/ptz?device=&cmd=` 走真实下发；
+- 无 device 参数仍只写本地状态。
+
+测试：
+
+```text
+sip_tests::parses_contact ... ok
+```
+
+限制：未实现 401 Digest 认证、无响应跟踪、无 INVITE 下发。
