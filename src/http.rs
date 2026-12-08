@@ -262,6 +262,17 @@ where
         };
     }
     if path == "/api/record/list" {
+        if let Some(db) = crate::meta_db::global() {
+            if let Ok(rows) = db.list_records() {
+                let list: Vec<_> = rows
+                    .into_iter()
+                    .map(|(id, stream, file, kind, start, end, size)| {
+                        json!({"id":id,"stream":stream,"path":file,"type":kind,"start":start,"end":end,"duration":end.saturating_sub(start),"size":size})
+                    })
+                    .collect();
+                return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
+            }
+        }
         let root = std::path::Path::new("data/mp4");
         let mut list = Vec::new();
         if let Ok(rd) = std::fs::read_dir(root) {

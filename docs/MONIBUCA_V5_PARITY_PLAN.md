@@ -282,3 +282,20 @@ list  -> data/mp4/live_test_*.mp4 (6235 bytes)
 ```
 
 仍缺：DB catalog、自动分片、录制事件。
+### P0-3 录制 DB catalog
+
+- `MetaDb` schema v4 增加 `m7s_records`：
+  `id, stream_path, file_path, type, start_ms, end_ms, size`
+- 录制任务完成后写 DB；
+- `/api/record/list` 优先读 DB，返回 id/stream/path/type/start/end/duration/size；
+- 无 DB 时回退扫描 `data/mp4`。
+
+实测（`M7S_META_DB=target/record-test.db`）：
+
+```text
+POST /api/record/start -> id=1
+POST /api/record/stop  -> stopped
+GET  /api/record/list  -> {"id":1,"stream":"live/test","type":"fmp4","duration":3106,"size":6430}
+```
+
+仍缺：按 id 删除、分片、event 模式。

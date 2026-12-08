@@ -5,6 +5,8 @@ use rusqlite::{Connection, params};
 
 pub type StreamRow = (String, String, String, u64, u64);
 pub type RoomRow = (String, String, u64, bool);
+/// id, stream_path, file_path, type, start_ms, end_ms, size
+pub type RecordRow = (i64, String, String, String, u64, u64, u64);
 
 pub struct MetaDb {
     conn: std::sync::Mutex<Connection>,
@@ -105,10 +107,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!("m7s-migrate-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 3);
+        assert_eq!(db.schema_version(), 4);
         drop(db);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 3);
+        assert_eq!(db.schema_version(), 4);
         db.upsert_stream("live/m", "live", "m", 1, 1).unwrap();
         assert_eq!(db.list_streams().unwrap().len(), 1);
         let _ = std::fs::remove_file(path);
@@ -174,7 +176,75 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.pragma_update(None, "user_version", 3)
             .map_err(|e| e.to_string())?;
     }
+    if version < 4 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS m7s_records (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 stream_path TEXT NOT NULL,
+                 file_path TEXT NOT NULL,
+                 type TEXT NOT NULL,
+                 start_ms INTEGER NOT NULL,
+                 end_ms INTEGER NOT NULL,
+                 size INTEGER NOT NULL DEFAULT 0
+             );",
+        )
+        .map_err(|e| e.to_string())?;
+        conn.pragma_update(None, "user_version", 4)
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
+}
+
+impl MetaDb {
+    pub fn insert_record(
+        &self,
+        stream_path: &str,
+        file_path: &str,
+        kind: &str,
+        start_ms: u64,
+        end_ms: u64,
+        size: u64,
+    ) -> Result<i64, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.execute(
+            "INSERT INTO m7s_records(stream_path,file_path,type,start_ms,end_ms,size)
+             VALUES(?1,?2,?3,?4,?5,?6)",
+            params![stream_path, file_path, kind, start_ms as i64, end_ms as i64, size as i64],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(c.last_insert_rowid())
+    }
+
+    pub fn list_records(&self) -> Result<Vec<RecordRow>, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = c
+            .prepare("SELECT id,stream_path,file_path,type,start_ms,end_ms,size FROM m7s_records ORDER BY id DESC")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)? as u64,
+                    r.get::<_, i64>(5)? as u64,
+                    r.get::<_, i64>(6)? as u64,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn delete_record(&self, id: i64) -> Result<Option<String>, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let path: Option<String> = c
+            .query_row("SELECT file_path FROM m7s_records WHERE id=?1", [id], |r| r.get(0))
+            .ok();
+        c.execute("DELETE FROM m7s_records WHERE id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        Ok(path)
+    }
 }
 
 impl m7s_sdk::MetaStore for MetaDb {
