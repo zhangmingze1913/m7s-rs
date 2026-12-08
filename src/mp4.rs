@@ -85,6 +85,7 @@ async fn record_segmented(
     let deadline = Instant::now() + Duration::from_secs(secs.clamp(1, 3600) as u64);
     let mut next_flush = Instant::now() + Duration::from_secs(2);
     let mut seg_start = crate::time::now_ms() as u64;
+    let mut written = 0usize;
     loop {
         if stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
             break;
@@ -99,6 +100,7 @@ async fn record_segmented(
                         if let Some(db) = crate::meta_db::global() {
                             let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "fmp4", seg_start, end, size);
                         }
+                        written += 1;
                     }
                     tags.retain(|t| (t.tag_type == 9 || t.tag_type == 8) && t.data.len() > 1 && t.data[1] == 0);
                     seg_start = crate::time::now_ms() as u64;
@@ -110,11 +112,13 @@ async fn record_segmented(
             _ => {}
         }
     }
-    if let Ok(path) = pack_write(&tags, app, name) {
-        let end = crate::time::now_ms() as u64;
-        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        if let Some(db) = crate::meta_db::global() {
-            let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "fmp4", seg_start, end, size);
+    if written == 0 || crate::time::now_ms() as u64 >= seg_start.saturating_add(500) {
+        if let Ok(path) = pack_write(&tags, app, name) {
+            let end = crate::time::now_ms() as u64;
+            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            if let Some(db) = crate::meta_db::global() {
+                let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "fmp4", seg_start, end, size);
+            }
         }
     }
     stream.leave();

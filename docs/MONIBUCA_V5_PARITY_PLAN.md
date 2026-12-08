@@ -420,3 +420,14 @@ page=1&pageSize=20&stream=live/test&type=fmp4
 ```
 
 实测 pageSize=1 返回 1 条、total=1。
+### P0-3 尾片策略
+
+停止时若已写过分片且尾片 < 500ms，则丢弃尾片；否则保留。
+
+实测 6s：
+
+```text
+id=1 duration=3142 size=6250
+id=2 duration=2323 size=3145
+total=2（283ms 尾片被丢弃）
+```
