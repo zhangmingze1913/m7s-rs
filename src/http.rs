@@ -264,6 +264,33 @@ where
         }
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
     }
+    if path == "/api/record/cleanup" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let days = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("days=")))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(7);
+        let cutoff = (crate::time::now_ms() as u64).saturating_sub(days.saturating_mul(86_400_000));
+        let mut removed = 0;
+        let mut freed = 0u64;
+        if let Some(db) = crate::meta_db::global() {
+            if let Ok(rows) = db.list_records() {
+                for (id, _, file, _, start, _, size) in rows {
+                    if start < cutoff {
+                        if std::fs::remove_file(&file).is_ok() {
+                            removed += 1;
+                            freed += size;
+                        }
+                        let _ = db.delete_record(id);
+                    }
+                }
+            }
+        }
+        return respond_json(&mut socket, 200, &json!({"code":0,"removed":removed,"freed":freed,"days":days})).await;
+    }
     if let Some(rest) = path.strip_prefix("/api/record/flv/") {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;

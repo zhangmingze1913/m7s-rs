@@ -981,3 +981,21 @@ POST playback paused=true&speed=2 -> {"paused":true,"speed":2.0}
 ```
 
 说明：当前只更新本地状态，尚未向设备发送 SIP 控制信令。
+### P0-3 录制过期清理
+
+新增：
+
+```text
+POST /api/record/cleanup?days=7
+```
+
+- 读取 catalog；
+- start < now-days 的记录删除文件 + DB 行；
+- 返回 removed/freed/days。
+
+实测 days=0：
+
+```json
+{"code":0,"days":0,"freed":2115,"removed":1}
+list -> []
+```
