@@ -2329,3 +2329,26 @@ summary: streams=20000 subscribers=0
 避免 video-only HEVC 的 `/fmp4/.../av.m3u8` 返回 no A/V。
 
 同时为 HEVC/AV1/VP9 segment 添加单 part 数据，作为 LL-HLS 基础（av.m3u8 仍走 AvSegment，PART 暂不输出）。
+## Linux 容器内压测（2026-12-09）
+
+同一 Docker 网络内运行 m7s-rs 容器与 loadgen 容器，避免宿主 NAT：
+
+10K 观众：
+
+```text
+viewers=10000 ok=10000 failed=0
+elapsed=20.08s
+rss=128.3MiB
+subscribers=0
+```
+
+20K 观众：
+
+```text
+viewers=20000 ok=19593 failed=407
+elapsed=25.17s
+rss=378.1MiB
+subscribers=0
+```
+
+说明 Linux 下 10K 全通过，20K 接近全通过；无订阅泄漏。
