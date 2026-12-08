@@ -136,3 +136,12 @@ cargo test --workspace
 结果：所有 crate 测试通过（lib 68 passed，GB28181 33 passed 等）。
 
 K8s：本机无 kubectl/集群，暂不能多机复测。
+## GB28181 外部仿真器评估（2026-12-09）
+
+- 拉取并运行 ProtoForge（IoT 协议仿真，含 GB28181）；
+- 使用 admin 登录，创建 GB28181 摄像头设备；
+- ProtoForge 的 GB28181 模式是“平台侧 SIP 模拟器 + 本地设备”，
+  设备注册到其自身 SIP 端口（5061），不向外部平台（m7s-rs 5060）REGISTER；
+- 因此未形成外部设备注册验证。
+
+结论：真实 GB28181 设备注册仍需实体设备或支持上行注册的仿真器。

@@ -69,3 +69,4 @@ config/*.pfx
 /c100_*.out
 /cpp100_*.out
 /go50_*.out
+scripts/loadgen-linux
