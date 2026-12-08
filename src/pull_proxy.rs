@@ -33,10 +33,14 @@ pub fn start(
     url: String,
 ) -> u64 {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let stream_path = format!("{app}/{name}");
+    if let Some(db) = crate::meta_db::global() {
+        let _ = db.upsert_proxy(&url, &stream_path);
+    }
     let info = PullProxy {
         id,
         url: url.clone(),
-        stream: format!("{app}/{name}"),
+        stream: stream_path,
         started: crate::time::now_ms() as u64,
         status: "running".to_string(),
     };
@@ -79,5 +83,23 @@ pub fn stop(id: u64, streams: &crate::stream::StreamManager) -> bool {
     if let Some((app, name)) = entry.info.stream.split_once('/') {
         streams.remove(app, name);
     }
+    if let Some(db) = crate::meta_db::global() {
+        let _ = db.delete_proxy(&entry.info.stream);
+    }
     true
+}
+
+/// Restart persisted proxies (best effort, called at startup).
+pub fn restore(streams: &Arc<crate::stream::StreamManager>) {
+    let Some(db) = crate::meta_db::global() else {
+        return;
+    };
+    let Ok(rows) = db.list_proxies() else {
+        return;
+    };
+    for (url, stream) in rows {
+        if let Some((app, name)) = stream.split_once('/') {
+            start(streams.clone(), app.to_string(), name.to_string(), url);
+        }
+    }
 }

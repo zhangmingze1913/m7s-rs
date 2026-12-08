@@ -8,6 +8,7 @@ pub type RoomRow = (String, String, u64, bool);
 /// id, stream_path, file_path, type, start_ms, end_ms, size
 pub type RecordRow = (i64, String, String, String, u64, u64, u64);
 pub type AlarmRow = (i64, u64, String, String, String, String);
+pub type ProxyRow = (String, String);
 
 pub struct MetaDb {
     conn: std::sync::Mutex<Connection>,
@@ -108,10 +109,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!("m7s-migrate-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 5);
+        assert_eq!(db.schema_version(), 6);
         drop(db);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 5);
+        assert_eq!(db.schema_version(), 6);
         db.upsert_stream("live/m", "live", "m", 1, 1).unwrap();
         assert_eq!(db.list_streams().unwrap().len(), 1);
         let _ = std::fs::remove_file(path);
@@ -208,6 +209,19 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.pragma_update(None, "user_version", 5)
             .map_err(|e| e.to_string())?;
     }
+    if version < 6 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS m7s_proxies (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 url TEXT NOT NULL,
+                 stream TEXT NOT NULL,
+                 created_ms INTEGER NOT NULL
+             );",
+        )
+        .map_err(|e| e.to_string())?;
+        conn.pragma_update(None, "user_version", 6)
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -302,6 +316,34 @@ impl MetaDb {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let n = c.execute("DELETE FROM m7s_alarms", []).map_err(|e| e.to_string())?;
         Ok(n)
+    }
+
+    pub fn upsert_proxy(&self, url: &str, stream: &str) -> Result<i64, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.execute(
+            "INSERT INTO m7s_proxies(url,stream,created_ms) VALUES(?1,?2,?3)",
+            params![url, stream, crate::time::now_ms()],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(c.last_insert_rowid())
+    }
+
+    pub fn list_proxies(&self) -> Result<Vec<ProxyRow>, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = c
+            .prepare("SELECT url,stream FROM m7s_proxies ORDER BY id")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn delete_proxy(&self, stream: &str) -> Result<(), String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.execute("DELETE FROM m7s_proxies WHERE stream=?1", [stream])
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 }
 

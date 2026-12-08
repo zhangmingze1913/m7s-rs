@@ -584,3 +584,18 @@ stop  -> stopped=true
 ```
 
 仍缺：DB 持久化、自动重试状态、RTT/bitrate、idle stop、录制联动。
+### P0-4 代理持久化/重启恢复
+
+- schema v6 增加 `m7s_proxies(id,url,stream,created_ms)`；
+- start 写 DB；
+- stop 删 DB；
+- 启动时 `pull_proxy::restore(&streams)` 重新拉起。
+
+实测：
+
+```text
+start live/p -> kill server -> restart
+GET /api/proxy/pull/list -> live/p running（已恢复）
+```
+
+meta_db 单测 2 passed（schema 6）。
