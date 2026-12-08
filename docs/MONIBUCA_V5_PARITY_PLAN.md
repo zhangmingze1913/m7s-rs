@@ -2279,3 +2279,16 @@ lib 68 passed
 ```text
 Video: av1 (High) (av01)
 ```
+## release 复测（2026-12-09，H265/AV1/VP9 之后）
+
+10K HTTP-FLV 观众（同一 demo 流，release）：
+
+```text
+viewers=10000 ok=10000 failed=0
+elapsed=20.27s
+server rss=14MiB
+server cpu=2.36s
+12s 后 subscribers=0
+```
+
+说明共享 Hub 路径下 10K 观众内存占用显著低于早期 per-viewer 路径。
