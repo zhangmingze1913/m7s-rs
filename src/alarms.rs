@@ -17,6 +17,7 @@ pub struct Alarm {
 static ALARMS: OnceLock<Mutex<Vec<Alarm>>> = OnceLock::new();
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static ARMED: AtomicBool = AtomicBool::new(true);
+static STREAMS: OnceLock<std::sync::Arc<crate::stream::StreamManager>> = OnceLock::new();
 
 fn store() -> &'static Mutex<Vec<Alarm>> {
     ALARMS.get_or_init(|| Mutex::new(Vec::new()))
@@ -180,6 +181,7 @@ pub fn restore() {
 
 /// Spawn a 1s alarm-rule evaluator. Rules are in-memory and process-local.
 pub fn spawn_rules(streams: std::sync::Arc<crate::stream::StreamManager>) {
+    let _ = STREAMS.set(streams.clone());
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
         loop {
@@ -189,7 +191,7 @@ pub fn spawn_rules(streams: std::sync::Arc<crate::stream::StreamManager>) {
     });
 }
 
-fn evaluate(streams: &crate::stream::StreamManager) {
+fn evaluate(streams: &std::sync::Arc<crate::stream::StreamManager>) {
     let now = crate::time::now_ms() as u64;
     let list = streams.list();
     let mut guard = rules().lock().unwrap_or_else(|e| e.into_inner());
@@ -223,6 +225,28 @@ fn evaluate(streams: &crate::stream::StreamManager) {
                     &format!("{} {} {:.2} < {:.2}", state.rule.stream, state.rule.metric, value, state.rule.threshold),
                     &state.rule.stream,
                 );
+                if std::env::var("M7S_EVENT_RECORD_ON_ALARM").as_deref() == Ok("1") {
+                    if let Some((app, name)) = state.rule.stream.split_once('/') {
+                        let pre = std::env::var("M7S_EVENT_RECORD_PRE").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(5);
+                        let post = std::env::var("M7S_EVENT_RECORD_POST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(5);
+                        let streams = streams.clone();
+                        let (app, name) = (app.to_string(), name.to_string());
+                        tokio::spawn(async move {
+                            for attempt in 0..5 {
+                                match crate::mp4::record_event(&streams, &app, &name, pre, post).await {
+                                    Ok(_) => {
+                                        log::info!("auto event recorded {app}/{name}");
+                                        break;
+                                    }
+                                    Err(e) => {
+                                        log::warn!("event record attempt {attempt} failed: {e}");
+                                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                                    }
+                                }
+                            }
+                        });
+                    }
+                }
             }
         } else {
             state.low_since = None;

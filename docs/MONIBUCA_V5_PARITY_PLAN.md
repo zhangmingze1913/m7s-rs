@@ -2025,3 +2025,24 @@ RTMP/RTSP 等通过 `StreamApi::stream` 自动拒绝。
 ```text
 tenant_stream_quota_is_enforced ... ok
 ```
+### P0-10 alarm 自动触发 event 录制
+
+环境变量：
+
+```text
+M7S_EVENT_RECORD_ON_ALARM=1
+M7S_EVENT_RECORD_PRE=5
+M7S_EVENT_RECORD_POST=5
+```
+
+- 告警规则触发时自动 `record_event`；
+- 失败重试 5 次；
+- 修复 `record_event` 过滤时误删 codec config 的问题（config timestamp 可能早于 pre 窗口）。
+
+实测：
+
+```text
+alarm low_threshold
+catalog type=event size=3095 duration=3059
+lib 64 passed
+```

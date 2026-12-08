@@ -290,7 +290,10 @@ pub async fn record_event(
     }
     let last_ts = tags.iter().map(|t| t.timestamp).max().unwrap_or(0);
     let cutoff = last_ts.saturating_sub(pre_secs.saturating_mul(1000));
-    tags.retain(|t| t.timestamp >= cutoff);
+    tags.retain(|t| {
+        t.timestamp >= cutoff
+            || ((t.tag_type == 8 || t.tag_type == 9) && t.data.len() > 1 && t.data[1] == 0)
+    });
     let start = crate::time::now_ms() as u64 - pre_secs as u64 * 1000;
     let (_cache, mut rx) = stream.subscribe();
     let deadline = Instant::now() + Duration::from_secs(post_secs.clamp(0, 300) as u64);

@@ -16,7 +16,7 @@
 | P0-7 | SRT push/caller | `plugin/srt` | listener | SRT caller 推流到外部 |
 | P0-8 | RTSP push | `plugin/rtsp` | pull only | ANNOUNCE/RECORD 推流 |
 | P0-9 | 租户 max_streams 强制 | 多租户 | 已实现（try_get_or_create） | 超限 publish 被拒 |
-| P0-10 | event 录制触发策略 | 有 | pre/post API | 按 alarm/webhook 自动触发 |
+| P0-10 | event 录制触发策略 | 有 | alarm 自动触发 + pre/post API | 按 alarm/webhook 自动触发 |
 
 ## P1 功能缺口
 
