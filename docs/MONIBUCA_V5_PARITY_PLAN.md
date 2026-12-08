@@ -999,3 +999,24 @@ POST /api/record/cleanup?days=7
 {"code":0,"days":0,"freed":2115,"removed":1}
 list -> []
 ```
+### P0-3 HLS 录制
+
+新增：
+
+```text
+POST /api/record/hls/{app}/{name}?secs=N
+```
+
+- ensure HLS segmenter；
+- 等待 N 秒；
+- 导出当前 segments 到 `data/hls/<dir>/`；
+- 写 VOD `index.m3u8`（ENDLIST）；
+- 写 catalog type=hls。
+
+实测 secs=5：
+
+```text
+index.m3u8 112
+seg-0.ts 37976
+catalog duration=5000 size=38088
+```

@@ -221,6 +221,48 @@ pub async fn record_mp4(
     Ok(path)
 }
 
+/// Record HLS segments to a directory with a VOD playlist.
+pub async fn record_hls(
+    streams: &crate::stream::StreamManager,
+    hls: &crate::hls::HlsManager,
+    app: &str,
+    name: &str,
+    secs: u32,
+) -> Result<PathBuf, String> {
+    if streams.get(app, name).is_none() {
+        return Err("stream not found".to_string());
+    }
+    let stream = hls.ensure(app, name).ok_or_else(|| "HLS disabled".to_string())?;
+    tokio::time::sleep(std::time::Duration::from_secs(secs.clamp(1, 300) as u64)).await;
+    let segments = stream.segments();
+    if segments.is_empty() {
+        return Err("no HLS segments yet".to_string());
+    }
+    let dir = PathBuf::from(format!("data/hls/{app}_{name}_{}", crate::time::now_ms()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut playlist = String::from("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:8\n#EXT-X-MEDIA-SEQUENCE:0\n");
+    for seg in &segments {
+        std::fs::write(dir.join(format!("seg-{}.ts", seg.seq)), seg.data.as_slice()).map_err(|e| e.to_string())?;
+        playlist.push_str(&format!("#EXTINF:{:.3},\nseg-{}.ts\n", seg.duration, seg.seq));
+    }
+    playlist.push_str("#EXT-X-ENDLIST\n");
+    std::fs::write(dir.join("index.m3u8"), playlist).map_err(|e| e.to_string())?;
+    if let Some(db) = crate::meta_db::global() {
+        let size = std::fs::read_dir(&dir)
+            .map(|rd| rd.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum())
+            .unwrap_or(0);
+        let _ = db.insert_record(
+            &format!("{app}/{name}"),
+            &dir.display().to_string(),
+            "hls",
+            crate::time::now_ms() as u64 - secs as u64 * 1000,
+            crate::time::now_ms() as u64,
+            size,
+        );
+    }
+    Ok(dir)
+}
+
 /// Native fMP4 recording from the live FLV tag stream (no ffmpeg/RTSP loop).
 pub async fn record_fmp4(
     streams: &crate::stream::StreamManager,

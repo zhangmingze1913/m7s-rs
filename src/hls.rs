@@ -87,6 +87,15 @@ impl HlsStream {
             .unwrap_or_else(|e| e.into_inner())
             .len()
     }
+
+    pub fn segments(&self) -> Vec<Segment> {
+        self.segments
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect()
+    }
 }
 
 pub struct HlsManager {
