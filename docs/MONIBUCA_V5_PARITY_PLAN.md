@@ -2086,3 +2086,10 @@ ffmpeg -i file -f null NUL -> exit=0
 - ffmpeg 解码 exit=0；
 - 仍可能出现 null muxer 的 dts 等值 warning（B 帧显示顺序），但文件可解码；
 - lib 65 passed。
+### H265 fMP4 HLS
+
+- `pack_all` / `pack_av_all` 对 HEVC 自动走 `pack_all_hevc`；
+- `/fmp4/{app}/{name}/av.m3u8`、`av_init.mp4`、`av-*.m4s` 支持 HEVC；
+- init + segment 拼接后 ffmpeg 解码 exit=0；
+- 仍存在 B 帧 dts warning，文件可解码；
+- lib 65 passed。

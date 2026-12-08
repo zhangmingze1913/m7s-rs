@@ -180,6 +180,9 @@ pub fn pack_all_hevc(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
     Some((init, vec![Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() }]))
 }
 pub fn pack_all(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
+    if hevc_config(tags).is_some() {
+        return pack_all_hevc(tags);
+    }
     let config = tags
         .iter()
         .find(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 0)?;
@@ -387,6 +390,11 @@ fn pack_av_all_hevc(tags: &[FlvTag], hvcc: &[u8]) -> Option<(Vec<u8>, Vec<AvSegm
 }
 
 pub fn pack_av_all(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<AvSegment>)> {
+    if hevc_config(tags).is_some() {
+        let (init, segs) = pack_all_hevc(tags)?;
+        let segs = segs.into_iter().map(|s| (s.data, s.duration)).collect();
+        return Some((init, segs));
+    }
     let vcfg = tags.iter().find(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 0)?;
     let (sps, pps) = avc_config(&vcfg.data)?;
     let acfg = tags.iter().find(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 0)?;
