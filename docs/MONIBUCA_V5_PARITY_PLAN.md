@@ -1973,3 +1973,25 @@ POST /api/stream/speed?path=live/test&speed=2
 - 设置后，该流的 HTTP-FLV viewer 未带 `?speed=` 时使用流速度；
 - 实测返回 `{"path":"live/test","speed":2.0}`；
 - lib 63 passed。
+### 插件能力标注
+
+`/api/plugins` 增加 `capability`：
+
+```text
+full   = 实际协议/业务实现
+helper = 薄封装/参数校验/工具辅助
+```
+
+当前 helper：
+
+```text
+alsa crontab crypto debug flv homekit logrotate mp4 report test v4l2
+```
+
+目的：避免把薄封装 crate 误报为完整 v5 插件功能。
+
+测试：
+
+```text
+plugins:: 3 passed
+```

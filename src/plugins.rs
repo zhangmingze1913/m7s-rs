@@ -94,6 +94,10 @@ pub fn list() -> Value {
         spec.enabled = !is_disabled(name);
         registry.register(spec);
     }
+    let helpers = [
+        "alsa", "crontab", "crypto", "debug", "flv", "homekit", "logrotate", "mp4", "report",
+        "test", "v4l2",
+    ];
     let plugins: Vec<Value> = registry
         .list()
         .iter()
@@ -103,6 +107,7 @@ pub fn list() -> Value {
                 "description": spec.description,
                 "module": spec.module,
                 "status": if spec.enabled { "enabled" } else { "disabled" },
+                "capability": if helpers.iter().any(|h| *h == spec.name) { "helper" } else { "full" },
             })
         })
         .collect();
