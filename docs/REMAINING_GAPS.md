@@ -145,3 +145,12 @@ K8s：本机无 kubectl/集群，暂不能多机复测。
 - 因此未形成外部设备注册验证。
 
 结论：真实 GB28181 设备注册仍需实体设备或支持上行注册的仿真器。
+## ONVIF 外部仿真器评估（2026-12-09）
+
+- 拉取 `ezequielmr94/onvif-ip-camera-mock` + mediamtx；
+- 容器可启动并推 RTSP 流；
+- 其 ONVIF SOAP 端点 `:8000/onvif/device_service` 对
+  GetDeviceInformation 返回空 200，未提供可用设备服务；
+- 未能完成 ONVIF 真实设备/仿真器联调。
+
+结论：ONVIF 真实设备验证仍需实体摄像机或完整 ONVIF 仿真服务。
