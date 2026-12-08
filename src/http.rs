@@ -212,6 +212,20 @@ where
         .await;
     }
     // --- Streaming routes are handled before the JSON route match. ---
+    if path == "/api/stream/alias/list" {
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":state.streams.aliases()})).await;
+    }
+    if path == "/api/stream/alias" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let stream_path = q.split('&').find_map(|kv| kv.strip_prefix("streamPath=")).unwrap_or("");
+        let alias = q.split('&').find_map(|kv| kv.strip_prefix("alias=")).unwrap_or("");
+        let ok = state.streams.set_alias(stream_path, alias);
+        crate::audit::log(&caller, &role, "stream.alias", alias, ok);
+        return respond_json(&mut socket, 200, &json!({"code":0,"success":ok})).await;
+    }
     if path == "/api/stream/list" {
         let list = state.streams.list();
         return respond_json(

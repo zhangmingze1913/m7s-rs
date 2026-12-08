@@ -182,3 +182,25 @@ stream 模块 7 passed
 ```
 
 仍未实现：speed/seek、subscriber 级 stop/change、alias。
+### P0-2 别名进展
+
+新增：
+
+```text
+GET  /api/stream/alias/list
+POST /api/stream/alias   (streamPath=live/source&alias=live/alias)
+```
+
+- StreamManager 增加 alias 表；
+- `get(app,name)` 在直接查找失败后解析 alias；
+- 别名播放/信息查询解析到源流。
+
+实测：
+
+```text
+POST alias -> success
+GET alias/list -> [{streamPath:live/test, alias:live/alias, status:1}]
+GET /api/stream/info/live/alias -> 返回 live/test 的流信息
+```
+
+单测 `alias_resolves_playback` 通过。

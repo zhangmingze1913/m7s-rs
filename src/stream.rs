@@ -277,6 +277,7 @@ impl Stream {
 
 pub struct StreamManager {
     streams: RwLock<HashMap<String, Arc<Stream>>>,
+    aliases: RwLock<HashMap<String, String>>,
     gop_cache: usize,
 }
 
@@ -284,6 +285,7 @@ impl StreamManager {
     pub fn new(gop_cache: usize) -> Arc<Self> {
         Arc::new(Self {
             streams: RwLock::new(HashMap::new()),
+            aliases: RwLock::new(HashMap::new()),
             gop_cache,
         })
     }
@@ -333,11 +335,48 @@ impl StreamManager {
     }
 
     pub fn get(&self, app: &str, name: &str) -> Option<Arc<Stream>> {
-        self.streams
+        let key = format!("{app}/{name}");
+        if let Some(s) = self
+            .streams
             .read()
             .unwrap_or_else(|e| e.into_inner())
-            .get(&format!("{app}/{name}"))
+            .get(&key)
             .cloned()
+        {
+            return Some(s);
+        }
+        let target = self
+            .aliases
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+            .cloned();
+        let target = target?;
+        let (a, n) = target.split_once('/')?;
+        if a == app && n == name {
+            return None;
+        }
+        self.get(a, n)
+    }
+
+    pub fn set_alias(&self, stream_path: &str, alias: &str) -> bool {
+        if !stream_path.contains('/') || !alias.contains('/') {
+            return false;
+        }
+        self.aliases
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(alias.to_string(), stream_path.to_string());
+        true
+    }
+
+    pub fn aliases(&self) -> Vec<Value> {
+        self.aliases
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(alias, path)| json!({"streamPath":path,"alias":alias,"status":1}))
+            .collect()
     }
 
     pub fn list(&self) -> Vec<Value> {
@@ -518,6 +557,15 @@ mod tests {
         stream.push(tag.clone());
         let got = reader.try_next().unwrap();
         assert!(Arc::ptr_eq(&tag, &got));
+    }
+
+    #[test]
+    fn alias_resolves_playback() {
+        let mgr = StreamManager::new(10);
+        mgr.get_or_create("live", "source");
+        assert!(mgr.set_alias("live/source", "live/alias"));
+        let resolved = mgr.get("live", "alias").expect("alias");
+        assert_eq!(resolved.name, "source");
     }
 
     #[test]
