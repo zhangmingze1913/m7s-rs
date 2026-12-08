@@ -33,8 +33,10 @@ fn native_mp4_box_is_readable() {
         let streams = StreamManager::new(10);
         let stream = streams.get_or_create("live", "box");
         stream.push(Arc::new(FlvTag::new(9, 0, avc_config())));
+        stream.push(Arc::new(FlvTag::new(8, 0, vec![0xaf, 0x00, 0x12, 0x10])));
         for i in 0..5 {
             stream.push(Arc::new(FlvTag::new(9, i * 40, frame(i == 0, i * 40))));
+            stream.push(Arc::new(FlvTag::new(8, i * 40, vec![0xaf, 0x01, 1, 2, 3])));
         }
         let path = m7s_rs::mp4::record_mp4_box(&streams, "live", "box", 1)
             .await
@@ -43,7 +45,7 @@ fn native_mp4_box_is_readable() {
         let size = file.metadata().unwrap().len();
         let reader = std::io::BufReader::new(file);
         let mp4 = mp4::Mp4Reader::read_header(reader, size).expect("valid mp4");
-        assert_eq!(mp4.tracks().len(), 1);
+        assert_eq!(mp4.tracks().len(), 2);
         assert!(size > 500);
         let _ = std::fs::remove_file(path);
     });

@@ -1099,3 +1099,19 @@ native_mp4_box_is_readable ... ok
 
 用 `mp4::Mp4Reader` 校验生成文件有效，tracks=1。
 限制：当前只 mux 视频轨，音频尚未写入。
+### P0-3 普通 MP4 音视频轨
+
+- 解析 FLV AAC sequence header 的 AudioSpecificConfig：
+  object type / freq index / channel config；
+- `mp4` writer 增加 AAC track；
+- 音频 raw AAC sample 写入第 2 轨；
+- 单测升级为双轨。
+
+测试：
+
+```text
+native_mp4_box_is_readable ... ok
+tracks=2
+```
+
+限制：视频宽高仍固定 320x240，尚未从 SPS 解析。

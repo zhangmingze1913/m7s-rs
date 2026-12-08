@@ -394,6 +394,45 @@ pub async fn record_mp4_box(
     writer
         .add_track(&TrackConfig::from(AvcConfig { width: 320, height: 240, seq_param_set: sps, pic_param_set: pps }))
         .map_err(|e| e.to_string())?;
+    let audio_cfg = tags.iter().find(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 0).cloned();
+    let audio_track = if let Some(cfg) = audio_cfg {
+        let asc = &cfg.data[2..];
+        if asc.len() >= 2 {
+            let freq = ((asc[0] & 0x07) << 1) | (asc[1] >> 7);
+            let chan = (asc[1] >> 3) & 0x0f;
+            let profile = mp4::AudioObjectType::AacLowComplexity;
+            if let (Ok(freq_index), Ok(chan_conf)) = (
+                mp4::SampleFreqIndex::try_from(freq),
+                mp4::ChannelConfig::try_from(chan),
+            ) {
+                let config = mp4::MediaConfig::AacConfig(mp4::AacConfig {
+                    bitrate: 0,
+                    profile,
+                    freq_index,
+                    chan_conf,
+                });
+                if writer
+                    .add_track(&TrackConfig {
+                        track_type: mp4::TrackType::Audio,
+                        timescale: 1000,
+                        language: "und".to_string(),
+                        media_conf: config,
+                    })
+                    .is_ok()
+                {
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    } else {
+        false
+    };
     let video: Vec<_> = tags.iter().filter(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 1).collect();
     for (i, tag) in video.iter().enumerate() {
         let next = video.get(i + 1).map(|t| t.timestamp).unwrap_or(tag.timestamp + 40);
@@ -410,6 +449,25 @@ pub async fn record_mp4_box(
                 },
             )
             .map_err(|e| e.to_string())?;
+    }
+    if audio_track {
+        let audio: Vec<_> = tags.iter().filter(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 1).collect();
+        for (i, tag) in audio.iter().enumerate() {
+            let next = audio.get(i + 1).map(|t| t.timestamp).unwrap_or(tag.timestamp + 21);
+            let duration = next.saturating_sub(tag.timestamp).max(1);
+            writer
+                .write_sample(
+                    2,
+                    &Mp4Sample {
+                        start_time: tag.timestamp as u64,
+                        duration,
+                        rendering_offset: 0,
+                        is_sync: true,
+                        bytes: mp4::Bytes::copy_from_slice(&tag.data[2..]),
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+        }
     }
     writer.write_end().map_err(|e| e.to_string())?;
     use std::io::Write;
