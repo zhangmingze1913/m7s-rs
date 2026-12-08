@@ -681,3 +681,22 @@ add -> ok=true
 list -> endpoint/user
 remove -> ok=true
 ```
+### P0-4 ONVIF 发现/Profiles
+
+新增：
+
+```text
+POST /api/onvif/device/discover?timeout=2
+GET  /api/onvif/profiles?endpoint=
+```
+
+- WS-Discovery 结果自动加入设备表；
+- profiles 返回 GetProfiles XML。
+
+实测（发现本机 ONVIF）：
+
+```json
+{"found":1,"added":1,"devices":[{"endpoint":"http://198.18.0.1:8083/onvif/device_service"}]}
+```
+
+仍缺：发现结果去重/持久化、通道 API。

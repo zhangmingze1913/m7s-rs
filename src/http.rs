@@ -526,6 +526,38 @@ where
             None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"devices":[]}})).await,
         };
     }
+    if path == "/api/onvif/device/discover" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let timeout = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("timeout=")))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(2)
+            .clamp(1, 10);
+        let found = m7s_plugin_onvif::client::discover(std::time::Duration::from_secs(timeout))
+            .await
+            .unwrap_or_default();
+        let mut added = 0;
+        for d in &found {
+            if crate::onvif_api::add(&d.endpoint, "", "") {
+                added += 1;
+            }
+        }
+        return respond_json(&mut socket, 200, &json!({"code":0,"found":found.len(),"added":added,"devices":crate::onvif_api::list()})).await;
+    }
+    if path == "/api/onvif/profiles" {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let endpoint = q.split('&').find_map(|kv| kv.strip_prefix("endpoint=")).unwrap_or("");
+        let Some(client) = crate::onvif_api::client(endpoint) else {
+            return respond_text(&mut socket, 404, "text/plain", "device not found").await;
+        };
+        return match client.get_profiles().await {
+            Ok(xml) => respond_text(&mut socket, 200, "application/xml", &xml).await,
+            Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
+        };
+    }
     if path == "/api/onvif/device/list" {
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::onvif_api::list()}})).await;
     }
