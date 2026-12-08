@@ -1931,3 +1931,17 @@ rule: stream=live/test metric=bitrate threshold=1e8 duration=2
 alarm: low_threshold live/test bitrate 6.39 < 100000000.00
 lib 63 passed
 ```
+### 告警规则持久化（schema v9）
+
+- 新增表 `m7s_alarm_rules`；
+- `m7s_rs::alarms::restore()` 启动时加载；
+- add/delete 同步 SQLite；
+- schema 版本从 8 升到 9。
+
+实测：
+
+```text
+run1 add rule id=1
+run2 rules -> id=1 仍在
+lib 63 passed
+```

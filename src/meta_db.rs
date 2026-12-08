@@ -109,10 +109,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!("m7s-migrate-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 8);
+        assert_eq!(db.schema_version(), 9);
         drop(db);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 8);
+        assert_eq!(db.schema_version(), 9);
         db.upsert_stream("live/m", "live", "m", 1, 1).unwrap();
         assert_eq!(db.list_streams().unwrap().len(), 1);
         let _ = std::fs::remove_file(path);
@@ -247,6 +247,21 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.pragma_update(None, "user_version", 8)
             .map_err(|e| e.to_string())?;
     }
+    if version < 9 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS m7s_alarm_rules (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 stream TEXT NOT NULL,
+                 metric TEXT NOT NULL,
+                 threshold REAL NOT NULL,
+                 duration_secs INTEGER NOT NULL,
+                 severity TEXT NOT NULL
+             );",
+        )
+        .map_err(|e| e.to_string())?;
+        conn.pragma_update(None, "user_version", 9)
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -362,6 +377,51 @@ impl MetaDb {
     pub fn clear_alarms(&self) -> Result<usize, String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let n = c.execute("DELETE FROM m7s_alarms", []).map_err(|e| e.to_string())?;
+        Ok(n)
+    }
+
+    pub fn insert_alarm_rule(
+        &self,
+        stream: &str,
+        metric: &str,
+        threshold: f64,
+        duration_secs: u64,
+        severity: &str,
+    ) -> Result<i64, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.execute(
+            "INSERT INTO m7s_alarm_rules(stream,metric,threshold,duration_secs,severity) VALUES(?1,?2,?3,?4,?5)",
+            params![stream, metric, threshold, duration_secs as i64, severity],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(c.last_insert_rowid())
+    }
+
+    pub fn list_alarm_rules(&self) -> Result<Vec<(i64, String, String, f64, i64, String)>, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = c
+            .prepare("SELECT id,stream,metric,threshold,duration_secs,severity FROM m7s_alarm_rules ORDER BY id")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, f64>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn delete_alarm_rule(&self, id: i64) -> Result<usize, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let n = c
+            .execute("DELETE FROM m7s_alarm_rules WHERE id=?1", params![id])
+            .map_err(|e| e.to_string())?;
         Ok(n)
     }
 

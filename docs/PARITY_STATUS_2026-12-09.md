@@ -85,7 +85,7 @@
 | 海康 SDK | `plugin/hiksdk` | 缺失 | `[ ]` |
 | alarm/arming | `AlarmInfo` | `[x]` SQLite | `[x]` |
 | webhook | 15 hooks | 签名/重试 | `[~]` |
-| 告警规则 | 有 | bitrate/subscribers 阈值规则（内存） | `[~]` |
+| 告警规则 | 有 | bitrate/subscribers 阈值规则 + SQLite 持久化 | `[x]` |
 
 ## 6. 鉴权
 

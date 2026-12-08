@@ -119,7 +119,7 @@ pub fn list_rules() -> Vec<AlarmRule> {
 }
 
 pub fn add_rule(stream: &str, metric: &str, threshold: f64, duration_secs: u64, severity: &str) -> AlarmRule {
-    let rule = AlarmRule {
+    let mut rule = AlarmRule {
         id: NEXT_RULE_ID.fetch_add(1, Ordering::Relaxed),
         stream: stream.to_string(),
         metric: metric.to_string(),
@@ -127,6 +127,11 @@ pub fn add_rule(stream: &str, metric: &str, threshold: f64, duration_secs: u64, 
         duration_secs: duration_secs.max(1),
         severity: severity.to_string(),
     };
+    if let Some(db) = crate::meta_db::global() {
+        if let Ok(id) = db.insert_alarm_rule(stream, metric, threshold, duration_secs.max(1), severity) {
+            rule.id = id as u64;
+        }
+    }
     rules().lock().unwrap_or_else(|e| e.into_inner()).push(RuleState {
         rule: rule.clone(),
         prev_bytes: 0,
@@ -141,7 +146,36 @@ pub fn delete_rule(id: u64) -> bool {
     let mut list = rules().lock().unwrap_or_else(|e| e.into_inner());
     let before = list.len();
     list.retain(|s| s.rule.id != id);
+    if let Some(db) = crate::meta_db::global() {
+        let _ = db.delete_alarm_rule(id as i64);
+    }
     list.len() != before
+}
+
+/// Load persisted alarm rules from SQLite at startup.
+pub fn restore() {
+    let Some(db) = crate::meta_db::global() else { return; };
+    let Ok(rows) = db.list_alarm_rules() else { return; };
+    let mut list = rules().lock().unwrap_or_else(|e| e.into_inner());
+    for (id, stream, metric, threshold, duration, severity) in rows {
+        if list.iter().any(|s| s.rule.id == id as u64) {
+            continue;
+        }
+        list.push(RuleState {
+            rule: AlarmRule {
+                id: id as u64,
+                stream,
+                metric,
+                threshold,
+                duration_secs: duration.max(1) as u64,
+                severity,
+            },
+            prev_bytes: 0,
+            prev_time: 0,
+            low_since: None,
+            triggered: false,
+        });
+    }
 }
 
 /// Spawn a 1s alarm-rule evaluator. Rules are in-memory and process-local.
