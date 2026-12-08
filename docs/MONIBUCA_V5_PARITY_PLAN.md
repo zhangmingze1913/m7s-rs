@@ -2111,3 +2111,12 @@ hls tests 9 passed
 codec tests 12 passed
 lib 65 passed
 ```
+### H265 type=mp4
+
+`record_mp4_box_until` 检测到 HEVC 时改用 fMP4 封装：
+
+- 输出仍为 `.mp4` 文件；
+- catalog type=mp4；
+- ffmpeg 解码 exit=0。
+
+注意：HEVC 的 `type=mp4` 实际是 fMP4 容器，不是传统单 moov box。
