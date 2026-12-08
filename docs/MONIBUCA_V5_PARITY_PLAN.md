@@ -299,3 +299,22 @@ GET  /api/record/list  -> {"id":1,"stream":"live/test","type":"fmp4","duration":
 ```
 
 仍缺：按 id 删除、分片、event 模式。
+### P0-3 DB 驱动下载/删除
+
+```text
+GET  /api/record/download?id=N
+POST /api/record/delete?id=N
+```
+
+- 通过 DB 找到 file_path；
+- 下载返回 `video/mp4`；
+- 删除同时删 DB 行和文件。
+
+实测：
+
+```text
+record -> id=1, size=5500
+download?id=1 -> 200 5500
+delete?id=1 -> {"removed":true}
+list -> []
+```

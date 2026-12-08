@@ -292,7 +292,26 @@ where
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
     }
     if path == "/api/record/download" {
-        let rel = target.split_once('?').and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("path="))).unwrap_or("");
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        if let Some(id) = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("id="))
+            .and_then(|v| v.parse::<i64>().ok())
+        {
+            if let Some(db) = crate::meta_db::global() {
+                if let Ok(rows) = db.list_records() {
+                    if let Some((_, _, file, _, _, _, _)) = rows.into_iter().find(|r| r.0 == id) {
+                        let data = match std::fs::read(&file) { Ok(d) => d, Err(_) => return respond_text(&mut socket, 404, "text/plain", "not found").await };
+                        let header = format!("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", data.len());
+                        socket.write_all(header.as_bytes()).await?;
+                        socket.write_all(&data).await?;
+                        return Ok(());
+                    }
+                }
+            }
+            return respond_text(&mut socket, 404, "text/plain", "not found").await;
+        }
+        let rel = q.split('&').find_map(|kv| kv.strip_prefix("path=")).unwrap_or("");
         let Some(p) = safe_record_path(rel) else {
             return respond_text(&mut socket, 404, "text/plain", "not found").await;
         };
@@ -306,7 +325,21 @@ where
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
-        let rel = target.split_once('?').and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("path="))).unwrap_or("");
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        if let Some(id) = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("id="))
+            .and_then(|v| v.parse::<i64>().ok())
+        {
+            let mut removed = false;
+            if let Some(db) = crate::meta_db::global() {
+                if let Ok(Some(file)) = db.delete_record(id) {
+                    removed = std::fs::remove_file(&file).is_ok();
+                }
+            }
+            return respond_json(&mut socket, 200, &json!({"code":0,"id":id,"removed":removed})).await;
+        }
+        let rel = q.split('&').find_map(|kv| kv.strip_prefix("path=")).unwrap_or("");
         let ok = safe_record_path(rel).map(|p| std::fs::remove_file(p).is_ok()).unwrap_or(false);
         return respond_json(&mut socket, 200, &json!({"code":0,"removed":ok})).await;
     }
