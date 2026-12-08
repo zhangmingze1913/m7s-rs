@@ -561,3 +561,26 @@ expired_rejected         通过
 - m3u8 内 `.ts` / `.m3u8` 行自动追加签名 query；
 - 实测：unsigned 403，signed 返回 playlist；
 - 单测 `signed_hls_tests` 通过。
+### P0-4 RTSP 拉流代理（首版）
+
+新增：
+
+```text
+GET  /api/proxy/pull/list
+POST /api/proxy/pull/start?stream=app/name&url=rtsp://...
+POST /api/proxy/pull/stop?id=N
+```
+
+- 代理表 id/url/stream/started/status；
+- 后台调用 `rtsp_pull::pull`；
+- stop abort 任务并移除流。
+
+实测：
+
+```text
+start -> id=1
+list  -> status=running
+stop  -> stopped=true
+```
+
+仍缺：DB 持久化、自动重试状态、RTT/bitrate、idle stop、录制联动。

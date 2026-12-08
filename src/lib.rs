@@ -26,6 +26,7 @@ pub mod onvif;
 pub mod onvif_pull;
 pub mod plugins;
 pub mod quic_cluster;
+pub mod pull_proxy;
 pub mod record;
 pub mod recording;
 pub mod ring;
