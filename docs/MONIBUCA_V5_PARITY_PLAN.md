@@ -1261,3 +1261,16 @@ ptz_retries_with_digest ... ok
 m7s-plugin-gb28181: 30 passed
 invite_sends_sdp_with_digest ... ok
 ```
+### P0-2 插件注册表对齐真实 crate
+
+`/api/plugins` 从 26 个“功能伪条目”改为真实 26 个插件 crate：
+
+```text
+alsa cluster crontab crypto debug flv gb28181 hls homekit live
+logrotate meeting mix mp4 onvif report rtmp rtsp sei snap srt
+test transcode v4l2 webrtc webtransport
+```
+
+- module 字段为真实 `m7s-plugin-*`；
+- enabled/disabled 逻辑保留；
+- 单测 `plugins::tests` 3 passed。
