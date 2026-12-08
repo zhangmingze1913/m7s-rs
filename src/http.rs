@@ -1029,6 +1029,43 @@ where
         crate::audit::log(&caller, &role, "config.hls", "hls", true);
         return respond_json(&mut socket, 200, &json!({"code":0,"hls":{"enabled":hls.enabled,"segment_secs":hls.segment_secs,"max_segments":hls.max_segments}})).await;
     }
+    if path == "/api/config/json" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        if role != "admin" && role != "api-token" {
+            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+        }
+        let mut cfg: crate::config::Config = match serde_json::from_str(request_body) {
+            Ok(c) => c,
+            Err(e) => return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await,
+        };
+        // Preserve secrets that the read API redacted as `***`.
+        if let Ok(old) = crate::config::reload() {
+            if cfg.auth.api_token == "***" {
+                cfg.auth.api_token = old.auth.api_token;
+            }
+            if cfg.auth.publish_key == "***" {
+                cfg.auth.publish_key = old.auth.publish_key;
+            }
+            if cfg.gb28181.password == "***" {
+                cfg.gb28181.password = old.gb28181.password;
+            }
+            if cfg.hls.key == "***" {
+                cfg.hls.key = old.hls.key;
+            }
+        }
+        if let Err(e) = cfg.validate() {
+            return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await;
+        }
+        if let Err(e) = crate::config::save(&cfg) {
+            return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await;
+        }
+        state.hls.reload(cfg.hls.clone());
+        crate::replace_config(cfg);
+        crate::audit::log(&caller, &role, "config.write", "json", true);
+        return respond_json(&mut socket, 200, &json!({"code":0})).await;
+    }
     if path == "/api/config/yaml/all" {
         if role != "admin" && role != "api-token" {
             return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;

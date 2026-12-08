@@ -1383,3 +1383,23 @@ INVITE -> 200 SDP -> ACK -> 50 个 RTP 包
 broadcast_audio_sends_rtp ... ok
 m7s-plugin-gb28181: 33 passed
 ```
+### P0-1 配置写入/热更新
+
+新增：
+
+```text
+POST /api/config/json
+```
+
+- 接收完整 Config JSON；
+- validate -> 写回 TOML -> 更新全局 Config；
+- HLS 配置立即 reload；
+- 读取接口脱敏的 `***` 字段会保留原密钥，避免把 `***` 写回。
+
+实测（临时配置）：
+
+```text
+GET config json -> 修改 hls.segment_secs=7 -> POST
+-> {"code":0}
+file: segment_secs = 7
+```
