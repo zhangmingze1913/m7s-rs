@@ -765,6 +765,33 @@ where
             None => respond_json(&mut socket, 200, &json!({"code":0,"last":null})).await,
         };
     }
+    if path == "/api/gb28181/record_info" {
+        if method == "POST" {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let device = q.split('&').find_map(|kv| kv.strip_prefix("device=")).unwrap_or("");
+            let sn = q.split('&').find_map(|kv| kv.strip_prefix("sn=")).unwrap_or("1");
+            let start = q.split('&').find_map(|kv| kv.strip_prefix("start=")).unwrap_or("2026-01-01T00:00:00");
+            let end = q.split('&').find_map(|kv| kv.strip_prefix("end=")).unwrap_or("2026-12-31T23:59:59");
+            if !device.is_empty() {
+                if let Some(s) = crate::gb_state() {
+                    if let Err(e) = s.send_record_info(device, sn, start, end).await {
+                        return respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await;
+                    }
+                }
+            }
+            return respond_json(&mut socket, 200, &json!({"code":0,"device":device})).await;
+        }
+        return match crate::gb_state() {
+            Some(s) => respond_text(&mut socket, 200, "application/xml", &s.last_record_info()).await,
+            None => respond_text(&mut socket, 404, "text/plain", "gb28181 disabled").await,
+        };
+    }
+    if path == "/api/gb28181/record_items" {
+        return match crate::gb_state() {
+            Some(s) => respond_json(&mut socket, 200, &json!({"code":0,"data":s.record_items()})).await,
+            None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"count":0,"items":[]}})).await,
+        };
+    }
     if path == "/api/gb28181/catalog/channels" {
         return match crate::gb_state() {
             Some(s) => respond_json(&mut socket, 200, &json!({"code":0,"data":s.catalog_channels()})).await,

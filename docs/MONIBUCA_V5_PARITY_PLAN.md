@@ -1320,3 +1320,23 @@ m7s-plugin-gb28181: 31 passed
 count=1, name=cam
 31 passed
 ```
+### P0-4 GB28181 录像检索
+
+新增：
+
+```text
+POST /api/gb28181/record_info?device=&start=&end=&sn=
+GET  /api/gb28181/record_info
+GET  /api/gb28181/record_items
+```
+
+- 下发 RecordInfo MANSCDP Query；
+- 响应 `<RecordList>` 保存 XML；
+- 解析 Item 的 DeviceID/Name/FilePath/StartTime/EndTime。
+
+测试：
+
+```text
+record_info_response_is_stored ... ok
+m7s-plugin-gb28181: 32 passed
+```

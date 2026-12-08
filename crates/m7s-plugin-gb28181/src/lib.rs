@@ -60,6 +60,7 @@ pub struct GbState {
     playback_target: RwLock<Option<std::net::SocketAddr>>,
     dialogs: RwLock<HashMap<String, InviteDialog>>,
     last_catalog: RwLock<String>,
+    last_record_info: RwLock<String>,
     context: Option<m7s_sdk::EngineContext>,
 }
 
@@ -94,6 +95,7 @@ impl GbState {
             playback_target: RwLock::new(None),
             dialogs: RwLock::new(HashMap::new()),
             last_catalog: RwLock::new(String::new()),
+            last_record_info: RwLock::new(String::new()),
             context: None,
         })
     }
@@ -327,6 +329,35 @@ impl GbState {
             })
             .collect();
         json!({"count": items.len(), "channels": items})
+    }
+
+    pub async fn send_record_info(&self, device_id: &str, sn: &str, start: &str, end: &str) -> Result<()> {
+        let body = format!(
+            "<?xml version=\"1.0\"?>\n<Query><CmdType>RecordInfo</CmdType><SN>{sn}</SN><DeviceID>{device_id}</DeviceID><StartTime>{start}</StartTime><EndTime>{end}</EndTime></Query>"
+        );
+        self.send_sip(device_id, "MESSAGE", "Application/MANSCDP+xml", &body).await
+    }
+
+    pub fn last_record_info(&self) -> String {
+        self.last_record_info.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn record_items(&self) -> Value {
+        let xml = self.last_record_info();
+        let items: Vec<Value> = xml
+            .split("<Item>")
+            .skip(1)
+            .map(|chunk| {
+                json!({
+                    "device_id": tag_value(chunk, "DeviceID").unwrap_or(""),
+                    "name": tag_value(chunk, "Name").unwrap_or(""),
+                    "file_path": tag_value(chunk, "FilePath").unwrap_or(""),
+                    "start": tag_value(chunk, "StartTime").unwrap_or(""),
+                    "end": tag_value(chunk, "EndTime").unwrap_or(""),
+                })
+            })
+            .collect();
+        json!({"count": items.len(), "items": items})
     }
 
     pub fn device_count(&self) -> usize {
@@ -840,7 +871,11 @@ fn handle(text: &str, state: &GbState) -> Vec<String> {
                 }
             }
             if body.contains("<CmdType>RecordInfo</CmdType>") {
-                out.push(record_message(state, &from, body));
+                if body.contains("<RecordList") || body.contains("<Response>") {
+                    *state.last_record_info.write().unwrap_or_else(|e| e.into_inner()) = body.to_string();
+                } else {
+                    out.push(record_message(state, &from, body));
+                }
             }
             out
         }
@@ -1226,6 +1261,18 @@ mod tests {
     }
 
     #[test]
+    fn record_info_response_is_stored() {
+        let state = GbState::new("3402000000", "", 30000, null_streams());
+        let register = "REGISTER sip:3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:34020000001320000001@3402000000>;tag=x\r\nTo: <sip:34020000001320000001@3402000000>\r\nCall-ID: 1\r\nCSeq: 1 REGISTER\r\nContact: <sip:34020000001320000001@127.0.0.1>\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n";
+        let _ = handle(register, &state);
+        let response = "MESSAGE sip:3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:34020000001320000001@3402000000>;tag=x\r\nTo: <sip:3402000000@3402000000>\r\nCall-ID: 4\r\nCSeq: 1 MESSAGE\r\nContent-Type: Application/MANSCDP+xml\r\nContent-Length: 160\r\n\r\n<Response><CmdType>RecordInfo</CmdType><SN>1</SN><DeviceID>34020000001320000001</DeviceID><RecordList Num=\"1\"><Item><DeviceID>34020000001320000001</DeviceID><Name>rec</Name><FilePath>ftp://x/a.mp4</FilePath><StartTime>2026-01-01T00:00:00</StartTime><EndTime>2026-01-01T00:01:00</EndTime></Item></RecordList></Response>";
+        let _ = handle(response, &state);
+        let items = state.record_items();
+        assert_eq!(items["count"], 1);
+        assert_eq!(items["items"][0]["name"], "rec");
+    }
+
+    #[test]
     fn invite_playback_records_mode() {
         let state = GbState::new("3402000000", "", 30000, null_streams());
         let request = "INVITE sip:34020000001320000001@3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:3402000000@3402000000>;tag=x\r\nTo: <sip:34020000001320000001@3402000000>\r\nCall-ID: 9\r\nCSeq: 1 INVITE\r\nContent-Type: application/sdp\r\nContent-Length: 0\r\n\r\nv=0\r\ns=Playback\r\nt=0 0\r\n";
@@ -1448,6 +1495,7 @@ impl GbState {
             playback_target: RwLock::new(None),
             dialogs: RwLock::new(HashMap::new()),
             last_catalog: RwLock::new(String::new()),
+            last_record_info: RwLock::new(String::new()),
             context: Some(ctx),
         })
     }
