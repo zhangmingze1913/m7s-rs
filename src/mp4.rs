@@ -25,32 +25,85 @@ pub fn start_fmp4(
         .unwrap_or_else(|e| e.into_inner())
         .insert(id, stop.clone());
     tokio::spawn(async move {
-        let mut left = secs.clamp(1, 3600);
-        while left > 0 && !stop.load(Ordering::Relaxed) {
-            let chunk = left.min(2);
-            let start = crate::time::now_ms() as u64;
-            if let Ok(path) = record_fmp4_until(&streams, &app, &name, chunk, Some(stop.clone())).await {
-                let end = crate::time::now_ms() as u64;
-                let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                if let Some(db) = crate::meta_db::global() {
-                    let _ = db.insert_record(
-                        &format!("{app}/{name}"),
-                        &path.display().to_string(),
-                        "fmp4",
-                        start,
-                        end,
-                        size,
-                    );
-                }
-            }
-            left -= chunk;
-        }
+        let _ = record_segmented(&streams, &app, &name, secs, stop).await;
         jobs()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&id);
     });
     id
+}
+
+fn pack_write(tags: &[crate::flv::SharedTag], app: &str, name: &str) -> Result<PathBuf, String> {
+    let plain: Vec<crate::flv::FlvTag> = tags.iter().map(|t| (**t).clone()).collect();
+    let out = if let Some((init, segs)) = crate::fmp4::pack_av_all(&plain) {
+        let mut b = init;
+        for (seg, _) in segs {
+            b.extend_from_slice(&seg);
+        }
+        b
+    } else if let Some((init, segs)) = crate::fmp4::pack_all(&plain) {
+        let mut b = init;
+        for seg in segs {
+            b.extend_from_slice(&seg.data);
+        }
+        b
+    } else {
+        return Err("no audio/video keyframe".to_string());
+    };
+    let path = PathBuf::from(format!("data/mp4/{app}_{name}_{}.mp4", crate::time::now_ms()));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, out).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+async fn record_segmented(
+    streams: &crate::stream::StreamManager,
+    app: &str,
+    name: &str,
+    secs: u32,
+    stop: Arc<AtomicBool>,
+) -> Result<(), String> {
+    use tokio::time::{Duration, Instant, timeout};
+    let stream = streams.get(app, name).ok_or_else(|| "stream not found".to_string())?;
+    let (cache, mut rx) = stream.subscribe();
+    let mut tags = cache;
+    let deadline = Instant::now() + Duration::from_secs(secs.clamp(1, 3600) as u64);
+    let mut next_flush = Instant::now() + Duration::from_secs(2);
+    let mut seg_start = crate::time::now_ms() as u64;
+    loop {
+        if stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
+            break;
+        }
+        if Instant::now() >= next_flush {
+            if let Ok(path) = pack_write(&tags, app, name) {
+                let end = crate::time::now_ms() as u64;
+                let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                if let Some(db) = crate::meta_db::global() {
+                    let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "fmp4", seg_start, end, size);
+                }
+            }
+            tags.retain(|t| (t.tag_type == 9 || t.tag_type == 8) && t.data.len() > 1 && t.data[1] == 0);
+            seg_start = crate::time::now_ms() as u64;
+            next_flush = Instant::now() + Duration::from_secs(2);
+        }
+        match timeout(Duration::from_millis(200), rx.recv()).await {
+            Ok(Ok(tag)) => tags.push(tag),
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
+            _ => {}
+        }
+    }
+    if let Ok(path) = pack_write(&tags, app, name) {
+        let end = crate::time::now_ms() as u64;
+        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        if let Some(db) = crate::meta_db::global() {
+            let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "fmp4", seg_start, end, size);
+        }
+    }
+    stream.leave();
+    Ok(())
 }
 
 pub fn stop_job(id: u64) -> bool {

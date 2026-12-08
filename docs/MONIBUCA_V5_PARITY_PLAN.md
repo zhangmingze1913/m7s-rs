@@ -336,3 +336,20 @@ id=3 duration=2044 size=8885
 ```
 
 限制：每个分片重新订阅，分片边界可能有轻微时间缺口；后续改为单订阅持续 mux。
+### P0-3 单订阅连续分片
+
+录制任务改为一次订阅、连续收 tag、每 2s flush：
+
+```text
+订阅一次 -> 收集 -> 2s 打包写文件 + DB -> 保留 SPS/PPS/ASC 配置 -> 继续
+```
+
+实测 secs=6：
+
+```text
+id=1 duration=2008 size=5430
+id=2 duration=2002 size=1920
+id=3 duration=1559 size=2395
+```
+
+消除了“每片重新订阅”的边界缺口。
