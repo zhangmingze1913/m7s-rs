@@ -204,3 +204,6 @@ GET /api/stream/info/live/alias -> 返回 live/test 的流信息
 ```
 
 单测 `alias_resolves_playback` 通过。
+### P0-1 补充：v5 系统/摘要路由
+
+新增 `/api/sysinfo`（兼容 /api/system/info）和 `/api/summary`，返回 streams/subscribers/bytes 及 cpus/os/arch/version。实测 200。

@@ -656,7 +656,7 @@ where
         "/dashboard" => {
             return respond_text(&mut socket, 200, "text/html; charset=utf-8", DASHBOARD_HTML).await;
         }
-        "/api/system/info" => {
+        "/api/sysinfo" | "/api/system/info" => {
             let list = state.streams.list();
             let subscribers: u64 = list
                 .iter()
@@ -671,6 +671,12 @@ where
                 "arch":std::env::consts::ARCH,
                 "version":env!("CARGO_PKG_VERSION")
             }})
+        }
+        "/api/summary" => {
+            let list = state.streams.list();
+            let subscribers: u64 = list.iter().map(|s| s["subscribers"].as_u64().unwrap_or(0)).sum();
+            let bytes: u64 = list.iter().map(|s| s["bytes"].as_u64().unwrap_or(0)).sum();
+            json!({"code":0,"data":{"streams":list.len(),"subscribers":subscribers,"bytes":bytes}})
         }
         "/api/streams" => json!({"code":0,"data":{"streams":state.streams.list()}}),
         "/api/admin/overview" => {
