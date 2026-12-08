@@ -353,3 +353,20 @@ id=3 duration=1559 size=2395
 ```
 
 消除了“每片重新订阅”的边界缺口。
+### P0-3 v5 catalog 路由
+
+新增：
+
+```text
+GET /api/record/{type}/catalog
+GET /api/record/{type}/list/{streamPath}
+```
+
+按 DB 的 type/stream 过滤；fmp4 已实测：
+
+```text
+fmp4/catalog -> 2 条
+fmp4/list/live/test -> 2 条
+```
+
+路由顺序需先于 `/api/record/fmp4/{app}/{name}` 匹配，否则会被录制入口拦截。

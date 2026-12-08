@@ -243,6 +243,25 @@ where
         let ok = crate::mp4::stop_job(id);
         return respond_json(&mut socket, 200, &json!({"code":0,"stopped":ok})).await;
     }
+    if path.starts_with("/api/record/fmp4/")
+        && (path.ends_with("/catalog") || path.contains("/list/"))
+    {
+        let rest = path.trim_start_matches("/api/record/fmp4/");
+        let stream_filter = rest.strip_prefix("list/").map(|s| s.to_string());
+        let mut list = Vec::new();
+        if let Some(db) = crate::meta_db::global() {
+            if let Ok(rows) = db.list_records() {
+                list = rows
+                    .into_iter()
+                    .filter(|r| r.3 == "fmp4" && stream_filter.as_ref().is_none_or(|s| &r.1 == s))
+                    .map(|(id, stream, file, kind, start, end, size)| {
+                        json!({"id":id,"stream":stream,"path":file,"type":kind,"start":start,"end":end,"duration":end.saturating_sub(start),"size":size})
+                    })
+                    .collect();
+            }
+        }
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
+    }
     if let Some(rest) = path.strip_prefix("/api/record/fmp4/") {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
@@ -260,6 +279,25 @@ where
             Ok(path) => respond_json(&mut socket, 200, &json!({"code":0,"path":path.display().to_string()})).await,
             Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
         };
+    }
+    if let Some(rest) = path.strip_prefix("/api/record/") {
+        let (kind, tail) = rest.split_once('/').unwrap_or((rest, ""));
+        if tail == "catalog" || tail.starts_with("list/") {
+            let stream_filter = tail.strip_prefix("list/").map(|s| s.to_string());
+            if let Some(db) = crate::meta_db::global() {
+                if let Ok(rows) = db.list_records() {
+                    let list: Vec<_> = rows
+                        .into_iter()
+                        .filter(|r| r.3 == kind && stream_filter.as_ref().is_none_or(|s| &r.1 == s))
+                        .map(|(id, stream, file, kind, start, end, size)| {
+                            json!({"id":id,"stream":stream,"path":file,"type":kind,"start":start,"end":end,"duration":end.saturating_sub(start),"size":size})
+                        })
+                        .collect();
+                    return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
+                }
+            }
+            return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":[]}})).await;
+        }
     }
     if path == "/api/record/list" {
         if let Some(db) = crate::meta_db::global() {
