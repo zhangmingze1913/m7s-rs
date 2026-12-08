@@ -2080,3 +2080,9 @@ lib 64 passed
 ffmpeg HEVC -> RTMP -> record type=fmp4
 ffmpeg -i file -f null NUL -> exit=0
 ```
+### H265 ctts / B 帧
+
+- HEVC 录制使用 trun version=1，写 sample composition time offset；
+- ffmpeg 解码 exit=0；
+- 仍可能出现 null muxer 的 dts 等值 warning（B 帧显示顺序），但文件可解码；
+- lib 65 passed。
