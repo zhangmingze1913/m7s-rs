@@ -91,6 +91,28 @@ pub fn stop_hls(id: u64) -> bool {
         .unwrap_or(false)
 }
 
+pub fn start_flv(
+    streams: Arc<crate::stream::StreamManager>,
+    app: String,
+    name: String,
+    secs: u32,
+) -> u64 {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let stop = Arc::new(AtomicBool::new(false));
+    jobs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id, stop.clone());
+    tokio::spawn(async move {
+        let _ = record_flv_until(&streams, &app, &name, secs, Some(stop)).await;
+        jobs()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
+    });
+    id
+}
+
 pub fn start_fmp4(
     streams: Arc<crate::stream::StreamManager>,
     app: String,
@@ -236,6 +258,16 @@ pub async fn record_flv(
     app: &str,
     name: &str,
     secs: u32,
+) -> Result<PathBuf, String> {
+    record_flv_until(streams, app, name, secs, None).await
+}
+
+pub async fn record_flv_until(
+    streams: &crate::stream::StreamManager,
+    app: &str,
+    name: &str,
+    secs: u32,
+    stop: Option<Arc<AtomicBool>>,
 ) -> Result<PathBuf, String> {
     use std::io::Write;
     use tokio::time::{Duration, Instant, timeout};

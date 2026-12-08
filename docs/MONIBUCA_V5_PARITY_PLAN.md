@@ -1648,3 +1648,25 @@ record hls -> id=1 path=data/hls/live_test_*
 delete id=1 -> removed=true
 目录存在=false
 ```
+### P0-3 录制 start 类型选择
+
+`POST /api/record/start` 新增：
+
+```text
+type=flv | fmp4 (默认)
+```
+
+- flv -> `start_flv` 后台任务，支持 `/api/record/stop?id=`;
+- fmp4 保持 segment/append。
+
+实测：
+
+```json
+{"code":0,"id":1,"mode":"segment","type":"flv"}
+```
+
+1s 后 catalog：
+
+```json
+{"type":"flv","duration":1000,"size":2355}
+```
