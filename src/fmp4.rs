@@ -438,6 +438,9 @@ pub fn pack_all_hevc(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
     Some((init, vec![Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() }]))
 }
 pub fn pack_all(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
+    if vp9_config(tags).is_some() {
+        return pack_all_vp9(tags);
+    }
     if av1_config(tags).is_some() {
         return pack_all_av1(tags);
     }
@@ -651,6 +654,11 @@ fn pack_av_all_hevc(tags: &[FlvTag], hvcc: &[u8]) -> Option<(Vec<u8>, Vec<AvSegm
 }
 
 pub fn pack_av_all(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<AvSegment>)> {
+    if vp9_config(tags).is_some() {
+        let (init, segs) = pack_all_vp9(tags)?;
+        let segs = segs.into_iter().map(|s| (s.data, s.duration)).collect();
+        return Some((init, segs));
+    }
     if av1_config(tags).is_some() {
         let (init, segs) = pack_all_av1(tags)?;
         let segs = segs.into_iter().map(|s| (s.data, s.duration)).collect();
@@ -846,6 +854,17 @@ mod tests {
         assert!(mp4.windows(4).any(|w| w == b"moov"));
         assert!(mp4.windows(4).any(|w| w == b"stco"));
         assert!(mp4.windows(4).any(|w| w == b"mdat"));
+    }
+
+    #[test]
+    fn vp9_pack_boxes() {
+        let cfg = vec![0x90, b'v', b'p', b'0', b'9', 1, 0, 0, 0, 1, 0x0a, 0x87, 2];
+        let sample = vec![0x91, b'v', b'p', b'0', b'9', 0xa2, 0x49, 0x83, 0x42];
+        let tags = vec![FlvTag::new(9, 0, cfg), FlvTag::new(9, 40, sample)];
+        let (init, segs) = pack_all_vp9(&tags).expect("vp9");
+        assert!(init.windows(4).any(|w| w == b"vp09"));
+        assert!(init.windows(4).any(|w| w == b"vpcC"));
+        assert!(!segs.is_empty());
     }
 
     #[test]

@@ -199,9 +199,7 @@ pub fn init_segment_av1(av1c: &[u8], width: u16, height: u16, timescale: u32) ->
 
 /// VP9 video init segment. `vpcc` is a VPCodecConfigurationRecord payload.
 pub fn init_segment_vp9(vpcc: &[u8], width: u16, height: u16, timescale: u32) -> Vec<u8> {
-    let mut payload = vec![1, 0, 0, 0];
-    payload.extend_from_slice(vpcc);
-    init_video(b"vp09", &boxed(b"vpcC", &payload), width, height, timescale)
+    init_video(b"vp09", &boxed(b"vpcC", vpcc), width, height, timescale)
 }
 
 pub fn media_segment(sequence: u32, base_time: u64, samples: &[Sample], timescale: u32) -> Vec<u8> {

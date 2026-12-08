@@ -22,7 +22,7 @@
 | WebRTC WHIP/WHEP | `plugin/webrtc` | `crates/m7s-plugin-webrtc` | `[x]` |
 | WebTransport | `plugin/webtransport` | `crates/m7s-plugin-webtransport` | `[x]` |
 | Annex-B 输出 | `/api/stream/annexb` | `serve_annexb` | `[x]` |
-| 多编码 | H264/H265/AV1/VP9/VP8 | H264/H265/AV1（fMP4 HLS）；H265 TS HLS/录制 | `[~]` |
+| 多编码 | H264/H265/AV1/VP9/VP8 | H264/H265/AV1/VP9（fMP4 HLS）；H265 TS HLS/录制 | `[~]` |
 
 ## 2. 流控制与 API
 

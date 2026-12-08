@@ -2253,3 +2253,16 @@ Video: av1 (High) (av01)
 - 已从 pack 路径移除，避免产出损坏文件。
 
 VP9 仍为 `[ ]`。
+### VP9 fMP4 HLS
+
+- FLV vpcC 配置已含 FullBox version/flags，直接作为 `vpcC` payload；
+- `init_segment_vp9` + `pack_all_vp9`；
+- `/fmp4/{app}/{name}/av.m3u8` 输出 VP9。
+
+实测：
+
+```text
+Stream #0:0 Video: vp9 (Profile 1) (vp09)
+exit=0
+lib 68 passed
+```
