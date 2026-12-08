@@ -1186,3 +1186,16 @@ tools/call list_streams -> live/test
 同时修复 HTTP body 读取：按 Content-Length 继续读满，避免 POST JSON 被截断。
 
 仍缺 MCP SSE、鉴权、更多工具。
+### P0-2 MCP 工具扩展
+
+新增工具：
+
+```text
+summary / list_records / list_proxies / list_alarms / stop_stream
+```
+
+实测 summary：
+
+```json
+{"alarms":0,"pull_proxies":0,"push_proxies":0,"streams":1,"subscribers":0}
+```

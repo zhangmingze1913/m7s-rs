@@ -993,6 +993,11 @@ where
                 {"name":"list_streams","description":"List active streams","inputSchema":{"type":"object","properties":{}}},
                 {"name":"get_stream","description":"Get one stream","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}},
                 {"name":"system_info","description":"Server system info","inputSchema":{"type":"object","properties":{}}},
+                {"name":"summary","description":"Streams/proxies/records/alarms counters","inputSchema":{"type":"object","properties":{}}},
+                {"name":"list_records","description":"List recording catalog","inputSchema":{"type":"object","properties":{}}},
+                {"name":"list_proxies","description":"List pull and push proxies","inputSchema":{"type":"object","properties":{}}},
+                {"name":"list_alarms","description":"List alarms","inputSchema":{"type":"object","properties":{}}},
+                {"name":"stop_stream","description":"Remove a stream","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}},
                 {"name":"start_record","description":"Start fMP4 recording for a stream","inputSchema":{"type":"object","properties":{"stream":{"type":"string"},"secs":{"type":"number"}},"required":["stream"]}}
             ]}),
             "tools/call" => {
@@ -1016,6 +1021,33 @@ where
                         "version":env!("CARGO_PKG_VERSION"),
                         "streams":state.streams.count()
                     }),
+                    "summary" => {
+                        let list = state.streams.list();
+                        let subscribers: u64 = list.iter().map(|s| s["subscribers"].as_u64().unwrap_or(0)).sum();
+                        json!({
+                            "streams":list.len(),
+                            "subscribers":subscribers,
+                            "pull_proxies":crate::pull_proxy::list().len(),
+                            "push_proxies":crate::push_proxy::list().len(),
+                            "alarms":crate::alarms::list().len()
+                        })
+                    }
+                    "list_records" => {
+                        let rows = crate::meta_db::global().and_then(|db| db.list_records().ok()).unwrap_or_default();
+                        json!({"records":rows.into_iter().map(|(id, stream, file, kind, start, end, size)| json!({
+                            "id":id,"stream":stream,"path":file,"type":kind,"start":start,"end":end,"duration":end.saturating_sub(start),"size":size
+                        })).collect::<Vec<_>>()})
+                    }
+                    "list_proxies" => json!({
+                        "pull":crate::pull_proxy::list(),
+                        "push":crate::push_proxy::list()
+                    }),
+                    "list_alarms" => json!({"alarms":crate::alarms::list(),"armed":crate::alarms::armed()}),
+                    "stop_stream" => {
+                        let path = arg("path");
+                        let (app, name) = path.split_once('/').unwrap_or(("", ""));
+                        json!({"removed":state.streams.remove(app, name)})
+                    }
                     "start_record" => {
                         let path = arg("stream");
                         let secs = args.get("secs").and_then(|v| v.as_u64()).unwrap_or(30) as u32;
