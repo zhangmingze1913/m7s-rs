@@ -105,6 +105,23 @@ impl GbState {
             .clone()
     }
 
+    pub fn set_ptz_cmd(&self, cmd: &str) {
+        *self.ptz.write().unwrap_or_else(|e| e.into_inner()) = Some(cmd.to_string());
+    }
+
+    pub fn set_playback_state(&self, paused: Option<bool>, speed: Option<f32>, range: Option<String>) {
+        let mut p = self.playback.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(v) = paused {
+            p.paused = v;
+        }
+        if let Some(v) = speed {
+            p.speed = v;
+        }
+        if let Some(v) = range {
+            p.range = v;
+        }
+    }
+
     pub fn playback_target(&self) -> Option<std::net::SocketAddr> {
         *self.playback_target.read().unwrap_or_else(|e| e.into_inner())
     }

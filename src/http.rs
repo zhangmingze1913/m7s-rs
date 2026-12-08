@@ -623,6 +623,15 @@ where
         };
     }
     if path == "/api/gb28181/playback" {
+        if method == "POST" {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let paused = q.split('&').find_map(|kv| kv.strip_prefix("paused=")).map(|v| v == "true" || v == "1");
+            let speed = q.split('&').find_map(|kv| kv.strip_prefix("speed=")).and_then(|v| v.parse::<f32>().ok());
+            let range = q.split('&').find_map(|kv| kv.strip_prefix("range=")).map(|v| v.to_string());
+            if let Some(s) = crate::gb_state() {
+                s.set_playback_state(paused, speed, range);
+            }
+        }
         return match crate::gb_state() {
             Some(s) => {
                 let p = s.playback();
@@ -632,6 +641,14 @@ where
         };
     }
     if path == "/api/gb28181/ptz" {
+        if method == "POST" {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            if let Some(cmd) = q.split('&').find_map(|kv| kv.strip_prefix("cmd=")) {
+                if let Some(s) = crate::gb_state() {
+                    s.set_ptz_cmd(cmd);
+                }
+            }
+        }
         return match crate::gb_state() {
             Some(s) => respond_json(&mut socket, 200, &json!({"code":0,"last":s.last_ptz()})).await,
             None => respond_json(&mut socket, 200, &json!({"code":0,"last":null})).await,

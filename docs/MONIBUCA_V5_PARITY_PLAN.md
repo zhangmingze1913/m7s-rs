@@ -967,3 +967,17 @@ GET /api/gb28181/invite
 {"code":0,"count":0,"data":{"devices":[]}}
 {"code":0,"data":{"bytes":0,"ps_packets":0,"rtp_packets":0}}
 ```
+### P0-4 GB28181 控制 API（本地状态）
+
+- `POST /api/gb28181/ptz?cmd=` 写入最近 PTZ；
+- `POST /api/gb28181/playback?paused=&speed=&range=` 更新回放状态；
+- GET 读回。
+
+启用 GB28181 实测：
+
+```json
+POST ptz cmd=test -> {"last":"test"}
+POST playback paused=true&speed=2 -> {"paused":true,"speed":2.0}
+```
+
+说明：当前只更新本地状态，尚未向设备发送 SIP 控制信令。
