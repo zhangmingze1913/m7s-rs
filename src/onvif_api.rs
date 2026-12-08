@@ -52,6 +52,27 @@ pub fn list() -> Vec<OnvifDevice> {
     store().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+pub fn parse_profiles(xml: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for chunk in xml.split("<trt:Profiles").skip(1) {
+        let token = chunk
+            .split_once("token=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(t, _)| t.to_string())
+            .unwrap_or_default();
+        if token.is_empty() {
+            continue;
+        }
+        let name = chunk
+            .split_once("<tt:Name>")
+            .and_then(|(_, rest)| rest.split_once("</tt:Name>"))
+            .map(|(n, _)| n.trim().to_string())
+            .unwrap_or_else(|| token.clone());
+        out.push((token, name));
+    }
+    out
+}
+
 pub fn client(endpoint: &str) -> Option<m7s_plugin_onvif::client::OnvifClient> {
     let list = store().lock().unwrap_or_else(|e| e.into_inner());
     let d = list.iter().find(|d| d.endpoint == endpoint)?;

@@ -558,6 +558,23 @@ where
             Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
         };
     }
+    if path == "/api/onvif/channels" {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let endpoint = q.split('&').find_map(|kv| kv.strip_prefix("endpoint=")).unwrap_or("");
+        let Some(client) = crate::onvif_api::client(endpoint) else {
+            return respond_text(&mut socket, 404, "text/plain", "device not found").await;
+        };
+        return match client.get_profiles().await {
+            Ok(xml) => {
+                let list: Vec<_> = crate::onvif_api::parse_profiles(&xml)
+                    .into_iter()
+                    .map(|(token, name)| json!({"token":token,"name":name}))
+                    .collect();
+                respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await
+            }
+            Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
+        };
+    }
     if path == "/api/onvif/device/list" {
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::onvif_api::list()}})).await;
     }

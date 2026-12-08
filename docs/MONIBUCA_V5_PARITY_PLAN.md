@@ -714,3 +714,18 @@ GET /api/onvif/device/list -> endpoint/user 仍在
 ```
 
 meta_db 单测 2 passed（schema 7）。密码当前明文存储，生产需加密。
+### P0-4 ONVIF 通道 API
+
+新增：
+
+```text
+GET /api/onvif/channels?endpoint=
+```
+
+解析 GetProfiles XML 的 `<trt:Profiles token>` 与 `<tt:Name>`。
+
+实测本机 ONVIF：
+
+```json
+{"code":0,"data":{"list":[{"name":"main","token":"profile1"}]}}
+```
