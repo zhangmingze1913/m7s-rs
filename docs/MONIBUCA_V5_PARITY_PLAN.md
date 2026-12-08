@@ -464,3 +464,28 @@ x-m7s-signature: sha256=c619...678c7c
 ```
 
 仍缺：持久队列、死信、15 种 hook、告警表。
+### P0-5 Alarm/arming API
+
+新增：
+
+```text
+GET  /api/alarm/list
+POST /api/alarm/clear
+POST /api/alarm/arming?enabled=true|false
+POST /api/alarm/add?code=&severity=&message=&stream=
+```
+
+- 进程内 alarm 存储，上限 10000；
+- 布防关闭时 add 直接返回 null；
+- ONVIF 事件 true 时自动写 alarm；
+- 发布 `alarm` 事件到 webhook 总线。
+
+实测：
+
+```text
+add -> id=1
+list -> 1 条 + armed=true
+clear -> cleared=1
+```
+
+仍缺：DB 持久化、告警规则、通知渠道。

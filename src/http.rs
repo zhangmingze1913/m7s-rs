@@ -410,6 +410,36 @@ where
         crate::audit::log(&caller, &role, "stream.alias", alias, ok);
         return respond_json(&mut socket, 200, &json!({"code":0,"success":ok})).await;
     }
+    if path == "/api/alarm/list" {
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::alarms::list(),"armed":crate::alarms::armed()}})).await;
+    }
+    if path == "/api/alarm/clear" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        return respond_json(&mut socket, 200, &json!({"code":0,"cleared":crate::alarms::clear()})).await;
+    }
+    if path == "/api/alarm/arming" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let enabled = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("enabled=")))
+            .map(|v| v == "true" || v == "1")
+            .unwrap_or(true);
+        crate::alarms::arm(enabled);
+        return respond_json(&mut socket, 200, &json!({"code":0,"armed":crate::alarms::armed()})).await;
+    }
+    if path == "/api/alarm/add" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let val = |k: &str| q.split('&').find_map(|kv| kv.strip_prefix(k)).unwrap_or("");
+        let alarm = crate::alarms::add(val("code="), val("severity="), val("message="), val("stream="));
+        return respond_json(&mut socket, 200, &json!({"code":0,"alarm":alarm})).await;
+    }
     if path == "/api/stream/list" {
         let list = state.streams.list();
         return respond_json(
@@ -1527,6 +1557,9 @@ where
             let topic = q.split('&').find_map(|kv| kv.strip_prefix("topic=")).unwrap_or("tns1:VideoSource/MotionAlarm");
             let value = q.split('&').find_map(|kv| kv.strip_prefix("value=")).unwrap_or("true");
             m7s_plugin_onvif::push_event(topic, value);
+            if value == "true" || value == "1" {
+                crate::alarms::add("onvif.event", "warning", topic, "");
+            }
             json!({"code":0,"topic":topic,"value":value})
         }
         "/api/onvif/pull" => {

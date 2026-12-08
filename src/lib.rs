@@ -1,3 +1,4 @@
+pub mod alarms;
 pub mod alerts;
 pub mod audit;
 pub mod auth;
