@@ -1795,3 +1795,30 @@ GET /flv/{app}/{name}.flv?speed=0.5..8.0
 http_flv::tests::speed_tag_scales_timestamps ... ok
 lib 63 passed
 ```
+## 20K 流 + 20K 观众通过（2026-12-09）
+
+之前 20K 失败根因：Windows 动态端口范围默认 49152 起、16384 个，
+单机作为客户端最多约 15.7K 连接，正好对应失败点。
+
+临时把范围改为 20000 起、40000 个后复测（debug 构建）：
+
+```text
+bulk create 20000 streams: 7.1s
+viewers_ok=20000 failed=0
+elapsed=29.1s
+rss=1097.6MiB
+cpu=23.09s
+```
+
+测试后已恢复：
+
+```text
+start=49152 num=16384
+```
+
+新增 `scripts/load_streams_parallel.cjs`：
+- `/api/debug/streams?prefix=&from=&to=` 批量建流；
+- 并发 viewer；
+- 支持多 localAddress。
+
+结论：服务端 20K 流/观众可通过；单机压测需注意客户端端口范围。

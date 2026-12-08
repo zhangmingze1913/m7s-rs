@@ -1786,7 +1786,25 @@ where
                 let _ = state.streams.get_or_create(app, name);
                 json!({"code":0,"key":key})
             }
-        }        "/api/connections" => json!({"active":m7s_sdk::connections::active(),"limit":m7s_sdk::connections::limit()}),
+        }        "/api/debug/streams" => {
+            if std::env::var("M7S_DEBUG_STREAMS").as_deref() != Ok("1") {
+                json!({"code":403,"message":"debug disabled"})
+            } else {
+                let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+                let prefix = q.split('&').find_map(|kv| kv.strip_prefix("prefix=")).unwrap_or("live/s");
+                let from = q.split('&').find_map(|kv| kv.strip_prefix("from=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+                let to = q.split('&').find_map(|kv| kv.strip_prefix("to=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(50_000);
+                let mut created = 0;
+                for i in from..to.max(from) {
+                    let name = format!("{prefix}{i}");
+                    let (app, name) = name.split_once('/').unwrap_or(("live", name.as_str()));
+                    let _ = state.streams.get_or_create(app, name);
+                    created += 1;
+                }
+                json!({"code":0,"created":created})
+            }
+        }
+        "/api/connections" => json!({"active":m7s_sdk::connections::active(),"limit":m7s_sdk::connections::limit()}),
         "/api/media/info" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
             let key = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
