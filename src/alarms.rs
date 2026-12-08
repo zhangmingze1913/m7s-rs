@@ -83,3 +83,116 @@ pub fn clear() -> usize {
     list.clear();
     n
 }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AlarmRule {
+    pub id: u64,
+    pub stream: String,
+    pub metric: String,
+    pub threshold: f64,
+    pub duration_secs: u64,
+    pub severity: String,
+}
+
+struct RuleState {
+    rule: AlarmRule,
+    prev_bytes: u64,
+    prev_time: u64,
+    low_since: Option<u64>,
+    triggered: bool,
+}
+
+static RULES: OnceLock<Mutex<Vec<RuleState>>> = OnceLock::new();
+static NEXT_RULE_ID: AtomicU64 = AtomicU64::new(1);
+
+fn rules() -> &'static Mutex<Vec<RuleState>> {
+    RULES.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+pub fn list_rules() -> Vec<AlarmRule> {
+    rules()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|s| s.rule.clone())
+        .collect()
+}
+
+pub fn add_rule(stream: &str, metric: &str, threshold: f64, duration_secs: u64, severity: &str) -> AlarmRule {
+    let rule = AlarmRule {
+        id: NEXT_RULE_ID.fetch_add(1, Ordering::Relaxed),
+        stream: stream.to_string(),
+        metric: metric.to_string(),
+        threshold,
+        duration_secs: duration_secs.max(1),
+        severity: severity.to_string(),
+    };
+    rules().lock().unwrap_or_else(|e| e.into_inner()).push(RuleState {
+        rule: rule.clone(),
+        prev_bytes: 0,
+        prev_time: 0,
+        low_since: None,
+        triggered: false,
+    });
+    rule
+}
+
+pub fn delete_rule(id: u64) -> bool {
+    let mut list = rules().lock().unwrap_or_else(|e| e.into_inner());
+    let before = list.len();
+    list.retain(|s| s.rule.id != id);
+    list.len() != before
+}
+
+/// Spawn a 1s alarm-rule evaluator. Rules are in-memory and process-local.
+pub fn spawn_rules(streams: std::sync::Arc<crate::stream::StreamManager>) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+        loop {
+            tick.tick().await;
+            evaluate(&streams);
+        }
+    });
+}
+
+fn evaluate(streams: &crate::stream::StreamManager) {
+    let now = crate::time::now_ms() as u64;
+    let list = streams.list();
+    let mut guard = rules().lock().unwrap_or_else(|e| e.into_inner());
+    for state in guard.iter_mut() {
+        let Some(entry) = list.iter().find(|s| s["key"].as_str() == Some(state.rule.stream.as_str())) else {
+            continue;
+        };
+        let value = match state.rule.metric.as_str() {
+            "subscribers" => entry["subscribers"].as_u64().unwrap_or(0) as f64,
+            _ => {
+                let bytes = entry["bytes"].as_u64().unwrap_or(0);
+                if state.prev_time == 0 || now <= state.prev_time {
+                    state.prev_bytes = bytes;
+                    state.prev_time = now;
+                    continue;
+                }
+                let secs = (now - state.prev_time).max(1000) as f64 / 1000.0;
+                let delta = bytes.saturating_sub(state.prev_bytes) as f64;
+                state.prev_bytes = bytes;
+                state.prev_time = now;
+                delta * 8.0 / 1000.0 / secs
+            }
+        };
+        if value < state.rule.threshold {
+            let since = *state.low_since.get_or_insert(now);
+            if !state.triggered && now.saturating_sub(since) >= state.rule.duration_secs * 1000 {
+                state.triggered = true;
+                add(
+                    "low_threshold",
+                    &state.rule.severity,
+                    &format!("{} {} {:.2} < {:.2}", state.rule.stream, state.rule.metric, value, state.rule.threshold),
+                    &state.rule.stream,
+                );
+            }
+        } else {
+            state.low_since = None;
+            state.triggered = false;
+        }
+    }
+}

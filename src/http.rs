@@ -585,6 +585,31 @@ where
         let alarm = crate::alarms::add(val("code="), val("severity="), val("message="), val("stream="));
         return respond_json(&mut socket, 200, &json!({"code":0,"alarm":alarm})).await;
     }
+    if path == "/api/alarm/rules" {
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::alarms::list_rules()}})).await;
+    }
+    if path == "/api/alarm/rules/add" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let val = |k: &str| q.split('&').find_map(|kv| kv.strip_prefix(k)).unwrap_or("");
+        let threshold = val("threshold=").parse::<f64>().unwrap_or(0.0);
+        let duration = val("duration=").parse::<u64>().unwrap_or(5);
+        let rule = crate::alarms::add_rule(val("stream="), val("metric="), threshold, duration, val("severity="));
+        return respond_json(&mut socket, 200, &json!({"code":0,"rule":rule})).await;
+    }
+    if path == "/api/alarm/rules/delete" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let id = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("id=")))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        return respond_json(&mut socket, 200, &json!({"code":0,"deleted":crate::alarms::delete_rule(id)})).await;
+    }
     if let Some(rest) = path.strip_prefix("/api/secret/") {
         let (kind, stream_path) = rest.split_once('/').unwrap_or(("", ""));
         let expire = target

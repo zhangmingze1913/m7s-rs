@@ -1909,3 +1909,25 @@ tools/list -> 20 tools
 pause_stream live/test -> {"paused":true}
 get_config -> 脱敏配置 JSON
 ```
+### 告警规则
+
+新增：
+
+```text
+GET  /api/alarm/rules
+POST /api/alarm/rules/add?stream=&metric=&threshold=&duration=&severity=
+POST /api/alarm/rules/delete?id=
+```
+
+- 1s 评估器，支持 metric=bitrate / subscribers；
+- 低于阈值持续 duration 秒触发 `low_threshold` 告警；
+- 恢复到阈值以上后重新武装；
+- 规则目前为进程内存，未持久化。
+
+实测：
+
+```text
+rule: stream=live/test metric=bitrate threshold=1e8 duration=2
+alarm: low_threshold live/test bitrate 6.39 < 100000000.00
+lib 63 passed
+```
