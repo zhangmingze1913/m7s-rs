@@ -2410,3 +2410,14 @@ list -> [1]
 ```
 
 lib 68 passed。
+### MCP SRT 工具
+
+新增：
+
+```text
+start_srt(stream,url,stream_id)
+stop_srt(id)
+list_srt()
+```
+
+MCP tools 总数 23。

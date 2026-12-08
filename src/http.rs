@@ -1311,6 +1311,9 @@ where
                 {"name":"stop_pull","description":"Stop RTSP pull proxy","inputSchema":{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}},
                 {"name":"start_push","description":"Start RTMP push proxy","inputSchema":{"type":"object","properties":{"stream":{"type":"string"},"url":{"type":"string"}},"required":["stream","url"]}},
                 {"name":"stop_push","description":"Stop RTMP push proxy","inputSchema":{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}},
+                {"name":"start_srt","description":"Push a stream to an SRT listener","inputSchema":{"type":"object","properties":{"stream":{"type":"string"},"url":{"type":"string"},"stream_id":{"type":"string"}},"required":["stream","url"]}},
+                {"name":"stop_srt","description":"Stop SRT push proxy","inputSchema":{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}},
+                {"name":"list_srt","description":"List SRT push proxies","inputSchema":{"type":"object","properties":{}}},
                 {"name":"delete_record","description":"Delete a recording by catalog id","inputSchema":{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}},
                 {"name":"cleanup_records","description":"Delete recordings older than N days","inputSchema":{"type":"object","properties":{"days":{"type":"number"}}}},
                 {"name":"arming","description":"Enable/disable alarms","inputSchema":{"type":"object","properties":{"enabled":{"type":"boolean"}},"required":["enabled"]}},
@@ -1403,6 +1406,26 @@ where
                         let id = args.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
                         json!({"stopped":crate::push_proxy::stop(id)})
                     }
+                    "start_srt" => {
+                        let stream = arg("stream");
+                        let url = arg("url");
+                        let stream_id = arg("stream_id");
+                        let (app, name) = stream.split_once('/').unwrap_or(("", ""));
+                        if app.is_empty() || url.is_empty() {
+                            json!({"error":"stream/url required"})
+                        } else {
+                            let sid = if stream_id.is_empty() { "live/test" } else { stream_id };
+                            match crate::srt_proxy::start(state.streams.clone(), app, name, url, sid) {
+                                Some(id) => json!({"proxy_id":id}),
+                                None => json!({"error":"stream not found"}),
+                            }
+                        }
+                    }
+                    "stop_srt" => {
+                        let id = args.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+                        json!({"stopped":crate::srt_proxy::stop(id)})
+                    }
+                    "list_srt" => json!({"list":crate::srt_proxy::list()}),
                     "delete_record" => {
                         let id = args.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
                         let mut removed = false;
