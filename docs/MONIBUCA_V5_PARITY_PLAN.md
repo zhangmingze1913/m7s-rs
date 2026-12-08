@@ -792,3 +792,12 @@ POST /api/config/hls?enabled=&segment_secs=&max_segments=&key=
 ```
 
 文件同步写入 `segment_secs = 3`、`max_segments = 5`。
+### P0-4 代理观测字段
+
+`/api/proxy/pull/list` 与 `/api/proxy/pull/info/{id}` 在流存在时附加：
+
+```text
+bytes / subscribers / paused / cached_tags
+```
+
+用于前端展示代理流量与观看数。

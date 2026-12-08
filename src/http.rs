@@ -458,7 +458,22 @@ where
         return respond_json(&mut socket, 200, &json!({"code":0,"expire":format!("{expire:x}"),"secret":crate::signed_auth::sign(&key, stream_path, expire)})).await;
     }
     if path == "/api/proxy/pull/list" {
-        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::pull_proxy::list()}})).await;
+        let list: Vec<_> = crate::pull_proxy::list()
+            .into_iter()
+            .map(|p| {
+                let mut v = serde_json::to_value(&p).unwrap_or_default();
+                if let Some((app, name)) = p.stream.split_once('/') {
+                    if let Some(s) = state.streams.get(app, name) {
+                        let sj = s.json();
+                        v["bytes"] = sj["bytes"].clone();
+                        v["subscribers"] = sj["subscribers"].clone();
+                        v["paused"] = json!(s.is_paused());
+                    }
+                }
+                v
+            })
+            .collect();
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
     }
     if path == "/api/proxy/pull/start" {
         if method != "POST" {
@@ -503,7 +518,18 @@ where
     if let Some(rest) = path.strip_prefix("/api/proxy/pull/info/") {
         let id = rest.split('/').next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
         return match crate::pull_proxy::get(id) {
-            Some(p) => respond_json(&mut socket, 200, &json!({"code":0,"data":p})).await,
+            Some(p) => {
+                let mut v = serde_json::to_value(&p).unwrap_or_default();
+                if let Some((app, name)) = p.stream.split_once('/') {
+                    if let Some(s) = state.streams.get(app, name) {
+                        let sj = s.json();
+                        v["bytes"] = sj["bytes"].clone();
+                        v["subscribers"] = sj["subscribers"].clone();
+                        v["cached_tags"] = sj["cached_tags"].clone();
+                    }
+                }
+                respond_json(&mut socket, 200, &json!({"code":0,"data":v})).await
+            }
             None => respond_text(&mut socket, 404, "text/plain", "not found").await,
         };
     }
