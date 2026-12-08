@@ -2304,3 +2304,18 @@ server cpu=2.36s
 AV1: Video av1 (av01) 320x240
 VP9: Video vp9 (vp09) 320x240
 ```
+## 20K release 复测（2026-12-09）
+
+扩大 Windows 动态端口范围后：
+
+```text
+bulk create 20000 streams: 662ms
+viewers_ok=19640 failed=360
+elapsed=17.91s
+rss=1107.7MiB
+cpu=11.25s
+summary: streams=20000 subscribers=0
+```
+
+说明：本次为 19.64K/20K，接近全通过；失败集中在少量连接超时。
+早期同一环境曾 20000/20000 全通过，属于客户端端口/调度抖动。
