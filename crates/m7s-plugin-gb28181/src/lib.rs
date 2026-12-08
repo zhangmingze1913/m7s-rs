@@ -1378,3 +1378,53 @@ mod digest_tests {
         assert!(header_param(line, "qop").unwrap().contains("auth"));
     }
 }
+
+#[cfg(test)]
+mod invite_tests {
+    use super::*;
+    use tokio::time::{Duration, timeout};
+    struct Null;
+    impl StreamApi for Null {
+        fn stream(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> { None }
+        fn get(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> { None }
+        fn list(&self) -> Vec<m7s_sdk::StreamInfo> { Vec::new() }
+        fn count(&self) -> usize { 0 }
+    }
+    fn null_streams() -> Arc<dyn StreamApi> { Arc::new(Null) }
+    #[test]
+    fn invite_sends_sdp_with_digest() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let listener = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let state = GbState::new("3402000000", "", 30000, null_streams());
+            tokio::spawn(run(listener, state.clone()));
+            let device = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let device_addr = device.local_addr().unwrap();
+            let request = format!("REGISTER sip:3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:34020000001320000001@3402000000>;tag=x\r\nTo: <sip:34020000001320000001@3402000000>\r\nCall-ID: 1\r\nCSeq: 1 REGISTER\r\nContact: <sip:34020000001320000001@{device_addr}>\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n");
+            device.send_to(request.as_bytes(), addr).await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = timeout(Duration::from_secs(2), device.recv_from(&mut buf)).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(state.device_count(), 1);
+            let send = tokio::spawn({
+                let state = state.clone();
+                async move { state.send_invite("34020000001320000001", "live/test").await }
+            });
+            let (n, peer) = timeout(Duration::from_secs(2), device.recv_from(&mut buf)).await.unwrap().unwrap();
+            let first = String::from_utf8_lossy(&buf[..n]).to_string();
+            assert!(first.starts_with("INVITE "), "{first}");
+            assert!(first.contains("v=0"));
+            let challenge = "SIP/2.0 401 Unauthorized\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:3402000000@3402000000>;tag=x\r\nTo: <sip:34020000001320000001@3402000000>\r\nCall-ID: 1\r\nCSeq: 1 INVITE\r\nWWW-Authenticate: Digest realm=\"3402000000\", nonce=\"abc123\", qop=\"auth\", algorithm=MD5\r\nContent-Length: 0\r\n\r\n";
+            device.send_to(challenge.as_bytes(), peer).await.unwrap();
+            let (n, _) = timeout(Duration::from_secs(3), device.recv_from(&mut buf)).await.unwrap().unwrap();
+            let second = String::from_utf8_lossy(&buf[..n]).to_string();
+            assert!(second.contains("Authorization: Digest"), "{second}");
+            assert!(second.contains("m=video"));
+            let _ = send.await;
+        });
+    }
+}

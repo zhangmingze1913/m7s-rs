@@ -1245,3 +1245,19 @@ digest_tests::parses_challenge_params ... ok
 m7s-plugin-gb28181: 29 passed
 ptz_retries_with_digest ... ok
 ```
+### P0-4 SIP INVITE 环回验证
+
+新增测试 `invite_sends_sdp_with_digest`：
+
+- 假设备 REGISTER；
+- `send_invite` 发送 INVITE + SDP；
+- 假设备验证 `v=0` / `m=video`；
+- 返回 401 challenge；
+- 验证重发带 Digest。
+
+结果：
+
+```text
+m7s-plugin-gb28181: 30 passed
+invite_sends_sdp_with_digest ... ok
+```
