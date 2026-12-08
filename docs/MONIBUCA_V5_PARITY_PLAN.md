@@ -2202,3 +2202,16 @@ Thread32First/Next
 第一次 cpu_percent=0.0
 第二次 cpu_percent=1.52
 ```
+### H265 + AAC 音视频
+
+- `pack_av_all` 对 HEVC 使用 `pack_av_all_hevc`（含 AAC 音轨）；
+- TS HLS 同时输出 HEVC 视频 + AAC 音频；
+- fMP4 HLS init+segment 拼接后 ffmpeg 识别：
+
+```text
+Stream #0:0 Video: hevc (hvc1)
+Stream #0:1 Audio: aac (mp4a)
+exit=0
+```
+
+- lib 66 passed。
