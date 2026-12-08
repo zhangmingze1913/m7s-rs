@@ -299,7 +299,7 @@ where
             if let Ok(rows) = db.list_records() {
                 for (id, _, file, _, start, _, size) in rows {
                     if start < cutoff {
-                        if std::fs::remove_file(&file).is_ok() {
+                        if remove_record_path(&file) {
                             removed += 1;
                             freed += size;
                         }
@@ -510,7 +510,7 @@ where
             let mut removed = false;
             if let Some(db) = crate::meta_db::global() {
                 if let Ok(Some(file)) = db.delete_record(id) {
-                    removed = std::fs::remove_file(&file).is_ok();
+                    removed = remove_record_path(&file);
                 }
             }
             return respond_json(&mut socket, 200, &json!({"code":0,"id":id,"removed":removed})).await;
@@ -1322,7 +1322,7 @@ where
                         let mut removed = false;
                         if let Some(db) = crate::meta_db::global() {
                             if let Ok(Some(file)) = db.delete_record(id) {
-                                removed = std::fs::remove_file(&file).is_ok();
+                                removed = remove_record_path(&file);
                             }
                         }
                         json!({"removed":removed})
@@ -1335,7 +1335,7 @@ where
                             if let Ok(rows) = db.list_records() {
                                 for (id, _, file, _, start, _, _) in rows {
                                     if start < cutoff {
-                                        let _ = std::fs::remove_file(&file);
+                                        let _ = remove_record_path(&file);
                                         let _ = db.delete_record(id);
                                         removed += 1;
                                     }
@@ -2950,7 +2950,14 @@ fn signed_hls(text: &str, query: &str) -> String {
         + "\n"
 }
 
-fn safe_record_path(rel: &str) -> Option<std::path::PathBuf> {
+fn remove_record_path(path: &str) -> bool {
+    let p = std::path::Path::new(path);
+    if p.is_dir() {
+        std::fs::remove_dir_all(p).is_ok()
+    } else {
+        std::fs::remove_file(p).is_ok()
+    }
+}fn safe_record_path(rel: &str) -> Option<std::path::PathBuf> {
     let root = std::fs::canonicalize("data/mp4").ok()?;
     let p = root.join(rel).canonicalize().ok()?;
     (p.starts_with(&root) && p.is_file()).then_some(p)

@@ -1635,3 +1635,16 @@ cargo test -p m7s-rs --tests    全部 test binary 通过
 5. cluster_flv 测试超时放宽到 15s；
 6. meta_kv schema 期望更新为 8；
 7. plugin_matrix 期望真实插件名 cluster/webtransport。
+### HLS 录制删除修复
+
+`/api/record/delete?id=` 与 cleanup 之前用 `remove_file`，对 HLS 录制目录失败。
+
+修复：`remove_record_path()` 判断目录 -> `remove_dir_all`，文件 -> `remove_file`。
+
+实测：
+
+```text
+record hls -> id=1 path=data/hls/live_test_*
+delete id=1 -> removed=true
+目录存在=false
+```
