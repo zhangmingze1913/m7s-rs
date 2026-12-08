@@ -1308,6 +1308,8 @@ where
                         "os":std::env::consts::OS,
                         "arch":std::env::consts::ARCH,
                         "rss_mb":crate::proc_stats::rss_mb(),
+                        "cpu_secs":crate::proc_stats::cpu_secs(),
+                        "cpu_percent":crate::proc_stats::cpu_percent(),
                         "threads":crate::proc_stats::threads(),
                         "version":env!("CARGO_PKG_VERSION"),
                         "streams":state.streams.count()
@@ -1962,6 +1964,8 @@ where
                 "os":std::env::consts::OS,
                 "arch":std::env::consts::ARCH,
                 "rss_mb":crate::proc_stats::rss_mb(),
+                "cpu_secs":crate::proc_stats::cpu_secs(),
+                "cpu_percent":crate::proc_stats::cpu_percent(),
                 "threads":crate::proc_stats::threads(),
                 "version":env!("CARGO_PKG_VERSION")
             }})

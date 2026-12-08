@@ -2187,3 +2187,18 @@ Thread32First/Next
 ```json
 {"rss_mb":12.88,"threads":8}
 ```
+### CPU 指标
+
+- `proc_stats::cpu_secs`：
+  - Linux `/proc/self/stat` utime+stime；
+  - Windows `GetProcessTimes` kernel+user；
+- `cpu_percent`：两次采样差值 / 间隔，首次 0；
+- `/api/sysinfo`、MCP `system_info` 返回；
+- 告警 metric `cpu_percent`。
+
+实测：
+
+```text
+第一次 cpu_percent=0.0
+第二次 cpu_percent=1.52
+```
