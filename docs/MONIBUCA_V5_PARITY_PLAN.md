@@ -1039,3 +1039,14 @@ GET /vod/{recordId}/seg-N.ts
 /vod/1/index.m3u8 -> #EXTM3U ... #EXT-X-ENDLIST
 /vod/1/seg-0.ts   -> 200
 ```
+### P0-4 拉流代理重试状态
+
+- pull 任务改为循环调用 `pull_with_retry(...,1)`；
+- 错误 -> status=retrying，5s 后重试；
+- 成功 -> status=running。
+
+实测无效 RTSP：
+
+```json
+{"status":"retrying","stream":"live/retry2","url":"rtsp://127.0.0.1:1/x"}
+```

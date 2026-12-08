@@ -58,8 +58,18 @@ pub fn start(
     let s = streams.clone();
     let (a, n) = (app.clone(), name.clone());
     let task = tokio::spawn(async move {
-        if let Err(e) = crate::rtsp_pull::pull(&url, s, &a, &n).await {
-            log::warn!("pull {id} {url}: {e:#}");
+        loop {
+            match crate::rtsp_pull::pull_with_retry(&url, s.clone(), &a, &n, 1).await {
+                Ok(()) => {
+                    set_status(id, "running");
+                    break;
+                }
+                Err(e) => {
+                    log::warn!("pull {id} {url}: {e:#}");
+                    set_status(id, "retrying");
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                }
+            }
         }
         map()
             .lock()
@@ -103,6 +113,16 @@ pub fn get(id: u64) -> Option<PullProxy> {
         .unwrap_or_else(|e| e.into_inner())
         .get(&id)
         .map(|e| e.info.clone())
+}
+
+fn set_status(id: u64, status: &str) {
+    if let Some(e) = map()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_mut(&id)
+    {
+        e.info.status = status.to_string();
+    }
 }
 
 pub fn list() -> Vec<PullProxy> {
