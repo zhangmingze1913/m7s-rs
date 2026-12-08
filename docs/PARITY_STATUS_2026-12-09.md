@@ -22,7 +22,7 @@
 | WebRTC WHIP/WHEP | `plugin/webrtc` | `crates/m7s-plugin-webrtc` | `[x]` |
 | WebTransport | `plugin/webtransport` | `crates/m7s-plugin-webtransport` | `[x]` |
 | Annex-B 输出 | `/api/stream/annexb` | `serve_annexb` | `[x]` |
-| 多编码 | H264/H265/AV1/VP9/VP8 | H264/H265/AV1/VP9（fMP4 HLS）；H265 TS HLS/录制 | `[~]` |
+| 多编码 | H264/H265/AV1/VP9/VP8 | H264；H265/AV1/VP9 fMP4+TS HLS/录制/传统 MP4；VP8/Opus 缺失 | `[~]` |
 
 ## 2. 流控制与 API
 
@@ -35,7 +35,7 @@
 | subscribers | `GET /api/subscribers` | `[x]` | `[x]` |
 | alias | `/api/stream/alias` | `[x]` 含播放解析 | `[x]` |
 | speed/seek | `/api/stream/speed|seek` | HTTP-FLV `?start=`/`?seek=`；`?speed=` 0.05–8 | `[x]` |
-| subscriber stop/change | `StopSubscribe/ChangeSubscribe` | 缺失 | `[ ]` |
+| subscriber stop/change | `StopSubscribe/ChangeSubscribe` | stop/sessions 已实现；change 缺失 | `[~]` |
 | sysinfo/summary | `/api/sysinfo`、`/api/summary` | `[x]` | `[x]` |
 | 配置 JSON/YAML | `/api/config/*` | `[x]` 读写/脱敏 | `[x]` |
 | cluster | QUIC/HTTP origin-edge | `[x]` 配置热重载 | `[x]` |
@@ -85,7 +85,7 @@
 | 海康 SDK | `plugin/hiksdk` | 缺失 | `[ ]` |
 | alarm/arming | `AlarmInfo` | `[x]` SQLite | `[x]` |
 | webhook | 15 hooks | 签名/重试 | `[~]` |
-| 告警规则 | 有 | bitrate/subscribers 阈值规则 + SQLite 持久化 | `[x]` |
+| 告警规则 | 有 | bitrate/subscribers/online/rss_mb/cpu_percent + SQLite | `[x]` |
 
 ## 6. 鉴权
 
@@ -96,7 +96,7 @@
 | HTTP-FLV 签名 | 有 | md5 key+path+expire | `[x]` |
 | HLS 签名 | 有 | playlist 自动加 query | `[x]` |
 | RTMP 签名 | 有 | md5 校验 | `[x]` |
-| 租户隔离 | 有 | token 鉴权 + 配额 + SQLite 持久化 | `[~]` |
+| 租户隔离 | 有 | token 鉴权 + viewer/max_streams 配额 + SQLite | `[x]` |
 
 ## 7. 性能
 
@@ -124,7 +124,7 @@ v6 厂商声明（未独立复现）：
 ## 8. 测试
 
 ```text
-cargo test -p m7s-rs --lib     62 passed
+cargo test -p m7s-rs --lib     68 passed
 cargo test -p m7s-rs --tests   全部 test binary 通过
 ```
 
