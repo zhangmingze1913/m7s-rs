@@ -44,6 +44,9 @@ pub fn add(code: &str, severity: &str, message: &str, stream: &str) -> Option<Al
     };
     let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     list.push(a.clone());
+    if let Some(db) = crate::meta_db::global() {
+        let _ = db.insert_alarm(a.time, &a.code, &a.severity, &a.message, &a.stream);
+    }
     if list.len() > 10_000 {
         let keep = list.len() - 10_000;
         list.drain(..keep);
@@ -53,10 +56,28 @@ pub fn add(code: &str, severity: &str, message: &str, stream: &str) -> Option<Al
 }
 
 pub fn list() -> Vec<Alarm> {
+    if let Some(db) = crate::meta_db::global() {
+        if let Ok(rows) = db.list_alarms() {
+            return rows
+                .into_iter()
+                .map(|(id, time, code, severity, message, stream)| Alarm {
+                    id: id as u64,
+                    time,
+                    code,
+                    severity,
+                    message,
+                    stream,
+                })
+                .collect();
+        }
+    }
     store().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn clear() -> usize {
+    if let Some(db) = crate::meta_db::global() {
+        let _ = db.clear_alarms();
+    }
     let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     let n = list.len();
     list.clear();

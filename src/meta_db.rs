@@ -7,6 +7,7 @@ pub type StreamRow = (String, String, String, u64, u64);
 pub type RoomRow = (String, String, u64, bool);
 /// id, stream_path, file_path, type, start_ms, end_ms, size
 pub type RecordRow = (i64, String, String, String, u64, u64, u64);
+pub type AlarmRow = (i64, u64, String, String, String, String);
 
 pub struct MetaDb {
     conn: std::sync::Mutex<Connection>,
@@ -107,10 +108,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!("m7s-migrate-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 4);
+        assert_eq!(db.schema_version(), 5);
         drop(db);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 4);
+        assert_eq!(db.schema_version(), 5);
         db.upsert_stream("live/m", "live", "m", 1, 1).unwrap();
         assert_eq!(db.list_streams().unwrap().len(), 1);
         let _ = std::fs::remove_file(path);
@@ -192,6 +193,21 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.pragma_update(None, "user_version", 4)
             .map_err(|e| e.to_string())?;
     }
+    if version < 5 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS m7s_alarms (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 time_ms INTEGER NOT NULL,
+                 code TEXT NOT NULL,
+                 severity TEXT NOT NULL,
+                 message TEXT NOT NULL,
+                 stream TEXT NOT NULL
+             );",
+        )
+        .map_err(|e| e.to_string())?;
+        conn.pragma_update(None, "user_version", 5)
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -244,6 +260,48 @@ impl MetaDb {
         c.execute("DELETE FROM m7s_records WHERE id=?1", [id])
             .map_err(|e| e.to_string())?;
         Ok(path)
+    }
+    pub fn insert_alarm(
+        &self,
+        time_ms: u64,
+        code: &str,
+        severity: &str,
+        message: &str,
+        stream: &str,
+    ) -> Result<i64, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.execute(
+            "INSERT INTO m7s_alarms(time_ms,code,severity,message,stream) VALUES(?1,?2,?3,?4,?5)",
+            params![time_ms as i64, code, severity, message, stream],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(c.last_insert_rowid())
+    }
+
+    pub fn list_alarms(&self) -> Result<Vec<AlarmRow>, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = c
+            .prepare("SELECT id,time_ms,code,severity,message,stream FROM m7s_alarms ORDER BY id DESC LIMIT 10000")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)? as u64,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn clear_alarms(&self) -> Result<usize, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let n = c.execute("DELETE FROM m7s_alarms", []).map_err(|e| e.to_string())?;
+        Ok(n)
     }
 }
 

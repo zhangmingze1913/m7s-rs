@@ -489,3 +489,19 @@ clear -> cleared=1
 ```
 
 仍缺：DB 持久化、告警规则、通知渠道。
+### P0-5 Alarm SQLite 持久化
+
+- schema v5 增加 `m7s_alarms(id,time_ms,code,severity,message,stream)`；
+- `alarms::add` 写 DB；
+- `/api/alarm/list` 优先读 DB，最多 10000；
+- `/api/alarm/clear` 清 DB + 内存。
+
+实测（M7S_META_DB）：
+
+```text
+add -> id=1
+list -> 1 条
+clear -> cleared=1
+```
+
+单测 meta_db 2 passed（schema 升到 5）。
