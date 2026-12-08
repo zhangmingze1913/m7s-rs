@@ -1456,6 +1456,28 @@ where
             .unwrap_or(0);
         return respond_json(&mut socket, 200, &json!({"code":0,"stopped":state.streams.stop_session(id)})).await;
     }
+    if path == "/api/subscribe/change" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let id = q.split('&').find_map(|kv| kv.strip_prefix("id=")).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let stream = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
+        let (app, name) = stream.split_once('/').unwrap_or(("", ""));
+        if app.is_empty() || name.is_empty() {
+            return respond_json(&mut socket, 400, &json!({"code":400,"message":"stream=app/name required"})).await;
+        }
+        let exists = state.streams.get(app, name).is_some();
+        let stopped = state.streams.stop_session(id);
+        return respond_json(&mut socket, 200, &json!({
+            "code":0,
+            "changed":exists && stopped,
+            "action":"reconnect",
+            "url":format!("/flv/{app}/{name}.flv"),
+            "target_exists":exists,
+            "closed":stopped
+        })).await;
+    }
     if path == "/api/stream/list" {
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         let page = q.split('&').find_map(|kv| kv.strip_prefix("page=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);

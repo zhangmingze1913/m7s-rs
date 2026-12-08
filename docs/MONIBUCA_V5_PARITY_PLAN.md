@@ -2352,3 +2352,24 @@ subscribers=0
 ```
 
 说明 Linux 下 10K 全通过，20K 接近全通过；无订阅泄漏。
+### subscribe/change
+
+新增：
+
+```text
+POST /api/subscribe/change?id=<session>&stream=<app/name>
+```
+
+HTTP-FLV 语义：
+
+- 校验目标流是否存在；
+- 关闭当前 session；
+- 返回 `action=reconnect` 与目标 FLV URL，由客户端重新连接。
+
+实测：
+
+```json
+{"changed":true,"closed":true,"target_exists":true,"url":"/flv/live/test.flv"}
+```
+
+说明：HTTP-FLV 协议无法在同一连接内切换流，采用 stop+reconnect 语义。
