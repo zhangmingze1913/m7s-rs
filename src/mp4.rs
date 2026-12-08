@@ -342,6 +342,87 @@ pub async fn record_hls(
     Ok(dir)
 }
 
+/// Native non-fragmented MP4 (moov/mdat) for H.264 video, no ffmpeg.
+pub async fn record_mp4_box(
+    streams: &crate::stream::StreamManager,
+    app: &str,
+    name: &str,
+    secs: u32,
+) -> Result<PathBuf, String> {
+    use mp4::{AvcConfig, Mp4Config, Mp4Sample, Mp4Writer, TrackConfig};
+    use tokio::time::{Duration, Instant, timeout};
+    let stream = streams.get(app, name).ok_or_else(|| "stream not found".to_string())?;
+    let (cache, mut rx) = stream.subscribe();
+    let mut tags = cache;
+    let deadline = Instant::now() + Duration::from_secs(secs.clamp(1, 300) as u64);
+    while Instant::now() < deadline {
+        match timeout(Duration::from_millis(200), rx.recv()).await {
+            Ok(Ok(tag)) => tags.push(tag),
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
+            _ => {}
+        }
+    }
+    stream.leave();
+    let cfg_tag = tags.iter().find(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 0).cloned();
+    let Some(cfg_tag) = cfg_tag else { return Err("no AVC config".to_string()) };
+    let cfg = &cfg_tag.data[5..];
+    if cfg.len() < 8 {
+        return Err("bad AVC config".to_string());
+    }
+    let sps_len = u16::from_be_bytes([cfg[6], cfg[7]]) as usize;
+    if cfg.len() < 8 + sps_len + 3 {
+        return Err("bad SPS".to_string());
+    }
+    let sps = cfg[8..8 + sps_len].to_vec();
+    let pps_len = u16::from_be_bytes([cfg[8 + sps_len + 1], cfg[8 + sps_len + 2]]) as usize;
+    if cfg.len() < 8 + sps_len + 3 + pps_len {
+        return Err("bad PPS".to_string());
+    }
+    let pps = cfg[8 + sps_len + 3..8 + sps_len + 3 + pps_len].to_vec();
+    let path = PathBuf::from(format!("data/mp4/{app}_{name}_{}.mp4", crate::time::now_ms()));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+    let config = Mp4Config {
+        major_brand: "isom".parse().map_err(|_| "brand".to_string())?,
+        minor_version: 512,
+        compatible_brands: vec!["isom".parse().unwrap(), "avc1".parse().unwrap(), "mp41".parse().unwrap()],
+        timescale: 1000,
+    };
+    let mut writer = Mp4Writer::write_start(std::io::BufWriter::new(file), &config).map_err(|e| e.to_string())?;
+    writer
+        .add_track(&TrackConfig::from(AvcConfig { width: 320, height: 240, seq_param_set: sps, pic_param_set: pps }))
+        .map_err(|e| e.to_string())?;
+    let video: Vec<_> = tags.iter().filter(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 1).collect();
+    for (i, tag) in video.iter().enumerate() {
+        let next = video.get(i + 1).map(|t| t.timestamp).unwrap_or(tag.timestamp + 40);
+        let duration = next.saturating_sub(tag.timestamp).max(1);
+        writer
+            .write_sample(
+                1,
+                &Mp4Sample {
+                    start_time: tag.timestamp as u64,
+                    duration,
+                    rendering_offset: 0,
+                    is_sync: tag.data[0] >> 4 == 1,
+                    bytes: mp4::Bytes::copy_from_slice(&tag.data[5..]),
+                },
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    writer.write_end().map_err(|e| e.to_string())?;
+    use std::io::Write;
+    let mut inner = writer.into_writer();
+    inner.flush().map_err(|e| e.to_string())?;
+    let end = crate::time::now_ms() as u64;
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    if let Some(db) = crate::meta_db::global() {
+        let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "mp4", end - secs as u64 * 1000, end, size);
+    }
+    Ok(path)
+}
+
 /// Native fMP4 recording from the live FLV tag stream (no ffmpeg/RTSP loop).
 pub async fn record_fmp4(
     streams: &crate::stream::StreamManager,

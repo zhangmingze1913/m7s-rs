@@ -314,6 +314,24 @@ where
             .unwrap_or(0);
         return respond_json(&mut socket, 200, &json!({"code":0,"stopped":crate::mp4::stop_hls(id)})).await;
     }
+    if let Some(rest) = path.strip_prefix("/api/record/mp4box/") {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let rest = rest.split('?').next().unwrap_or(rest);
+        let Some((app, name)) = rest.split_once('/') else {
+            return respond_text(&mut socket, 400, "text/plain", "app/name required").await;
+        };
+        let secs = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("secs=")))
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(3);
+        return match crate::mp4::record_mp4_box(&state.streams, app, name, secs).await {
+            Ok(path) => respond_json(&mut socket, 200, &json!({"code":0,"path":path.display().to_string()})).await,
+            Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
+        };
+    }
     if let Some(rest) = path.strip_prefix("/api/record/hls/") {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;

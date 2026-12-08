@@ -10,6 +10,7 @@ license = "MIT"
 members = ["crates/m7s-codec", "crates/m7s-sdk", "crates/m7s-config", "crates/m7s-pool", "crates/m7s-task", "crates/m7s-plugin-flv", "crates/m7s-plugin-rtmp", "crates/m7s-plugin-snap", "crates/m7s-plugin-mp4", "crates/m7s-plugin-sei", "crates/m7s-plugin-mix", "crates/m7s-plugin-transcode", "crates/m7s-plugin-crypto", "crates/m7s-plugin-debug", "crates/m7s-plugin-logrotate", "crates/m7s-plugin-report", "crates/m7s-plugin-crontab", "crates/m7s-plugin-test", "crates/m7s-plugin-homekit", "crates/m7s-plugin-v4l2", "crates/m7s-plugin-alsa", "crates/m7s-plugin-live", "crates/m7s-plugin-meeting", "crates/m7s-plugin-onvif", "crates/m7s-plugin-srt", "crates/m7s-plugin-webtransport", "crates/m7s-plugin-hls", "crates/m7s-plugin-gb28181", "crates/m7s-plugin-rtsp", "crates/m7s-plugin-webrtc", "crates/m7s-plugin-cluster"]
 
 [dependencies]
+mp4 = "0.14"
 m7s-codec = { path = "crates/m7s-codec" }
 m7s-sdk = { path = "crates/m7s-sdk" }
 m7s-config = { path = "crates/m7s-config" }

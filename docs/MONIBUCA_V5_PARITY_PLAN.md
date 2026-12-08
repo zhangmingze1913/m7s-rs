@@ -1077,3 +1077,25 @@ dir: index.m3u8 + seg-0.ts
 - 连接失败保持 0。
 
 实测本机 RTSP：`rtt_ms` 有值（毫秒，最小 1）。
+### P0-3 原生普通 MP4（moov/mdat）
+
+新增：
+
+```text
+POST /api/record/mp4box/{app}/{name}?secs=N
+```
+
+- 添加 `mp4 = "0.14"`；
+- 解析 AVC config SPS/PPS；
+- `Mp4Writer` 写 ftyp/moov/mdat；
+- 视频 sample（AVCC）写入 track；
+- 不依赖 ffmpeg。
+
+单测 `tests/native_mp4_box.rs`：
+
+```text
+native_mp4_box_is_readable ... ok
+```
+
+用 `mp4::Mp4Reader` 校验生成文件有效，tracks=1。
+限制：当前只 mux 视频轨，音频尚未写入。
