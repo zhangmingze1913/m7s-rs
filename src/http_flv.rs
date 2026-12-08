@@ -27,8 +27,24 @@ use crate::http::{AppState, respond_json, respond_redirect};
 /// - HTTP headers;
 /// - FLV file header (9 bytes + PreviousTagSize);
 /// - a continuous stream of FLV tags until the client disconnects.
+fn speed_tag(
+    tag: &Arc<crate::flv::FlvTag>,
+    state: &mut Option<(u32, u32)>,
+    speed: f64,
+) -> Arc<crate::flv::FlvTag> {
+    if (speed - 1.0).abs() < f64::EPSILON {
+        return tag.clone();
+    }
+    let timestamp = tag.timestamp;
+    let (prev_in, prev_out) = state.unwrap_or((timestamp, 0));
+    let delta = timestamp.saturating_sub(prev_in) as f64 * speed;
+    let out = prev_out.saturating_add(delta.min(u32::MAX as f64) as u32);
+    *state = Some((timestamp, out));
+    Arc::new(crate::flv::FlvTag::new(tag.tag_type, out, tag.data.clone()))
+}
+
 #[tracing::instrument(name = "http_flv", skip(socket, state), fields(app = app, name = name))]
-pub async fn serve<S>(mut socket: S, state: AppState, app: &str, name: &str, start: Option<u32>) -> Result<()>
+pub async fn serve<S>(mut socket: S, state: AppState, app: &str, name: &str, start: Option<u32>, speed: Option<f64>) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -70,7 +86,7 @@ where
     // Optional per-stream fan-out hub: one task owns all viewers of a stream,
     // so a 10-subscriber stream does 10 socket writes instead of 10 task
     // wakeups per tag. Opt-in for A/B; the per-viewer path remains fallback.
-    if hub_enabled() && start.is_none() {
+    if hub_enabled() && start.is_none() && speed.is_none() {
         let key = format!("{app}/{name}#{}", stream.hub_id());
         let (closed_tx, closed_rx) = watch::channel(false);
         let (mut read_half, write_half) = tokio::io::split(socket);
@@ -101,6 +117,8 @@ where
     // 8 KiB is enough for a typical A/V frame pair. Starting at 64 KiB made
     // 20K connections reserve ~1.2 GiB of virtual buffers and raised RSS a lot.
     // Most demo/frame tags fit in 4KB; grow only when a large tag needs it.
+    let mut speed_state: Option<(u32, u32)> = None;
+    let rate = speed.unwrap_or(1.0);
     let mut out = Vec::with_capacity(4 * 1024);
 
     // Latency is recorded for every 64th tag per viewer. The histogram is
@@ -122,6 +140,7 @@ where
         if start.is_some_and(|s| tag.timestamp < s) {
             continue;
         }
+        let tag = speed_tag(&tag, &mut speed_state, rate);
 
         if batch_ms > 0 {
             tokio::time::sleep(Duration::from_millis(batch_ms)).await;
@@ -140,6 +159,7 @@ where
             if start.is_some_and(|s| tag.timestamp < s) {
                 continue;
             }
+            let tag = speed_tag(&tag, &mut speed_state, rate);
         if seen >= 16 && seen & 63 == 0 {
                 stream.record_latency(
                     tag.created.elapsed().as_micros().min(u32::MAX as u128) as u32,
@@ -353,3 +373,23 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn speed_tag_scales_timestamps() {
+        let a = Arc::new(crate::flv::FlvTag::new(9, 1000, vec![0x17, 1]));
+        let b = Arc::new(crate::flv::FlvTag::new(9, 2000, vec![0x17, 1]));
+        let mut fast = None;
+        let a2 = speed_tag(&a, &mut fast, 2.0);
+        let b2 = speed_tag(&b, &mut fast, 2.0);
+        assert_eq!(a2.timestamp, 0);
+        assert_eq!(b2.timestamp, 2000);
+        let mut slow = None;
+        let _ = speed_tag(&a, &mut slow, 0.5);
+        let b3 = speed_tag(&b, &mut slow, 0.5);
+        assert_eq!(b3.timestamp, 500);
+    }
+}

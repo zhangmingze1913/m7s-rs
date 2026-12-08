@@ -1489,7 +1489,12 @@ where
                     .find_map(|kv| kv.strip_prefix("start=").or_else(|| kv.strip_prefix("seek=")))
             })
             .and_then(|v| v.parse::<u32>().ok());
-        return crate::http_flv::serve(socket, state, &app, &name, start).await;
+        let speed = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("speed=")))
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| *v > 0.05 && *v <= 8.0);
+        return crate::http_flv::serve(socket, state, &app, &name, start, speed).await;
     }
     if let Some((app, name, file)) = parse_hls_path(&path) {
         let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");

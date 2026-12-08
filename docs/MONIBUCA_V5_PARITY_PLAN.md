@@ -1777,3 +1777,21 @@ GET /flv/{app}/{name}.flv?seek=<ms>
 ```
 
 限制：只能 seek 到 ring cache 窗口内的历史，不是完整历史录像。
+### HTTP-FLV speed
+
+支持：
+
+```text
+GET /flv/{app}/{name}.flv?speed=0.5..8.0
+```
+
+- 按首 tag 为基准重写 FLV timestamp；
+- speed != 1 时禁用共享 Hub，走 per-viewer 路径；
+- 可与 start/seek 组合。
+
+单测：
+
+```text
+http_flv::tests::speed_tag_scales_timestamps ... ok
+lib 63 passed
+```
