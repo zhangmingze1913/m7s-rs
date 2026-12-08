@@ -98,3 +98,32 @@ Kiri is stopped: run `kiri start`
 - 因此 Linux/K8s 复测仍阻塞，非代码问题。
 
 Dockerfile FROM 修正已提交。
+## Linux Docker 复测（2026-12-09）
+
+Kiri 恢复后：
+
+```text
+docker build -t m7s-rs-linux-test .  成功
+image 216MB
+```
+
+容器运行：
+
+```json
+{"os":"linux","rss_mb":9.55,"threads":5,"cpu_secs":0.07}
+```
+
+HTTP-FLV：
+
+```text
+1000 观众: ok=1000 failed=0
+10K 观众: 通过宿主 Docker NAT 映射失败（宿主端口耗尽/代理限制）
+```
+
+H265+AAC TS HLS：
+
+```text
+seg-3.ts -> ffmpeg 识别 hevc + aac
+```
+
+结论：Linux 容器可构建/运行/播放；大规模压测需容器网络或 K8s 内直连。
