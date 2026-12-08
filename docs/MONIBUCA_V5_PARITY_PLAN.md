@@ -2046,3 +2046,23 @@ alarm low_threshold
 catalog type=event size=3095 duration=3059
 lib 64 passed
 ```
+### 告警指标 online
+
+`/api/alarm/rules` 新增 metric：
+
+```text
+online
+```
+
+- 流存在 -> 1
+- 流不存在 -> 0
+- 可用于断流告警。
+
+实测：
+
+```text
+rule stream=live/test metric=online threshold=0.5 duration=1
+stop stream
+alarm: live/test online 0.00 < 0.50
+lib 64 passed
+```

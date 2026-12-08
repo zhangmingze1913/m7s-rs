@@ -196,23 +196,28 @@ fn evaluate(streams: &std::sync::Arc<crate::stream::StreamManager>) {
     let list = streams.list();
     let mut guard = rules().lock().unwrap_or_else(|e| e.into_inner());
     for state in guard.iter_mut() {
-        let Some(entry) = list.iter().find(|s| s["key"].as_str() == Some(state.rule.stream.as_str())) else {
-            continue;
-        };
-        let value = match state.rule.metric.as_str() {
-            "subscribers" => entry["subscribers"].as_u64().unwrap_or(0) as f64,
-            _ => {
-                let bytes = entry["bytes"].as_u64().unwrap_or(0);
-                if state.prev_time == 0 || now <= state.prev_time {
+        let entry = list.iter().find(|s| s["key"].as_str() == Some(state.rule.stream.as_str()));
+        let value = if state.rule.metric == "online" {
+            if entry.is_some() { 1.0 } else { 0.0 }
+        } else {
+            let Some(entry) = entry else {
+                continue;
+            };
+            match state.rule.metric.as_str() {
+                "subscribers" => entry["subscribers"].as_u64().unwrap_or(0) as f64,
+                _ => {
+                    let bytes = entry["bytes"].as_u64().unwrap_or(0);
+                    if state.prev_time == 0 || now <= state.prev_time {
+                        state.prev_bytes = bytes;
+                        state.prev_time = now;
+                        continue;
+                    }
+                    let secs = (now - state.prev_time).max(1000) as f64 / 1000.0;
+                    let delta = bytes.saturating_sub(state.prev_bytes) as f64;
                     state.prev_bytes = bytes;
                     state.prev_time = now;
-                    continue;
+                    delta * 8.0 / 1000.0 / secs
                 }
-                let secs = (now - state.prev_time).max(1000) as f64 / 1000.0;
-                let delta = bytes.saturating_sub(state.prev_bytes) as f64;
-                state.prev_bytes = bytes;
-                state.prev_time = now;
-                delta * 8.0 / 1000.0 / secs
             }
         };
         if value < state.rule.threshold {

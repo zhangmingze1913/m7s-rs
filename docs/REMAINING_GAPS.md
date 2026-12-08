@@ -25,7 +25,7 @@
 | P1-1 | HLS event/LLHLS 高级 | `#EXT-X-PART` 已有，缺完整低延迟配置矩阵 |
 | P1-2 | WebRTC simulcast/SVC/DataChannel | 当前 WHIP/WHEP 基础 |
 | P1-3 | cluster 完整一致性 | relay 会话、节点发现、心跳 |
-| P1-4 | 告警指标扩展 | 无数据、断流、CPU/内存 |
+| P1-4 | 告警指标扩展 | bitrate/subscribers/online 已支持；CPU/内存待补 |
 | P1-5 | helper 插件补全 | alsa/v4l2/homekit/hiksdk/report 等 |
 
 ## P2 工程/验证
