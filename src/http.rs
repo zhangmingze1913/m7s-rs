@@ -575,7 +575,15 @@ where
                 .iter()
                 .map(|s| s["subscribers"].as_u64().unwrap_or(0))
                 .sum();
-            json!({"code":0,"data":{"node_id":state.node_id,"streams":list.len(),"subscribers":subscribers}})
+            json!({"code":0,"data":{
+                "node_id":state.node_id,
+                "streams":list.len(),
+                "subscribers":subscribers,
+                "cpus":std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
+                "os":std::env::consts::OS,
+                "arch":std::env::consts::ARCH,
+                "version":env!("CARGO_PKG_VERSION")
+            }})
         }
         "/api/streams" => json!({"code":0,"data":{"streams":state.streams.list()}}),
         "/api/admin/overview" => {
