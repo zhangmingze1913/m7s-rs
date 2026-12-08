@@ -2389,3 +2389,24 @@ audio: aac/alaw/ulaw/mp3
 ```
 
 lib 68 passed。
+### SRT push proxy
+
+新增：
+
+```text
+POST /api/proxy/srt/start?stream=app/name&url=host:port&stream_id=app/name
+POST /api/proxy/srt/stop?id=
+GET  /api/proxy/srt/list
+```
+
+基于已有 SRT egress（MPEG-TS mux + SRT caller）。
+
+实测（推给本机 SRT listener）：
+
+```text
+start -> id=1
+live/fromsrt 创建，video_codec=h264 bytes=5081
+list -> [1]
+```
+
+lib 68 passed。

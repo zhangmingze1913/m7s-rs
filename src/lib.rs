@@ -22,6 +22,7 @@ pub mod media;
 pub mod mp4;
 pub mod meta_db;
 pub mod proc_stats;
+pub mod srt_proxy;
 pub mod mysql_users;
 pub mod onvif;
 pub mod onvif_api;

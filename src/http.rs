@@ -683,6 +683,37 @@ where
         let ok = crate::pull_proxy::stop(id, &state.streams);
         return respond_json(&mut socket, 200, &json!({"code":0,"stopped":ok})).await;
     }
+    if path == "/api/proxy/srt/start" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let val = |k: &str| q.split('&').find_map(|kv| kv.strip_prefix(k)).unwrap_or("");
+        let (app, name) = val("stream=").split_once('/').unwrap_or(("", ""));
+        let url = val("url=");
+        if app.is_empty() || url.is_empty() {
+            return respond_json(&mut socket, 400, &json!({"code":400,"message":"stream=app/name and url required"})).await;
+        }
+        let sid = if val("stream_id=").is_empty() { "live/test" } else { val("stream_id=") };
+        return match crate::srt_proxy::start(state.streams.clone(), app, name, url, sid) {
+            Some(id) => respond_json(&mut socket, 200, &json!({"code":0,"id":id})).await,
+            None => respond_json(&mut socket, 404, &json!({"code":404,"message":"stream not found"})).await,
+        };
+    }
+    if path == "/api/proxy/srt/stop" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let id = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("id=")))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        return respond_json(&mut socket, 200, &json!({"code":0,"stopped":crate::srt_proxy::stop(id)})).await;
+    }
+    if path == "/api/proxy/srt/list" {
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::srt_proxy::list()}})).await;
+    }
     if path == "/api/proxy/push/list" {
         let stats = crate::push_proxy::sample(&state.streams);
         let list: Vec<_> = crate::push_proxy::list()

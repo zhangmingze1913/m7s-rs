@@ -13,7 +13,7 @@
 | P0-4 | GB28181 真实设备 | `plugin/gb28181` | loopback 验证 | 真实 IPC 注册/Catalog/点播/PTZ |
 | P0-5 | 海康 SDK 接入 | `plugin/hiksdk` | 缺失 | 设备预览/回放 |
 | P0-6 | ONVIF 多通道拉流/事件 | `plugin/onvif` | 单通道/基础事件 | 多通道 profile 拉流 + PullPoint |
-| P0-7 | SRT push/caller | `plugin/srt` | listener | SRT caller 推流到外部 |
+| P0-7 | SRT push/caller | `plugin/srt` | 已实现 API + egress | SRT caller 推流到外部 |
 | P0-8 | RTSP push | `plugin/rtsp` | pull only | ANNOUNCE/RECORD 推流 |
 | P0-9 | 租户 max_streams 强制 | 多租户 | 已实现（try_get_or_create） | 超限 publish 被拒 |
 | P0-10 | event 录制触发策略 | 有 | alarm 自动触发 + pre/post API | 按 alarm/webhook 自动触发 |
