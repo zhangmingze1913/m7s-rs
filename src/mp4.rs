@@ -1,6 +1,50 @@
 //! MP4 recording adapter.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+static JOBS: OnceLock<Mutex<std::collections::HashMap<u64, Arc<AtomicBool>>>> = OnceLock::new();
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+fn jobs() -> &'static Mutex<std::collections::HashMap<u64, Arc<AtomicBool>>> {
+    JOBS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn start_fmp4(
+    streams: Arc<crate::stream::StreamManager>,
+    app: String,
+    name: String,
+    secs: u32,
+) -> u64 {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let stop = Arc::new(AtomicBool::new(false));
+    jobs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id, stop.clone());
+    tokio::spawn(async move {
+        let _ = record_fmp4_until(&streams, &app, &name, secs, Some(stop)).await;
+        jobs()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
+    });
+    id
+}
+
+pub fn stop_job(id: u64) -> bool {
+    jobs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&id)
+        .map(|s| {
+            s.store(true, Ordering::Relaxed);
+            true
+        })
+        .unwrap_or(false)
+}
 
 pub async fn record(app: &str, name: &str, secs: u32) -> Result<PathBuf, String> {
     let input = format!("rtsp://127.0.0.1:8554/{app}/{name}");
@@ -23,6 +67,16 @@ pub async fn record_fmp4(
     name: &str,
     secs: u32,
 ) -> Result<PathBuf, String> {
+    record_fmp4_until(streams, app, name, secs, None).await
+}
+
+pub async fn record_fmp4_until(
+    streams: &crate::stream::StreamManager,
+    app: &str,
+    name: &str,
+    secs: u32,
+    stop: Option<Arc<AtomicBool>>,
+) -> Result<PathBuf, String> {
     use tokio::time::{Duration, Instant, timeout};
     let stream = streams
         .get(app, name)
@@ -31,6 +85,9 @@ pub async fn record_fmp4(
     let mut tags = cache;
     let deadline = Instant::now() + Duration::from_secs(secs.clamp(1, 60) as u64);
     while Instant::now() < deadline {
+        if stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed)) {
+            break;
+        }
         match timeout(Duration::from_millis(200), rx.recv()).await {
             Ok(Ok(tag)) => tags.push(tag),
             Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,

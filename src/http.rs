@@ -212,6 +212,37 @@ where
         .await;
     }
     // --- Streaming routes are handled before the JSON route match. ---
+    if path == "/api/record/start" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let stream = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
+        let secs = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("secs="))
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(30);
+        let Some((app, name)) = stream.split_once('/') else {
+            return respond_text(&mut socket, 400, "text/plain", "stream=app/name required").await;
+        };
+        let id = crate::mp4::start_fmp4(state.streams.clone(), app.to_string(), name.to_string(), secs);
+        crate::audit::log(&caller, &role, "record.start", stream, true);
+        return respond_json(&mut socket, 200, &json!({"code":0,"id":id})).await;
+    }
+    if path == "/api/record/stop" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let id = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("id="))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        let ok = crate::mp4::stop_job(id);
+        return respond_json(&mut socket, 200, &json!({"code":0,"stopped":ok})).await;
+    }
     if let Some(rest) = path.strip_prefix("/api/record/fmp4/") {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;

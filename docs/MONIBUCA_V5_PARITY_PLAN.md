@@ -257,3 +257,28 @@ POST delete?path=... -> removed=true
 ```
 
 仍缺：RecordJob ID、DB 表、自动分片、event 模式。
+### P0-3 录制任务 start/stop
+
+新增：
+
+```text
+POST /api/record/start?stream=live/test&secs=30
+POST /api/record/stop?id=1
+```
+
+实现：
+
+- 全局录制任务表 id -> stop flag；
+- start 立即返回 id，后台收集 tag；
+- stop 置位，任务在 200ms 内结束并落盘；
+- 落盘后 `/api/record/list` 可见。
+
+实测：
+
+```text
+start -> {"code":0,"id":1}
+stop  -> {"code":0,"stopped":true}
+list  -> data/mp4/live_test_*.mp4 (6235 bytes)
+```
+
+仍缺：DB catalog、自动分片、录制事件。
