@@ -1024,6 +1024,55 @@ where
         crate::replace_config(cfg);
         return respond_json(&mut socket, 200, &json!({"code":0,"record":{"enabled":record.enabled,"dir":record.dir}})).await;
     }
+    if path == "/api/config/cluster" || path == "/api/config/gb28181" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        if role != "admin" && role != "api-token" {
+            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let mut cfg = match crate::config::reload() {
+            Ok(c) => c,
+            Err(e) => return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await,
+        };
+        if path.ends_with("cluster") {
+            if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("enabled=")) {
+                cfg.cluster.enabled = v == "true" || v == "1";
+            }
+            if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("node_id=")) {
+                cfg.cluster.node_id = v.to_string();
+            }
+            if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("advertise=")) {
+                cfg.cluster.advertise = v.to_string();
+            }
+            if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("seeds=")) {
+                cfg.cluster.seeds = v.split(',').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect();
+            }
+            if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("shard_redirect=")) {
+                cfg.cluster.shard_redirect = v == "true" || v == "1";
+            }
+        } else {
+            if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("enabled=")) {
+                cfg.gb28181.enabled = v == "true" || v == "1";
+            }
+            if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("domain=")) {
+                cfg.gb28181.domain = v.to_string();
+            }
+            if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("password=")) {
+                cfg.gb28181.password = v.to_string();
+            }
+            if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("media_port=")).and_then(|v| v.parse().ok()) {
+                cfg.gb28181.media_port = v;
+            }
+        }
+        if let Err(e) = crate::config::save(&cfg) {
+            return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await;
+        }
+        let kind = if path.ends_with("cluster") { "cluster" } else { "gb28181" };
+        crate::replace_config(cfg);
+        return respond_json(&mut socket, 200, &json!({"code":0,"section":kind,"note":"restart required"})).await;
+    }
     if path == "/api/config/hls" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;

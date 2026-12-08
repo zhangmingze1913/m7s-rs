@@ -1571,3 +1571,22 @@ page / pageSize
 ```json
 {"total":1,"pageNum":1,"pageSize":1,"list":[...]}
 ```
+### P0-1 cluster/GB28181 配置写入
+
+新增：
+
+```text
+POST /api/config/cluster?enabled=&node_id=&advertise=&seeds=&shard_redirect=
+POST /api/config/gb28181?enabled=&domain=&password=&media_port=
+```
+
+- 修改后写回 TOML + 更新全局 Config；
+- 返回 `restart required`；
+- cluster/SIP 运行时尚未热重建。
+
+实测：
+
+```json
+{"code":0,"section":"cluster","note":"restart required"}
+file: node_id="n2", advertise="1.2.3.4:8180", seeds=["a:1","b:2"]
+```
