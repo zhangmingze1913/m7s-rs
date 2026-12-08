@@ -59,6 +59,7 @@ pub struct GbState {
     last_invite: RwLock<String>,
     playback_target: RwLock<Option<std::net::SocketAddr>>,
     dialogs: RwLock<HashMap<String, InviteDialog>>,
+    last_catalog: RwLock<String>,
     context: Option<m7s_sdk::EngineContext>,
 }
 
@@ -92,6 +93,7 @@ impl GbState {
             last_invite: RwLock::new(String::new()),
             playback_target: RwLock::new(None),
             dialogs: RwLock::new(HashMap::new()),
+            last_catalog: RwLock::new(String::new()),
             context: None,
         })
     }
@@ -306,6 +308,10 @@ impl GbState {
 
     pub fn last_invite(&self) -> String {
         self.last_invite.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn last_catalog(&self) -> String {
+        self.last_catalog.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn device_count(&self) -> usize {
@@ -812,7 +818,11 @@ fn handle(text: &str, state: &GbState) -> Vec<String> {
                 }
             }
             if body.contains("<CmdType>Catalog</CmdType>") {
-                out.push(catalog_message(state, &from, &to, body));
+                if body.contains("<DeviceList") || body.contains("<Response>") {
+                    *state.last_catalog.write().unwrap_or_else(|e| e.into_inner()) = body.to_string();
+                } else {
+                    out.push(catalog_message(state, &from, &to, body));
+                }
             }
             if body.contains("<CmdType>RecordInfo</CmdType>") {
                 out.push(record_message(state, &from, body));
@@ -1187,6 +1197,17 @@ mod tests {
         assert!(responses[1].contains("34020000001320000001"));
     }
     #[test]
+    fn catalog_response_is_stored() {
+        let state = GbState::new("3402000000", "", 30000, null_streams());
+        let register = "REGISTER sip:3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:34020000001320000001@3402000000>;tag=x\r\nTo: <sip:34020000001320000001@3402000000>\r\nCall-ID: 1\r\nCSeq: 1 REGISTER\r\nContact: <sip:34020000001320000001@127.0.0.1>\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n";
+        let _ = handle(register, &state);
+        let response = "MESSAGE sip:3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:34020000001320000001@3402000000>;tag=x\r\nTo: <sip:3402000000@3402000000>\r\nCall-ID: 3\r\nCSeq: 1 MESSAGE\r\nContent-Type: Application/MANSCDP+xml\r\nContent-Length: 120\r\n\r\n<Response><CmdType>Catalog</CmdType><SN>1</SN><DeviceID>34020000001320000001</DeviceID><DeviceList Num=\"1\"><Item><DeviceID>34020000001320000001</DeviceID><Name>cam</Name></Item></DeviceList></Response>";
+        let _ = handle(response, &state);
+        assert!(state.last_catalog().contains("<DeviceList"));
+        assert!(state.last_catalog().contains("cam"));
+    }
+
+    #[test]
     fn invite_playback_records_mode() {
         let state = GbState::new("3402000000", "", 30000, null_streams());
         let request = "INVITE sip:34020000001320000001@3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:3402000000@3402000000>;tag=x\r\nTo: <sip:34020000001320000001@3402000000>\r\nCall-ID: 9\r\nCSeq: 1 INVITE\r\nContent-Type: application/sdp\r\nContent-Length: 0\r\n\r\nv=0\r\ns=Playback\r\nt=0 0\r\n";
@@ -1408,6 +1429,7 @@ impl GbState {
             last_invite: RwLock::new(String::new()),
             playback_target: RwLock::new(None),
             dialogs: RwLock::new(HashMap::new()),
+            last_catalog: RwLock::new(String::new()),
             context: Some(ctx),
         })
     }

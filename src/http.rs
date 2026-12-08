@@ -779,7 +779,10 @@ where
             }
             return respond_json(&mut socket, 200, &json!({"code":0,"device":device,"sn":sn})).await;
         }
-        return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        return match crate::gb_state() {
+            Some(s) => respond_text(&mut socket, 200, "application/xml", &s.last_catalog()).await,
+            None => respond_text(&mut socket, 404, "text/plain", "gb28181 disabled").await,
+        };
     }
     if path == "/api/gb28181/bye" {
         if method != "POST" {

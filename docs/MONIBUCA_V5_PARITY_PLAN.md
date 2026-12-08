@@ -1295,3 +1295,15 @@ INVITE -> 401 -> INVITE+Digest -> 200 OK -> ACK -> BYE
 - `POST /api/gb28181/catalog?device=&sn=1` 触发。
 
 限制：未实现响应解析/通道入库，未用真实设备验证。
+### P0-4 Catalog 响应入库
+
+- GbState 增加 `last_catalog`；
+- 收到 `<Response><CmdType>Catalog</CmdType>` + `<DeviceList>` 时保存原始 XML；
+- `GET /api/gb28181/catalog` 返回最近目录 XML。
+
+测试：
+
+```text
+catalog_response_is_stored ... ok
+m7s-plugin-gb28181: 31 passed
+```
