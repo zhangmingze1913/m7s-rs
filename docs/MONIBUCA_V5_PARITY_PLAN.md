@@ -1526,3 +1526,20 @@ viewers_ok=500 failed=0
 ```
 
 此前同类测试 subscribers 会一直保留 500。
+### 20K 流 + 20K 观众（release，未通过）
+
+```text
+created 20000 streams in 7.7s
+viewers_ok=15700 failed=4300
+cpu=7.53s rss=1065.9MiB
+随后服务进程退出（curl 连接失败）
+```
+
+结论：
+
+```text
+10K 流/观众通过；20K 在约 15.7K 观众时进程退出，未通过。
+```
+
+可能原因：Windows socket/epoll 资源、连接 backlog、内存或异步任务上限。
+需要后续用 Linux/K8s 复测，并增加 20K 场景日志。
