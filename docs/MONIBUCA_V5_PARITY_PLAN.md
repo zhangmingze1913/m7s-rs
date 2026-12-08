@@ -143,3 +143,42 @@ m7s-rs 已有（低码率）：
 - 26 个插件中只有 11 个真实暴露，9 个 crate 小于 1KB。
 - mp4/snap/transcode/mix 依赖 ffmpeg 子进程，不是 native。
 - v6 性能是厂商声明；m7s-rs 自身 10K 观众/10K 推流可复现，20K 未过。
+## P0-2 流控制 API 进展（2026-12-09）
+
+新增：
+
+```text
+GET  /api/stream/list
+GET  /api/stream/info/{app}/{name}
+POST /api/stream/stop/{app}/{name}
+POST /api/stream/pause/{app}/{name}
+POST /api/stream/resume/{app}/{name}
+GET  /api/subscribers
+```
+
+实现：
+
+- `Stream` 增加 `paused: AtomicBool`，暂停时丢弃发布 tag；
+- stop 通过 `StreamManager::remove`；
+- 审计日志记录 stream.stop/pause/resume；
+- list 返回 `{total, list}`，info 返回 `Stream::json()`。
+
+实测：
+
+```text
+GET  /api/stream/list              -> 1 条流
+GET  /api/stream/info/live/test    -> 流信息
+POST /api/stream/pause/live/test   -> success
+POST /api/stream/resume/live/test  -> success
+POST /api/stream/stop/live/test    -> success
+GET  /api/subscribers              -> list
+```
+
+单测：
+
+```text
+stream::pause_stops_publish_and_resume_restarts  通过
+stream 模块 7 passed
+```
+
+仍未实现：speed/seek、subscriber 级 stop/change、alias。

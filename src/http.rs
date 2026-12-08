@@ -212,6 +212,58 @@ where
         .await;
     }
     // --- Streaming routes are handled before the JSON route match. ---
+    if path == "/api/stream/list" {
+        let list = state.streams.list();
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"total":list.len(),"list":list}}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/api/stream/info/") {
+        let rest = rest.split('?').next().unwrap_or(rest);
+        let Some((app, name)) = rest.split_once('/') else {
+            return respond_text(&mut socket, 404, "text/plain", "stream not found").await;
+        };
+        return match state.streams.get(app, name) {
+            Some(stream) => respond_json(&mut socket, 200, &json!({"code":0,"data":stream.json()})).await,
+            None => respond_text(&mut socket, 404, "text/plain", "stream not found").await,
+        };
+    }
+    for (prefix, action) in [
+        ("/api/stream/stop/", "stop"),
+        ("/api/stream/pause/", "pause"),
+        ("/api/stream/resume/", "resume"),
+    ] {
+        if let Some(rest) = path.strip_prefix(prefix) {
+            if method != "POST" {
+                return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+            }
+            let rest = rest.split('?').next().unwrap_or(rest);
+            let Some((app, name)) = rest.split_once('/') else {
+                return respond_text(&mut socket, 404, "text/plain", "stream not found").await;
+            };
+            let Some(stream) = state.streams.get(app, name) else {
+                return respond_text(&mut socket, 404, "text/plain", "stream not found").await;
+            };
+            let ok = match action {
+                "stop" => state.streams.remove(app, name),
+                "pause" => { stream.pause(); true }
+                _ => { stream.resume(); true }
+            };
+            crate::audit::log(&caller, &role, &format!("stream.{action}"), &rest.to_string(), ok);
+            return respond_json(&mut socket, 200, &json!({"code":0,"success":ok})).await;
+        }
+    }
+    if path == "/api/subscribers" {
+        let list = state.streams.list();
+        let subs: Vec<_> = list
+            .iter()
+            .map(|s| json!({"app":s["app"],"name":s["name"],"subscribers":s["subscribers"]}))
+            .collect();
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":subs}})).await;
+    }
     if let Some(rest) = path
         .strip_prefix("/api/stream/annexb/")
         .or_else(|| path.strip_prefix("/annexb/"))

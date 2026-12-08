@@ -1,7 +1,7 @@
 //! Stream registry with a GOP cache and broadcast fan-out.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
 use serde_json::{Value, json};
@@ -73,6 +73,7 @@ pub struct Stream {
     gop_cache: usize,
     /// Monotonic last timestamp; atomic avoids a mutex on every tag.
     last_ts: AtomicU32,
+    paused: AtomicBool,
     ring: Arc<crate::ring::RingBuffer<FlvTag>>,
     tap_tx: broadcast::Sender<m7s_sdk::SharedTag>,
     dispatcher: Arc<crate::dispatcher::Dispatcher>,
@@ -98,6 +99,7 @@ impl Stream {
             started_ms: now_ms(),
             gop_cache: gop_cache.max(1),
             last_ts: AtomicU32::new(0),
+            paused: AtomicBool::new(false),
             ring: crate::ring::RingBuffer::new(gop_cache.saturating_mul(2).max(64)),
             tap_tx: broadcast::channel(64).0,
             dispatcher: crate::dispatcher::Dispatcher::new(150),
@@ -125,11 +127,11 @@ impl Stream {
             self.last_ts.fetch_max(fixed.timestamp, Ordering::AcqRel);
             tag = Arc::new(fixed);
         }
-        // Append to the per-stream history ring used by debug/backlog paths.
-        // Cache history only while someone consumes it.
-        if self.subscribers.load(Ordering::Relaxed) > 0 || self.tap_tx.receiver_count() > 0 {
-            self.ring.push(tag.clone());
+        if self.paused.load(Ordering::Relaxed) {
+            return;
         }
+        // Append to the per-stream history ring used by debug/backlog paths.
+        self.ring.push(tag.clone());
         if self.tap_tx.receiver_count() > 0 {
             let _ = self.tap_tx.send(Arc::new(m7s_sdk::Tag { tag_type: tag.tag_type, timestamp: tag.timestamp, data: tag.data.clone() }));
         }
@@ -219,6 +221,18 @@ impl Stream {
             }
         }
         (cache, self.tx.subscribe())
+    }
+
+    pub fn pause(&self) {
+        self.paused.store(true, Ordering::Relaxed);
+    }
+
+    pub fn resume(&self) {
+        self.paused.store(false, Ordering::Relaxed);
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
     }
 
     pub fn leave(&self) {
@@ -507,6 +521,21 @@ mod tests {
     }
 
     #[test]
+    fn pause_stops_publish_and_resume_restarts() {
+        let mgr = StreamManager::new(10);
+        let stream = mgr.get_or_create("live", "paused");
+        let (_cache, _rx) = stream.subscribe();
+        stream.push(Arc::new(FlvTag::new(9, 1, vec![1])));
+        stream.pause();
+        stream.push(Arc::new(FlvTag::new(9, 2, vec![2])));
+        assert_eq!(stream.cache_snapshot().len(), 1);
+        stream.resume();
+        stream.push(Arc::new(FlvTag::new(9, 3, vec![3])));
+        assert_eq!(stream.cache_snapshot().len(), 2);
+        stream.leave();
+    }
+
+    #[test]
     fn timestamp_reset_is_normalized() {
         let mgr = StreamManager::new(10);
         let stream = mgr.get_or_create("live", "test");
@@ -518,4 +547,5 @@ mod tests {
         stream.leave();
     }
 }
+
 
