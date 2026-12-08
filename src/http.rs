@@ -473,7 +473,15 @@ where
         if url.is_empty() {
             return respond_text(&mut socket, 400, "text/plain", "url required").await;
         }
-        let id = crate::pull_proxy::start(state.streams.clone(), app.to_string(), name.to_string(), url.to_string());
+        let id = crate::pull_proxy::start(
+            state.streams.clone(),
+            app.to_string(),
+            name.to_string(),
+            url.to_string(),
+            q.split('&')
+                .find_map(|kv| kv.strip_prefix("record="))
+                .is_some_and(|v| v == "1" || v == "true"),
+        );
         return respond_json(&mut socket, 200, &json!({"code":0,"id":id})).await;
     }
     if path == "/api/proxy/pull/stop" {

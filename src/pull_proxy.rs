@@ -12,6 +12,7 @@ pub struct PullProxy {
     pub stream: String,
     pub started: u64,
     pub status: String,
+    pub record_id: Option<u64>,
 }
 
 struct Entry {
@@ -31,18 +32,23 @@ pub fn start(
     app: String,
     name: String,
     url: String,
+    record: bool,
 ) -> u64 {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let stream_path = format!("{app}/{name}");
     if let Some(db) = crate::meta_db::global() {
         let _ = db.upsert_proxy(&url, &stream_path);
     }
+    let record_id = record.then(|| {
+        crate::mp4::start_fmp4(streams.clone(), app.clone(), name.clone(), 3600, true)
+    });
     let info = PullProxy {
         id,
         url: url.clone(),
         stream: stream_path,
         started: crate::time::now_ms() as u64,
         status: "running".to_string(),
+        record_id,
     };
     let s = streams.clone();
     let (a, n) = (app.clone(), name.clone());
@@ -80,6 +86,9 @@ pub fn stop(id: u64, streams: &crate::stream::StreamManager) -> bool {
         return false;
     };
     entry.task.abort();
+    if let Some(rec) = entry.info.record_id {
+        crate::mp4::stop_job(rec);
+    }
     if let Some((app, name)) = entry.info.stream.split_once('/') {
         streams.remove(app, name);
     }
@@ -99,7 +108,7 @@ pub fn restore(streams: &Arc<crate::stream::StreamManager>) {
     };
     for (url, stream) in rows {
         if let Some((app, name)) = stream.split_once('/') {
-            start(streams.clone(), app.to_string(), name.to_string(), url);
+            start(streams.clone(), app.to_string(), name.to_string(), url, false);
         }
     }
 }

@@ -599,3 +599,18 @@ GET /api/proxy/pull/list -> live/p running（已恢复）
 ```
 
 meta_db 单测 2 passed（schema 6）。
+### P0-4 拉流代理 + 录制联动
+
+`POST /api/proxy/pull/start` 新增 `record=1`：
+
+- 启动代理时同时启动 fMP4 录制任务；
+- 代理列表返回 `record_id`；
+- stop 代理时停止录制任务。
+
+实测：
+
+```text
+start ...&record=1 -> id=1
+list -> {"id":1,"record_id":1,"status":"running"}
+stop -> true
+```
