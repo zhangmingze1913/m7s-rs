@@ -30,13 +30,16 @@ fn map() -> &'static Mutex<HashMap<u64, Entry>> {
 }
 
 fn command(name: &str, tx: f64, stream_id: u32, args: Vec<Amf0>) -> RtmpMessage {
-    let mut values = vec![Amf0::String(name.to_string()), Amf0::Number(tx)];
-    values.extend(args);
+    let mut payload = amf0::encode(&Amf0::String(name.to_string()));
+    payload.extend_from_slice(&amf0::encode(&Amf0::Number(tx)));
+    for value in args {
+        payload.extend_from_slice(&amf0::encode(&value));
+    }
     RtmpMessage {
         type_id: 20,
         timestamp: 0,
         stream_id,
-        payload: amf0::encode(&Amf0::StrictArray(values)),
+        payload,
     }
 }
 

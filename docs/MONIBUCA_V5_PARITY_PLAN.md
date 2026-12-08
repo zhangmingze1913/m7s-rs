@@ -839,3 +839,16 @@ POST /api/proxy/push/stop?id=N
 - 连接命令后不读取服务端响应；
 - 未设置 SetChunkSize，大 tag 分片可能不兼容；
 - 实测本机目标流 `live/pushed` 未出现，端到端推送尚未验证。
+### P0-4 RTMP 推流代理（修正 AMF 编码，仍未验证）
+
+修正：RTMP command 不再包一层 StrictArray，而是按 AMF0 值序列拼接
+（`string(name) + number(tx) + args...`）。
+
+重新实测：
+
+```text
+push task status=running
+目标 live/pushed 仍未创建
+```
+
+连接保持但服务端未进入 publish，需继续排查 chunk stream/响应读取。
