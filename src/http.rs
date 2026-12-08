@@ -1070,8 +1070,14 @@ where
             return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await;
         }
         let kind = if path.ends_with("cluster") { "cluster" } else { "gb28181" };
+        let note = if kind == "cluster" {
+            state.cluster.reload(cfg.cluster.clone());
+            "cluster reloaded; relay sessions unchanged"
+        } else {
+            "restart required"
+        };
         crate::replace_config(cfg);
-        return respond_json(&mut socket, 200, &json!({"code":0,"section":kind,"note":"restart required"})).await;
+        return respond_json(&mut socket, 200, &json!({"code":0,"section":kind,"note":note})).await;
     }
     if path == "/api/config/hls" {
         if method != "POST" {

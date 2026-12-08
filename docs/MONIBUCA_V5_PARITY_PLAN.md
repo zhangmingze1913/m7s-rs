@@ -1590,3 +1590,30 @@ POST /api/config/gb28181?enabled=&domain=&password=&media_port=
 {"code":0,"section":"cluster","note":"restart required"}
 file: node_id="n2", advertise="1.2.3.4:8180", seeds=["a:1","b:2"]
 ```
+### cluster 配置运行时热更新
+
+- `m7s-plugin-cluster::Cluster` cfg 改为 RwLock，新增 `reload`；
+- wrapper `Cluster` 字段改 RwLock，新增 `reload`：
+  - 更新 enabled/node_id/advertise/seeds/shard_redirect；
+  - QUIC relay 后续使用新配置；
+- `POST /api/config/cluster` 返回：
+  ```text
+  cluster reloaded; relay sessions unchanged
+  ```
+
+### FLV Hub 多实例 key 修复
+
+发现 `FLV_HUBS` 仅以 `app/name` 为 key，同进程多个 StreamManager（cluster 测试中 origin/edge）会复用同一个 Hub，导致 origin 观众收到 edge 数据/空数据。
+
+修复：hub key 加入 `Arc::as_ptr(stream)`：
+
+```text
+live/test#<addr>
+```
+
+验证：
+
+```text
+cluster_flv: edge_pulls_flv_from_origin ... ok
+cluster_allocate: 1 passed
+```

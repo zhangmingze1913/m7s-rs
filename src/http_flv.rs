@@ -69,7 +69,7 @@ where
     // so a 10-subscriber stream does 10 socket writes instead of 10 task
     // wakeups per tag. Opt-in for A/B; the per-viewer path remains fallback.
     if hub_enabled() {
-        let key = format!("{app}/{name}");
+        let key = format!("{app}/{name}#{:p}", Arc::as_ptr(&stream));
         let (closed_tx, closed_rx) = watch::channel(false);
         let (mut read_half, write_half) = tokio::io::split(socket);
         tokio::spawn(async move {
@@ -211,7 +211,10 @@ const HUB_MAX_BUFFER: usize = 1 << 20;
 async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubMsg>) {
     let mut reader = stream.dispatch_reader_uncounted();
     let mut clients: Vec<HubClient> = Vec::new();
-    let mut sweeper = tokio::time::interval(std::time::Duration::from_secs(2));
+    let mut sweeper = tokio::time::interval_at(
+        tokio::time::Instant::now() + std::time::Duration::from_secs(2),
+        std::time::Duration::from_secs(2),
+    );
     loop {
         tokio::select! {
             maybe = rx.recv() => {

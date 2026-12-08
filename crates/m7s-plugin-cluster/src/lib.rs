@@ -31,7 +31,7 @@ pub struct RelayInfo {
 }
 
 pub struct Cluster {
-    cfg: ClusterOptions,
+    cfg: std::sync::RwLock<ClusterOptions>,
     streams: Arc<dyn StreamApi>,
     relays: Arc<Mutex<HashMap<String, RelayInfo>>>,
     inflight: AsyncMutex<std::collections::HashSet<String>>,
@@ -40,15 +40,23 @@ pub struct Cluster {
 impl Cluster {
     pub fn new(cfg: ClusterOptions, streams: Arc<dyn StreamApi>) -> Arc<Self> {
         Arc::new(Self {
-            cfg,
+            cfg: std::sync::RwLock::new(cfg),
             streams,
             relays: Arc::new(Mutex::new(HashMap::new())),
             inflight: AsyncMutex::new(std::collections::HashSet::new()),
         })
     }
 
-    pub fn node_id(&self) -> &str {
-        &self.cfg.node_id
+    pub fn node_id(&self) -> String {
+        self.cfg_snapshot().node_id
+    }
+
+    pub fn reload(&self, cfg: ClusterOptions) {
+        *self.cfg.write().unwrap_or_else(|e| e.into_inner()) = cfg;
+    }
+
+    fn cfg_snapshot(&self) -> ClusterOptions {
+        self.cfg.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn sessions_json(&self) -> Value {
@@ -58,27 +66,27 @@ impl Cluster {
             .into_iter()
             .map(|s| {
                 json!({
-                    "server_id": self.cfg.node_id,
+                    "server_id": self.cfg_snapshot().node_id,
                     "app": s.app,
                     "stream": s.name,
                     "path": s.key,
-                    "http": format!("http://{}/flv/{}/{}.flv", self.cfg.advertise, s.app, s.name),
+                    "http": format!("http://{}/flv/{}/{}.flv", self.cfg_snapshot().advertise, s.app, s.name),
                     "subscribers": s.subscribers,
                     "relay_required": false,
                 })
             })
             .collect();
-        json!({"server_id": self.cfg.node_id, "sessions": sessions})
+        json!({"server_id": self.cfg_snapshot().node_id, "sessions": sessions})
     }
 
     pub fn servers_json(&self) -> Value {
         let mut servers = vec![json!({
-            "server_id": self.cfg.node_id,
-            "address": self.cfg.advertise,
+            "server_id": self.cfg_snapshot().node_id,
+            "address": self.cfg_snapshot().advertise,
             "role": "origin",
             "status": "online",
         })];
-        for seed in &self.cfg.seeds {
+        for seed in &self.cfg_snapshot().seeds {
             servers.push(json!({
                 "server_id": format!("seed-{seed}"),
                 "address": seed,
@@ -91,10 +99,10 @@ impl Cluster {
 
     pub fn status_json(&self) -> Value {
         json!({
-            "server_id": self.cfg.node_id,
-            "address": self.cfg.advertise,
+            "server_id": self.cfg_snapshot().node_id,
+            "address": self.cfg_snapshot().advertise,
             "has_sync": true,
-            "node_count": 1 + self.cfg.seeds.len(),
+            "node_count": 1 + self.cfg_snapshot().seeds.len(),
             "session_count": self.streams.count(),
             "relay_session_count": self.relays.lock().unwrap_or_else(|e| e.into_inner()).len(),
             "active_relay_sessions": self.relays.lock().unwrap_or_else(|e| e.into_inner()).len(),
@@ -124,7 +132,7 @@ impl Cluster {
         if self.streams.get(app, name).is_some() {
             return true;
         }
-        if !self.cfg.enabled {
+        if !self.cfg_snapshot().enabled {
             return false;
         }
         let key = format!("{app}/{name}");
@@ -193,7 +201,7 @@ impl Cluster {
 
     async fn wait_for_stream(&self, app: &str, name: &str) -> bool {
         let deadline =
-            tokio::time::Instant::now() + Duration::from_secs(self.cfg.relay_timeout_secs.max(1));
+            tokio::time::Instant::now() + Duration::from_secs(self.cfg_snapshot().relay_timeout_secs.max(1));
         while tokio::time::Instant::now() < deadline {
             if self.streams.get(app, name).is_some() {
                 return true;
@@ -205,7 +213,7 @@ impl Cluster {
 
     async fn find_origins(&self, app: &str, name: &str) -> Result<Vec<String>> {
         let mut origins = Vec::new();
-        for seed in &self.cfg.seeds {
+        for seed in &self.cfg_snapshot().seeds {
             match tokio::time::timeout(
                 Duration::from_millis(250),
                 quic_sessions(seed, app, name),

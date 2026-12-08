@@ -11,10 +11,10 @@ pub use m7s_plugin_cluster::RelayInfo;
 
 pub struct Cluster {
     inner: Arc<m7s_plugin_cluster::Cluster>,
-    node_id: String,
-    advertise: String,
-    seeds: Vec<String>,
-    shard_redirect: bool,
+    node_id: std::sync::RwLock<String>,
+    advertise: std::sync::RwLock<String>,
+    seeds: std::sync::RwLock<Vec<String>>,
+    shard_redirect: std::sync::RwLock<bool>,
 }
 
 impl Cluster {
@@ -32,15 +32,29 @@ impl Cluster {
         };
         Arc::new(Self {
             inner: m7s_plugin_cluster::Cluster::new(options, streams as Arc<dyn m7s_sdk::StreamApi>),
-            node_id,
-            advertise,
-            shard_redirect,
-            seeds,
+            node_id: std::sync::RwLock::new(node_id),
+            advertise: std::sync::RwLock::new(advertise),
+            shard_redirect: std::sync::RwLock::new(shard_redirect),
+            seeds: std::sync::RwLock::new(seeds),
         })
     }
 
-    pub fn node_id(&self) -> &str {
-        self.node_id.as_str()
+    pub fn node_id(&self) -> String {
+        self.node_id.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn reload(&self, cfg: ClusterConfig) {
+        self.inner.reload(m7s_sdk::ClusterOptions {
+            enabled: cfg.enabled,
+            node_id: cfg.node_id.clone(),
+            advertise: cfg.advertise.clone(),
+            seeds: cfg.seeds.clone(),
+            relay_timeout_secs: cfg.relay_timeout_secs,
+        });
+        *self.node_id.write().unwrap_or_else(|e| e.into_inner()) = cfg.node_id;
+        *self.advertise.write().unwrap_or_else(|e| e.into_inner()) = cfg.advertise;
+        *self.seeds.write().unwrap_or_else(|e| e.into_inner()) = cfg.seeds;
+        *self.shard_redirect.write().unwrap_or_else(|e| e.into_inner()) = cfg.shard_redirect;
     }
 
     pub fn sessions_json(&self) -> Value {
@@ -67,15 +81,18 @@ impl Cluster {
 impl Cluster {
     /// Deterministic stream shard owner: self plus configured seeds.
     pub fn allocate_play(&self, app: &str, name: &str) -> (String, bool, String) {
-        let mut nodes = vec![self.node_id.clone()];
-        nodes.extend(self.seeds.iter().cloned());
+        let node_id = self.node_id.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let advertise = self.advertise.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let seeds = self.seeds.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut nodes = vec![node_id.clone()];
+        nodes.extend(seeds);
         nodes.sort();
         nodes.dedup();
         let key = format!("{app}/{name}");
         let idx = (fnv1a(&key) as usize) % nodes.len();
         let owner = nodes[idx].clone();
-        let redirect = owner != self.node_id;
-        let address = if redirect { owner.clone() } else { self.advertise.clone() };
+        let redirect = owner != node_id;
+        let address = if redirect { owner.clone() } else { advertise };
         (owner, redirect, address)
     }
 }
@@ -91,7 +108,7 @@ fn fnv1a(s: &str) -> u64 {
 
 impl Cluster {
     pub fn redirect_flv(&self, app: &str, name: &str) -> Option<String> {
-        if !self.shard_redirect {
+        if !*self.shard_redirect.read().unwrap_or_else(|e| e.into_inner()) {
             return None;
         }
         let (_, redirect, address) = self.allocate_play(app, name);
@@ -99,7 +116,7 @@ impl Cluster {
     }
 
     pub fn redirect_hls(&self, app: &str, name: &str) -> Option<String> {
-        if !self.shard_redirect {
+        if !*self.shard_redirect.read().unwrap_or_else(|e| e.into_inner()) {
             return None;
         }
         let (_, redirect, address) = self.allocate_play(app, name);
