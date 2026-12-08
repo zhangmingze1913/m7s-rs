@@ -760,3 +760,14 @@ auth:
 cluster:
   ...
 ```
+### P0-4 ONVIF 密码加密
+
+新增 `src/secret.rs`：
+
+- `M7S_SECRET_KEY` -> SHA-256 -> AES-256-GCM；
+- 存储格式 `enc:<nonce_b64>:<ciphertext_b64>`；
+- 旧明文记录兼容读取；
+- ONVIF add 写加密值，restore 解密。
+
+未设置 `M7S_SECRET_KEY` 时保持明文（兼容模式）。
+`secret` 单测通过。

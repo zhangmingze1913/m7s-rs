@@ -27,7 +27,7 @@ pub fn add(endpoint: &str, user: &str, password: &str) -> bool {
         return false;
     }
     if let Some(db) = crate::meta_db::global() {
-        let _ = db.upsert_onvif(endpoint, user, password);
+        let _ = db.upsert_onvif(endpoint, user, &crate::secret::encrypt(password));
     }
     list.push(OnvifDevice {
         endpoint: endpoint.to_string(),
@@ -84,6 +84,6 @@ pub fn restore() {
     let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     for (endpoint, user, password) in rows {
         if list.iter().any(|d| d.endpoint == endpoint) { continue; }
-        list.push(OnvifDevice { endpoint, user, password, added: crate::time::now_ms() as u64 });
+        list.push(OnvifDevice { endpoint, user, password: crate::secret::decrypt(&password), added: crate::time::now_ms() as u64 });
     }
 }

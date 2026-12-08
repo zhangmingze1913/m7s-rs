@@ -37,6 +37,7 @@ pub mod rtsp;
 pub mod rtsp_pull;
 pub mod snap;
 pub mod srt;
+pub mod secret;
 pub mod signed_auth;
 pub mod stream;
 
