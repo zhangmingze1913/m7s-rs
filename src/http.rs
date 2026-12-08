@@ -100,16 +100,37 @@ where
         }
     }
     let request = String::from_utf8_lossy(&buf[..used]);
-    let mut lines = request.lines();
+    let (head, request_body) = request
+        .split_once("\r\n\r\n")
+        .unwrap_or((request.as_ref(), ""));
+    let mut lines = head.lines();
     let line = lines.next().unwrap_or("");
     let mut parts = line.split_whitespace();
     let method = parts.next().unwrap_or("");
-    let target = parts.next().unwrap_or("/");
-    if method != "GET" {
-        return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+    let mut target = parts.next().unwrap_or("/").to_string();
+    if !matches!(method, "GET" | "POST" | "PUT" | "DELETE") {
+        socket
+            .write_all(
+                b"HTTP/1.1 405 Method Not Allowed\r\nAllow: GET, POST, PUT, DELETE\r\nContent-Type: text/plain\r\nContent-Length: 18\r\nConnection: close\r\n\r\nmethod not allowed",
+            )
+            .await?;
+        return Ok(());
     }
-    let path = target.split('?').next().unwrap_or(target);
-    let range = request.lines().find_map(|l| l.strip_prefix("Range: bytes=")).and_then(parse_range);
+    let path = target.split('?').next().unwrap_or(&target).to_string();
+    let range = head.lines().find_map(|l| l.strip_prefix("Range: bytes=")).and_then(parse_range);
+    // Accept v5-style form bodies and the JSON login body without a full body
+    // buffering layer. Larger JSON APIs get their own parser as they are added.
+    if method != "GET" && !request_body.is_empty() {
+        if path == "/api/login" && request_body.trim_start().starts_with('{') {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(request_body) {
+                let username = v["username"].as_str().unwrap_or("");
+                let password = v["password"].as_str().unwrap_or("");
+                target = format!("{target}?username={username}&password={password}");
+            }
+        } else if request_body.contains('=') {
+            target = format!("{target}?{request_body}");
+        }
+    }
     let route = path
         .strip_prefix("/v6/api")
         .map(|rest| format!("/api{rest}"))
@@ -197,7 +218,7 @@ where
     {
         return serve_annexb(&mut socket, &state, rest).await;
     }
-    if let Some((app, name)) = parse_flv_path(path) {
+    if let Some((app, name)) = parse_flv_path(&path) {
         if role == "tenant" {
             if app != caller {
                 return respond_json(&mut socket, 403, &json!({"code":403,"message":"tenant stream isolation"})).await;
@@ -211,7 +232,7 @@ where
         }
         return crate::http_flv::serve(socket, state, &app, &name).await;
     }
-    if let Some((app, name, file)) = parse_hls_path(path) {
+    if let Some((app, name, file)) = parse_hls_path(&path) {
         return serve_hls(socket, state, &app, &name, &file).await;
     }
     if let Some(rest) = path.strip_prefix("/fmp4/") {

@@ -118,3 +118,28 @@ m7s-rs 已有（低码率）：
 - `cargo check -p m7s-rs` 通过。
 - Annex-B 端点实测 200。
 - 后续每个 P1 端点加集成测试后再提交。
+
+## P0-1 方法路由进展（2026-12-09）
+
+`src/http.rs`：
+
+- 接受 GET / POST / PUT / DELETE，其他方法返回 405 + `Allow`。
+- POST/PUT/DELETE 支持 form body 作为 query。
+- `POST /api/login` 支持 JSON body。
+- 实测：
+  ```text
+  POST /api/login  -> HTTP 200（业务码 401，说明请求到达）
+  PATCH /api/streams -> 405
+  ```
+
+仍是过渡实现：没有通用 JSON body 解析、没有按 (method,path) 的严格路由表；下一步按 P0-1 建立方法感知路由。
+
+## 源码差距报告
+
+完整源码对照报告见 `docs/MONIBUCA_V5_GAP_ANALYSIS.md`，关键结论：
+
+- v5 HTTP 是 POST/PUT/DELETE grpc-gateway；m7s-rs 原来只支持 GET。
+- 录制/回放、截图、流控制、拉/推代理、hook/webhook、告警、订阅鉴权、流别名是最大业务缺口。
+- 26 个插件中只有 11 个真实暴露，9 个 crate 小于 1KB。
+- mp4/snap/transcode/mix 依赖 ffmpeg 子进程，不是 native。
+- v6 性能是厂商声明；m7s-rs 自身 10K 观众/10K 推流可复现，20K 未过。
