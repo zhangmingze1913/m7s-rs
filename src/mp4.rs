@@ -342,6 +342,128 @@ pub async fn record_hls(
     Ok(dir)
 }
 
+struct BitReader<'a> {
+    data: &'a [u8],
+    bit: usize,
+}
+
+impl<'a> BitReader<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self { data, bit: 0 }
+    }
+    fn bit(&mut self) -> Option<u32> {
+        let byte = *self.data.get(self.bit / 8)?;
+        let v = (byte >> (7 - (self.bit % 8))) & 1;
+        self.bit += 1;
+        Some(v as u32)
+    }
+    fn bits(&mut self, n: usize) -> Option<u32> {
+        let mut v = 0;
+        for _ in 0..n {
+            v = (v << 1) | self.bit()?;
+        }
+        Some(v)
+    }
+    fn ue(&mut self) -> Option<u32> {
+        let mut zeros = 0;
+        while self.bit()? == 0 {
+            zeros += 1;
+            if zeros > 31 {
+                return None;
+            }
+        }
+        let suffix = if zeros == 0 { 0 } else { self.bits(zeros)? };
+        Some((1u32 << zeros) - 1 + suffix)
+    }
+    fn se(&mut self) -> Option<i32> {
+        let v = self.ue()? as i32;
+        Some(if v % 2 == 0 { -(v / 2) } else { (v + 1) / 2 })
+    }
+}
+
+/// Parse H.264 SPS dimensions (4:2:0 assumptions for cropping).
+fn sps_dimensions(sps: &[u8]) -> Option<(u16, u16)> {
+    if sps.len() < 4 {
+        return None;
+    }
+    let mut rbsp = Vec::with_capacity(sps.len() - 1);
+    let mut zeros = 0;
+    for &b in &sps[1..] {
+        if zeros == 2 && b == 3 {
+            zeros = 0;
+            continue;
+        }
+        rbsp.push(b);
+        zeros = if b == 0 { zeros + 1 } else { 0 };
+    }
+    let mut r = BitReader::new(&rbsp);
+    let profile = r.bits(8)?;
+    r.bits(8)?;
+    r.bits(8)?;
+    r.ue()?;
+    if matches!(profile, 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135) {
+        let chroma = r.ue()?;
+        if chroma == 3 {
+            r.bit()?;
+        }
+        r.ue()?;
+        r.ue()?;
+        r.bit()?;
+        if r.bit()? == 1 {
+            let n = if chroma != 3 { 8 } else { 12 };
+            for i in 0..n {
+                if r.bit()? == 1 {
+                    let size = if i < 6 { 16 } else { 64 };
+                    let mut last = 8;
+                    let mut next = 8;
+                    for _ in 0..size {
+                        if next != 0 {
+                            next = (last + r.se()? + 256) % 256;
+                        }
+                        last = if next == 0 { last } else { next };
+                    }
+                }
+            }
+        }
+    }
+    r.ue()?;
+    let poc = r.ue()?;
+    if poc == 0 {
+        r.ue()?;
+    } else if poc == 1 {
+        r.bit()?;
+        r.se()?;
+        r.se()?;
+        let n = r.ue()?;
+        for _ in 0..n {
+            r.se()?;
+        }
+    }
+    r.ue()?;
+    r.bit()?;
+    let w_mbs = r.ue()? + 1;
+    let h_map = r.ue()? + 1;
+    let frame_only = r.bit()?;
+    if frame_only == 0 {
+        r.bit()?;
+    }
+    r.bit()?;
+    let (mut crop_l, mut crop_r, mut crop_t, mut crop_b) = (0, 0, 0, 0);
+    if r.bit()? == 1 {
+        crop_l = r.ue()?;
+        crop_r = r.ue()?;
+        crop_t = r.ue()?;
+        crop_b = r.ue()?;
+    }
+    let width = (w_mbs * 16).saturating_sub((crop_l + crop_r) * 2) as u16;
+    let height = ((2 - frame_only) * h_map * 16).saturating_sub((crop_t + crop_b) * 2 * (2 - frame_only)) as u16;
+    if width == 0 || height == 0 {
+        None
+    } else {
+        Some((width, height))
+    }
+}
+
 /// Native non-fragmented MP4 (moov/mdat) for H.264 video, no ffmpeg.
 pub async fn record_mp4_box(
     streams: &crate::stream::StreamManager,
@@ -391,8 +513,9 @@ pub async fn record_mp4_box(
         timescale: 1000,
     };
     let mut writer = Mp4Writer::write_start(std::io::BufWriter::new(file), &config).map_err(|e| e.to_string())?;
+    let (width, height) = sps_dimensions(&sps).unwrap_or((320, 240));
     writer
-        .add_track(&TrackConfig::from(AvcConfig { width: 320, height: 240, seq_param_set: sps, pic_param_set: pps }))
+        .add_track(&TrackConfig::from(AvcConfig { width, height, seq_param_set: sps, pic_param_set: pps }))
         .map_err(|e| e.to_string())?;
     let audio_cfg = tags.iter().find(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 0).cloned();
     let audio_track = if let Some(cfg) = audio_cfg {
@@ -541,4 +664,15 @@ pub async fn record_fmp4_until(
     }
     std::fs::write(&path, &mut out).map_err(|e| e.to_string())?;
     Ok(path)
+}
+
+#[cfg(test)]
+mod sps_tests {
+    use super::sps_dimensions;
+    #[test]
+    fn parses_baseline_sps() {
+        let sps = [0x67u8, 0x42, 0x00, 0x1e, 0x95, 0xa8, 0x28, 0x0f, 0x00, 0x44, 0xfc, 0xb8, 0x08];
+        let (w, h) = sps_dimensions(&sps).expect("dims");
+        assert!(w > 0 && h > 0);
+    }
 }

@@ -1115,3 +1115,15 @@ tracks=2
 ```
 
 限制：视频宽高仍固定 320x240，尚未从 SPS 解析。
+### P0-3 SPS 宽高解析
+
+- 新增 H.264 SPS bit parser（ue/se/rbsp 去 0x000003）；
+- 解析 `pic_width_in_mbs_minus1` / `pic_height_in_map_units_minus1` / frame cropping；
+- 普通 MP4 AvcConfig 使用真实宽高，不再固定 320x240。
+
+测试：
+
+```text
+sps_tests::parses_baseline_sps ... ok
+native_mp4_box_is_readable ... ok（tracks=2）
+```
