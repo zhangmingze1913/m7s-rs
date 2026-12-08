@@ -1840,3 +1840,26 @@ summary: streams=20000 subscribers=0
 ```text
 release 20K 流 + 20K 观众通过，且观众释放后 subscribers 归零。
 ```
+## 真实 RTMP 推流复测
+
+release，`scripts/multi_push.cjs` + ffmpeg tee，sample `target/edge1.flv`：
+
+### 1000 路
+
+```text
+published=1000/1000
+active_at_check=997
+elapsed=15.78s
+rss=102.6MiB
+cpu=2.72s
+```
+
+### 5000 路尝试
+
+```text
+ffmpeg spawn 失败（本机进程/句柄资源）
+服务端 RSS 6.9MiB，未建立流
+```
+
+结论：1000 路真实推流通过；5000 路本机 ffmpeg tee 方案不可行，
+需要多进程/多机压测工具，而不是单 ffmpeg tee。
