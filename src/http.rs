@@ -251,6 +251,7 @@ where
         let id = match kind {
             "flv" => crate::mp4::start_flv(state.streams.clone(), app.to_string(), name.to_string(), secs),
             "mp4" | "mp4box" => crate::mp4::start_mp4box(state.streams.clone(), app.to_string(), name.to_string(), secs),
+            "hls" => crate::mp4::start_hls(state.hls.clone(), app.to_string(), name.to_string()),
             _ => crate::mp4::start_fmp4(state.streams.clone(), app.to_string(), name.to_string(), secs, segmented),
         };
         crate::audit::log(&caller, &role, "record.start", stream, true);
@@ -266,7 +267,7 @@ where
             .find_map(|kv| kv.strip_prefix("id="))
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0);
-        let ok = crate::mp4::stop_job(id);
+        let ok = crate::mp4::stop_job(id) || crate::mp4::stop_hls(id);
         return respond_json(&mut socket, 200, &json!({"code":0,"stopped":ok})).await;
     }
     if path.starts_with("/api/record/fmp4/")

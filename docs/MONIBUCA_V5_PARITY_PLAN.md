@@ -1689,3 +1689,21 @@ type=mp4 | mp4box
 catalog type=mp4
 ftyp=ftyp
 ```
+### P0-3 录制 start 类型统一
+
+`POST /api/record/start` 现支持：
+
+```text
+type=fmp4 | flv | mp4 | hls
+```
+
+- `/api/record/stop?id=` 同时尝试 fmp4/flv/mp4/HLS job 表；
+- HLS 结束写 catalog type=hls。
+
+实测：
+
+```json
+{"id":1,"type":"hls"}
+stop -> true
+catalog type=hls duration=4000 size=38088
+```
