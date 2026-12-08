@@ -1208,9 +1208,10 @@ where
             let subscribers: u64 = list.iter().map(|s| s["subscribers"].as_u64().unwrap_or(0)).sum();
             let bytes: u64 = list.iter().map(|s| s["bytes"].as_u64().unwrap_or(0)).sum();
             let pull_proxies = crate::pull_proxy::list().len();
+            let push_proxies = crate::push_proxy::list().len();
             let records = crate::meta_db::global().and_then(|db| db.list_records().ok()).map(|r| r.len()).unwrap_or(0);
             let alarms = crate::alarms::list().len();
-            json!({"code":0,"data":{"streams":list.len(),"subscribers":subscribers,"bytes":bytes,"pull_proxies":pull_proxies,"records":records,"alarms":alarms}})
+            json!({"code":0,"data":{"streams":list.len(),"subscribers":subscribers,"bytes":bytes,"pull_proxies":pull_proxies,"push_proxies":push_proxies,"records":records,"alarms":alarms}})
         }
         "/api/streams" => json!({"code":0,"data":{"streams":state.streams.list()}}),
         "/api/admin/overview" => {
