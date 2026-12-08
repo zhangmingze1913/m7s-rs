@@ -231,6 +231,22 @@ where
         .await;
     }
     // --- Streaming routes are handled before the JSON route match. ---
+    if let Some(rest) = path.strip_prefix("/api/record/event/") {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let rest = rest.split('?').next().unwrap_or(rest);
+        let Some((app, name)) = rest.split_once('/') else {
+            return respond_text(&mut socket, 400, "text/plain", "app/name required").await;
+        };
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let pre = q.split('&').find_map(|kv| kv.strip_prefix("pre=")).and_then(|v| v.parse::<u32>().ok()).unwrap_or(5);
+        let post = q.split('&').find_map(|kv| kv.strip_prefix("post=")).and_then(|v| v.parse::<u32>().ok()).unwrap_or(5);
+        return match crate::mp4::record_event(&state.streams, app, name, pre, post).await {
+            Ok(path) => respond_json(&mut socket, 200, &json!({"code":0,"path":path.display().to_string(),"pre":pre,"post":post})).await,
+            Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
+        };
+    }
     if path == "/api/record/start" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;

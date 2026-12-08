@@ -1736,3 +1736,23 @@ lib 62 passed
 cluster_flv 1 passed
 hls_http 3 passed
 ```
+### event 录制模式
+
+新增：
+
+```text
+POST /api/record/event/{app}/{name}?pre=5&post=5
+```
+
+- 从 ring cache 取最近 `pre` 秒；
+- 继续收集 `post` 秒实时 tag；
+- 打包为 fMP4 单文件；
+- catalog type=event。
+
+实测：
+
+```json
+{"code":0,"path":"data/mp4/live_test_*.mp4","pre":3,"post":2}
+ftyp=ftyp size=4465
+catalog type=event duration=5056
+```

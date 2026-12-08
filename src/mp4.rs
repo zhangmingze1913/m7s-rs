@@ -274,6 +274,43 @@ pub async fn record(app: &str, name: &str, secs: u32) -> Result<PathBuf, String>
     Ok(path)
 }
 
+/// Event recording: pre-roll from cache + post-roll from live tags.
+pub async fn record_event(
+    streams: &crate::stream::StreamManager,
+    app: &str,
+    name: &str,
+    pre_secs: u32,
+    post_secs: u32,
+) -> Result<PathBuf, String> {
+    use tokio::time::{Duration, Instant, timeout};
+    let stream = streams.get(app, name).ok_or_else(|| "stream not found".to_string())?;
+    let mut tags = stream.cache_snapshot_all();
+    if tags.is_empty() {
+        return Err("no cached tags".to_string());
+    }
+    let last_ts = tags.iter().map(|t| t.timestamp).max().unwrap_or(0);
+    let cutoff = last_ts.saturating_sub(pre_secs.saturating_mul(1000));
+    tags.retain(|t| t.timestamp >= cutoff);
+    let start = crate::time::now_ms() as u64 - pre_secs as u64 * 1000;
+    let (_cache, mut rx) = stream.subscribe();
+    let deadline = Instant::now() + Duration::from_secs(post_secs.clamp(0, 300) as u64);
+    while Instant::now() < deadline {
+        match timeout(Duration::from_millis(200), rx.recv()).await {
+            Ok(Ok(tag)) => tags.push(tag),
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
+            _ => {}
+        }
+    }
+    stream.leave();
+    let path = pack_write(&tags, app, name)?;
+    let end = crate::time::now_ms() as u64;
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    if let Some(db) = crate::meta_db::global() {
+        let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "event", start, end, size);
+    }
+    Ok(path)
+}
+
 /// Native FLV recording (no ffmpeg).
 pub async fn record_flv(
     streams: &crate::stream::StreamManager,

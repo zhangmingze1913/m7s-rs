@@ -52,7 +52,7 @@
 | catalog | DB `RecordStream` | SQLite `m7s_records` | `[x]` |
 | start/stop | RecordJob | 统一 id + stop | `[x]` |
 | 分片 | fragment/append/event | segment/append | `[~]` |
-| event 模式 | 有 | 缺失 | `[ ]` |
+| event 模式 | 有 | pre/post API | `[x]` |
 | 清理 | RecordFileExpireDays | `/api/record/cleanup` | `[x]` |
 | 下载/删除 | catalog API | id/path | `[x]` |
 | VOD 回放 | HLS VOD | `/vod/{id}/...` | `[x]` |
