@@ -771,3 +771,24 @@ cluster:
 
 未设置 `M7S_SECRET_KEY` 时保持明文（兼容模式）。
 `secret` 单测通过。
+### P0-1 HLS 配置热更新
+
+新增：
+
+```text
+POST /api/config/hls?enabled=&segment_secs=&max_segments=&key=
+```
+
+- reload 当前配置文件；
+- 修改 hls 节；
+- 写回 TOML；
+- `state.hls.reload(...)` 立即生效；
+- 更新全局配置。
+
+实测（临时配置）：
+
+```json
+{"code":0,"hls":{"enabled":true,"max_segments":5,"segment_secs":3}}
+```
+
+文件同步写入 `segment_secs = 3`、`max_segments = 5`。

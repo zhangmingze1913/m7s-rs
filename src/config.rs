@@ -238,6 +238,16 @@ pub fn reload() -> Result<Config> {
         .ok_or_else(|| anyhow::anyhow!("config path not registered"))?;
     Config::load(path)
 }
+
+/// Persist the current config back to the startup path.
+pub fn save(cfg: &Config) -> Result<()> {
+    let path = RELOAD_PATH
+        .get()
+        .ok_or_else(|| anyhow::anyhow!("config path not registered"))?;
+    let text = toml::to_string(cfg)?;
+    std::fs::write(path, text)?;
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;

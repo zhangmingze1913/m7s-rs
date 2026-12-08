@@ -41,15 +41,22 @@ pub mod secret;
 pub mod signed_auth;
 pub mod stream;
 
-static CONFIG: std::sync::OnceLock<crate::config::Config> = std::sync::OnceLock::new();
+static CONFIG: std::sync::OnceLock<std::sync::RwLock<Option<crate::config::Config>>> = std::sync::OnceLock::new();
 
 pub fn set_config(cfg: crate::config::Config) {
-    let _ = CONFIG.set(cfg);
+    let lock = CONFIG.get_or_init(|| std::sync::RwLock::new(None));
+    *lock.write().unwrap_or_else(|e| e.into_inner()) = Some(cfg);
+}
+
+pub fn replace_config(cfg: crate::config::Config) {
+    let lock = CONFIG.get_or_init(|| std::sync::RwLock::new(None));
+    *lock.write().unwrap_or_else(|e| e.into_inner()) = Some(cfg);
 }
 
 pub fn config_value() -> serde_json::Value {
     let mut v = CONFIG
         .get()
+        .and_then(|l| l.read().unwrap_or_else(|e| e.into_inner()).clone())
         .and_then(|c| serde_json::to_value(c).ok())
         .unwrap_or_else(|| serde_json::json!({}));
     for path in [
