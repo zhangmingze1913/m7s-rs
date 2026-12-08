@@ -1477,6 +1477,23 @@ where
             None => respond_text(&mut socket, 404, "text/plain", "stream not found").await,
         };
     }
+    if path == "/api/stream/speed" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let path_arg = q.split('&').find_map(|kv| kv.strip_prefix("path=")).unwrap_or("");
+        let speed = q.split('&').find_map(|kv| kv.strip_prefix("speed=")).and_then(|v| v.parse::<f64>().ok());
+        let (app, name) = path_arg.split_once('/').unwrap_or(("", ""));
+        let Some(speed) = speed else {
+            return respond_json(&mut socket, 400, &json!({"code":400,"message":"speed required"})).await;
+        };
+        let Some(stream) = state.streams.get(app, name) else {
+            return respond_json(&mut socket, 404, &json!({"code":404,"message":"stream not found"})).await;
+        };
+        stream.set_speed(speed);
+        return respond_json(&mut socket, 200, &json!({"code":0,"path":path_arg,"speed":stream.speed()})).await;
+    }
     for (prefix, action) in [
         ("/api/stream/stop/", "stop"),
         ("/api/stream/pause/", "pause"),

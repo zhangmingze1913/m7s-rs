@@ -77,6 +77,7 @@ pub struct Stream {
     /// Monotonic last timestamp; atomic avoids a mutex on every tag.
     last_ts: AtomicU32,
     paused: AtomicBool,
+    speed_bits: AtomicU64,
     sessions: std::sync::Mutex<HashMap<u64, Arc<AtomicBool>>>,
     next_session: AtomicU64,
     ring: Arc<crate::ring::RingBuffer<FlvTag>>,
@@ -106,6 +107,7 @@ impl Stream {
             gop_cache: gop_cache.max(1),
             last_ts: AtomicU32::new(0),
             paused: AtomicBool::new(false),
+            speed_bits: AtomicU64::new(1.0f64.to_bits()),
             sessions: std::sync::Mutex::new(HashMap::new()),
             next_session: AtomicU64::new(1),
             ring: crate::ring::RingBuffer::new(gop_cache.saturating_mul(2).max(64)),
@@ -283,6 +285,15 @@ impl Stream {
 
     pub fn is_paused(&self) -> bool {
         self.paused.load(Ordering::Relaxed)
+    }
+
+    pub fn set_speed(&self, speed: f64) {
+        self.speed_bits
+            .store(speed.clamp(0.05, 8.0).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn speed(&self) -> f64 {
+        f64::from_bits(self.speed_bits.load(Ordering::Relaxed))
     }
 
     pub fn leave(&self) {

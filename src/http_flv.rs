@@ -68,6 +68,10 @@ where
         )
         .await;
     };
+    let speed = speed.or_else(|| {
+        let s = stream.speed();
+        ((s - 1.0).abs() > f64::EPSILON).then_some(s)
+    });
 
     // Write fixed headers once. `Connection: close` keeps lifecycle simple:
     // a viewer is exactly one TCP connection and one dispatch subscriber.

@@ -1961,3 +1961,15 @@ create t1 -> created=true
 Bearer abc123 可认证
 lib 63 passed
 ```
+### /api/stream/speed
+
+新增：
+
+```text
+POST /api/stream/speed?path=live/test&speed=2
+```
+
+- 设置流级默认播放速度（0.05–8）；
+- 设置后，该流的 HTTP-FLV viewer 未带 `?speed=` 时使用流速度；
+- 实测返回 `{"path":"live/test","speed":2.0}`；
+- lib 63 passed。
