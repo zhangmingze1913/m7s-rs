@@ -536,3 +536,12 @@ expire=6b183a0e secret=36ef...
 unsigned -> 403
 signed   -> 200
 ```
+### P0-6 RTMP 发布签名
+
+- `m7s-plugin-rtmp` 增加 md5 依赖；
+- publish 的 stream name 支持 `?expire=HEX&secret=...`；
+- `M7S_PUBLISH_KEY` 设置时校验
+  `md5(key + app/name + expire_hex)`；
+- 保留原有 `?key=` 平铺密钥。
+
+构建通过。

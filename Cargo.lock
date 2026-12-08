@@ -1774,6 +1774,7 @@ dependencies = [
  "log",
  "m7s-codec",
  "m7s-sdk",
+ "md-5",
  "tokio",
  "tokio-rustls",
 ]

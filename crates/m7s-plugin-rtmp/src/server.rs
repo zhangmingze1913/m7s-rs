@@ -185,8 +185,8 @@ where
                             .and_then(Amf0::as_str)
                             .unwrap_or("stream")
                             .to_string();
-                        let (name, key) = split_query(&name);
-                        if !authorized(&cfg, &key) {
+                        let (name, key, query) = split_query(&name);
+                        if !authorized(&cfg, &key) || !signed_publish_ok(&app, &name, &query) {
                             bail!("publish key rejected");
                         }
                         let Some(stream) = streams.stream(&app, &name) else {
@@ -208,7 +208,7 @@ where
                             .and_then(Amf0::as_str)
                             .unwrap_or("stream")
                             .to_string();
-                        let (name, _) = split_query(&name);
+                        let (name, _, _) = split_query(&name);
                         let Some(stream) = streams.stream(&app, &name) else {
                             bail!("stream seat limit exceeded");
                         };
@@ -370,7 +370,7 @@ where
     .await
 }
 
-fn split_query(value: &str) -> (String, String) {
+fn split_query(value: &str) -> (String, String, String) {
     match value.split_once('?') {
         Some((name, query)) => {
             let key = query
@@ -378,10 +378,39 @@ fn split_query(value: &str) -> (String, String) {
                 .find_map(|p| p.strip_prefix("key="))
                 .unwrap_or("")
                 .to_string();
-            (name.to_string(), key)
+            (name.to_string(), key, query.to_string())
         }
-        None => (value.to_string(), String::new()),
+        None => (value.to_string(), String::new(), String::new()),
     }
+}
+
+fn signed_publish_ok(app: &str, name: &str, query: &str) -> bool {
+    let Ok(key) = std::env::var("M7S_PUBLISH_KEY") else {
+        return true;
+    };
+    if key.is_empty() {
+        return true;
+    }
+    let expire = query.split('&').find_map(|p| p.strip_prefix("expire="));
+    let secret = query.split('&').find_map(|p| p.strip_prefix("secret="));
+    let (Some(expire), Some(secret)) = (expire, secret) else {
+        return false;
+    };
+    let Ok(expire) = u64::from_str_radix(expire, 16) else {
+        return false;
+    };
+    if expire < std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) {
+        return false;
+    }
+    use md5::{Digest, Md5};
+    let mut h = Md5::new();
+    h.update(format!("{key}{app}/{name}{expire:x}").as_bytes());
+    let want = h.finalize();
+    let mut hex = String::new();
+    for b in want {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    hex == secret
 }
 
 fn authorized(cfg: &RtmpConfig, key: &str) -> bool {
