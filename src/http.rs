@@ -765,6 +765,12 @@ where
             None => respond_json(&mut socket, 200, &json!({"code":0,"last":null})).await,
         };
     }
+    if path == "/api/gb28181/catalog/channels" {
+        return match crate::gb_state() {
+            Some(s) => respond_json(&mut socket, 200, &json!({"code":0,"data":s.catalog_channels()})).await,
+            None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"count":0,"channels":[]}})).await,
+        };
+    }
     if path == "/api/gb28181/catalog" {
         if method == "POST" {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");

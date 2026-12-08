@@ -1307,3 +1307,16 @@ INVITE -> 401 -> INVITE+Digest -> 200 OK -> ACK -> BYE
 catalog_response_is_stored ... ok
 m7s-plugin-gb28181: 31 passed
 ```
+### P0-4 Catalog 通道结构化
+
+- 新增 `GbState::catalog_channels()`：
+  - 解析最近 Catalog XML 的 `<Item>`；
+  - 输出 id/name/status；
+- 新增 `GET /api/gb28181/catalog/channels`。
+
+测试 `catalog_response_is_stored` 增加：
+
+```text
+count=1, name=cam
+31 passed
+```

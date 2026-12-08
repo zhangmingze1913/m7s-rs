@@ -314,6 +314,21 @@ impl GbState {
         self.last_catalog.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    pub fn catalog_channels(&self) -> Value {
+        let xml = self.last_catalog();
+        let items: Vec<Value> = xml
+            .split("<Item>")
+            .skip(1)
+            .filter_map(|chunk| {
+                let id = tag_value(chunk, "DeviceID")?.to_string();
+                let name = tag_value(chunk, "Name").unwrap_or(&id).to_string();
+                let status = tag_value(chunk, "Status").unwrap_or("ON").to_string();
+                Some(json!({"id":id,"name":name,"status":status}))
+            })
+            .collect();
+        json!({"count": items.len(), "channels": items})
+    }
+
     pub fn device_count(&self) -> usize {
         self.devices.read().unwrap_or_else(|e| e.into_inner()).len()
     }
@@ -1205,6 +1220,9 @@ mod tests {
         let _ = handle(response, &state);
         assert!(state.last_catalog().contains("<DeviceList"));
         assert!(state.last_catalog().contains("cam"));
+        let channels = state.catalog_channels();
+        assert_eq!(channels["count"], 1);
+        assert_eq!(channels["channels"][0]["name"], "cam");
     }
 
     #[test]
