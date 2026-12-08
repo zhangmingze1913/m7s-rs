@@ -18,6 +18,7 @@ pub struct PullProxy {
 struct Entry {
     info: PullProxy,
     task: tokio::task::JoinHandle<()>,
+    monitor: Option<tokio::task::JoinHandle<()>>,
 }
 
 static PROXIES: OnceLock<Mutex<HashMap<u64, Entry>>> = OnceLock::new();
@@ -33,6 +34,7 @@ pub fn start(
     name: String,
     url: String,
     record: bool,
+    idle_secs: u64,
 ) -> u64 {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let stream_path = format!("{app}/{name}");
@@ -61,10 +63,34 @@ pub fn start(
             .unwrap_or_else(|e| e.into_inner())
             .remove(&id);
     });
+    let monitor = if idle_secs > 0 {
+        let streams2 = streams.clone();
+        let (a, n) = (app.clone(), name.clone());
+        Some(tokio::spawn(async move {
+            let mut idle_since = crate::time::now_ms() as u64;
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                let active = streams2
+                    .get(&a, &n)
+                    .map(|s| s.subscriber_count() > 0)
+                    .unwrap_or(false);
+                let now = crate::time::now_ms() as u64;
+                if active {
+                    idle_since = now;
+                } else if now.saturating_sub(idle_since) >= idle_secs.saturating_mul(1000) {
+                    log::info!("pull proxy {id} idle for {idle_secs}s, stopping");
+                    stop(id, &streams2);
+                    break;
+                }
+            }
+        }))
+    } else {
+        None
+    };
     map()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(id, Entry { info, task });
+        .insert(id, Entry { info, task, monitor });
     id
 }
 
@@ -86,6 +112,9 @@ pub fn stop(id: u64, streams: &crate::stream::StreamManager) -> bool {
         return false;
     };
     entry.task.abort();
+    if let Some(monitor) = entry.monitor {
+        monitor.abort();
+    }
     if let Some(rec) = entry.info.record_id {
         crate::mp4::stop_job(rec);
     }
@@ -108,7 +137,7 @@ pub fn restore(streams: &Arc<crate::stream::StreamManager>) {
     };
     for (url, stream) in rows {
         if let Some((app, name)) = stream.split_once('/') {
-            start(streams.clone(), app.to_string(), name.to_string(), url, false);
+            start(streams.clone(), app.to_string(), name.to_string(), url, false, 0);
         }
     }
 }

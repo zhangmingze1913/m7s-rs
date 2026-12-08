@@ -481,6 +481,10 @@ where
             q.split('&')
                 .find_map(|kv| kv.strip_prefix("record="))
                 .is_some_and(|v| v == "1" || v == "true"),
+            q.split('&')
+                .find_map(|kv| kv.strip_prefix("idle="))
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0),
         );
         return respond_json(&mut socket, 200, &json!({"code":0,"id":id})).await;
     }

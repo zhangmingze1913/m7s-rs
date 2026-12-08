@@ -614,3 +614,20 @@ start ...&record=1 -> id=1
 list -> {"id":1,"record_id":1,"status":"running"}
 stop -> true
 ```
+### P0-4 拉流代理 idle stop
+
+`POST /api/proxy/pull/start` 支持：
+
+```text
+idle=SECONDS
+```
+
+- 每 2s 检查 stream 订阅数；
+- 连续 idle 秒无订阅者则自动 stop；
+- stop 会 abort pull、monitor 和录制任务。
+
+实测 idle=5，9s 后：
+
+```text
+GET /api/proxy/pull/list -> []
+```
