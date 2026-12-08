@@ -817,3 +817,25 @@ bitrate_kbps = (bytes_delta * 8) / dt_ms
 第一次 bitrate_kbps=0, bytes=1496110
 第二次 bitrate_kbps=7208, bytes=3324254
 ```
+### P0-4 RTMP 推流代理（首版，未端到端验证）
+
+新增：
+
+```text
+GET  /api/proxy/push/list
+POST /api/proxy/push/start?stream=live/test&url=rtmp://host/app/name
+POST /api/proxy/push/stop?id=N
+```
+
+实现：
+
+- 读取本地 Stream；
+- RTMP client handshake（复用 plugin-rtmp `client_handshake`）；
+- 发送 connect/createStream/publish；
+- 订阅 Stream，把 FLV tag 作为 RTMP 音视频消息发送。
+
+限制：
+
+- 连接命令后不读取服务端响应；
+- 未设置 SetChunkSize，大 tag 分片可能不兼容；
+- 实测本机目标流 `live/pushed` 未出现，端到端推送尚未验证。

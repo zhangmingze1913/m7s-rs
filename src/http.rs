@@ -513,6 +513,38 @@ where
         let ok = crate::pull_proxy::stop(id, &state.streams);
         return respond_json(&mut socket, 200, &json!({"code":0,"stopped":ok})).await;
     }
+    if path == "/api/proxy/push/list" {
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::push_proxy::list()}})).await;
+    }
+    if path == "/api/proxy/push/start" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let stream = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
+        let url = q.split('&').find_map(|kv| kv.strip_prefix("url=")).unwrap_or("");
+        let Some((app, name)) = stream.split_once('/') else {
+            return respond_text(&mut socket, 400, "text/plain", "stream=app/name required").await;
+        };
+        if url.is_empty() {
+            return respond_text(&mut socket, 400, "text/plain", "url required").await;
+        }
+        return match crate::push_proxy::start(&state.streams, app, name, url) {
+            Some(id) => respond_json(&mut socket, 200, &json!({"code":0,"id":id})).await,
+            None => respond_text(&mut socket, 404, "text/plain", "stream not found").await,
+        };
+    }
+    if path == "/api/proxy/push/stop" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let id = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("id=")))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        return respond_json(&mut socket, 200, &json!({"code":0,"stopped":crate::push_proxy::stop(id)})).await;
+    }
     if let Some(rest) = path.strip_prefix("/api/proxy/pull/info/") {
         let id = rest.split('/').next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
         return match crate::pull_proxy::get(id) {

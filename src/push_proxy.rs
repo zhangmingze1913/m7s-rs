@@ -1,0 +1,142 @@
+//! RTMP push proxies: republish a local stream to a remote RTMP server.
+
+use m7s_plugin_rtmp::amf0::{self, Amf0};
+use m7s_plugin_rtmp::chunk::{client_handshake, ChunkWriter, RtmpMessage};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use tokio::io::AsyncWriteExt;
+
+#[derive(Clone, Serialize)]
+pub struct PushProxy {
+    pub id: u64,
+    pub stream: String,
+    pub url: String,
+    pub started: u64,
+    pub status: String,
+}
+
+struct Entry {
+    info: PushProxy,
+    task: tokio::task::JoinHandle<()>,
+}
+
+static PROXIES: OnceLock<Mutex<HashMap<u64, Entry>>> = OnceLock::new();
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+fn map() -> &'static Mutex<HashMap<u64, Entry>> {
+    PROXIES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn command(name: &str, tx: f64, stream_id: u32, args: Vec<Amf0>) -> RtmpMessage {
+    let mut values = vec![Amf0::String(name.to_string()), Amf0::Number(tx)];
+    values.extend(args);
+    RtmpMessage {
+        type_id: 20,
+        timestamp: 0,
+        stream_id,
+        payload: amf0::encode(&Amf0::StrictArray(values)),
+    }
+}
+
+fn parse_url(url: &str) -> Option<(String, String, String)> {
+    let rest = url.strip_prefix("rtmp://")?;
+    let (host, path) = rest.split_once('/')?;
+    let (app, name) = path.split_once('/')?;
+    let host = if host.contains(':') {
+        host.to_string()
+    } else {
+        format!("{host}:1935")
+    };
+    Some((host, app.to_string(), name.to_string()))
+}
+
+async fn run(stream: Arc<crate::stream::Stream>, url: String, name: String) -> anyhow::Result<()> {
+    let (host, app, target) = parse_url(&url).ok_or_else(|| anyhow::anyhow!("bad rtmp url"))?;
+    let tcp = tokio::net::TcpStream::connect(&host).await?;
+    let mut tcp = tcp;
+    client_handshake(&mut tcp).await?;
+    let mut writer = ChunkWriter::new();
+    let connect = command(
+        "connect",
+        1.0,
+        0,
+        vec![Amf0::Object(vec![
+            ("app".to_string(), Amf0::String(app.clone())),
+            ("tcUrl".to_string(), Amf0::String(url.clone())),
+            ("flashVer".to_string(), Amf0::String("FMLE/3.0".to_string())),
+        ])],
+    );
+    writer.write_message(&mut tcp, &connect).await?;
+    let create = command("createStream", 2.0, 0, vec![]);
+    writer.write_message(&mut tcp, &create).await?;
+    let publish = command(
+        "publish",
+        3.0,
+        1,
+        vec![
+            Amf0::Null,
+            Amf0::String(name),
+            Amf0::String("live".to_string()),
+        ],
+    );
+    writer.write_message(&mut tcp, &publish).await?;
+    let (_cache, mut rx) = stream.subscribe();
+    loop {
+        match rx.recv().await {
+            Ok(tag) => {
+                let msg = RtmpMessage {
+                    type_id: tag.tag_type,
+                    timestamp: tag.timestamp,
+                    stream_id: 1,
+                    payload: tag.data.clone(),
+                };
+                if writer.write_message(&mut tcp, &msg).await.is_err() {
+                    break;
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(_) => break,
+        }
+    }
+    let _ = tcp.shutdown().await;
+    Ok(())
+}
+
+pub fn start(streams: &crate::stream::StreamManager, app: &str, name: &str, url: &str) -> Option<u64> {
+    let stream = streams.get(app, name)?;
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let info = PushProxy {
+        id,
+        stream: format!("{app}/{name}"),
+        url: url.to_string(),
+        started: crate::time::now_ms() as u64,
+        status: "running".to_string(),
+    };
+    let url = url.to_string();
+    let target = name.to_string();
+    let task = tokio::spawn(async move {
+        if let Err(e) = run(stream, url.clone(), target).await {
+            log::warn!("push {id} {url}: {e:#}");
+        }
+        map().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+    });
+    map().lock().unwrap_or_else(|e| e.into_inner()).insert(id, Entry { info, task });
+    Some(id)
+}
+
+pub fn list() -> Vec<PushProxy> {
+    map().lock().unwrap_or_else(|e| e.into_inner()).values().map(|e| e.info.clone()).collect()
+}
+
+pub fn stop(id: u64) -> bool {
+    let entry = map().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+    match entry {
+        Some(e) => {
+            e.task.abort();
+            true
+        }
+        None => false,
+    }
+}
