@@ -1340,3 +1340,10 @@ GET  /api/gb28181/record_items
 record_info_response_is_stored ... ok
 m7s-plugin-gb28181: 32 passed
 ```
+### P0-4 GB28181 语音广播
+
+- 重构 `invite_with_sdp`：INVITE + ACK + dialog 复用；
+- `send_broadcast(device)` 发送 Talk SDP（PCMA/8000, sendonly）；
+- `POST /api/gb28181/broadcast?device=`。
+
+测试：重构后 `m7s-plugin-gb28181: 32 passed`（原 INVITE/ACK/BYE 流程保持通过）。

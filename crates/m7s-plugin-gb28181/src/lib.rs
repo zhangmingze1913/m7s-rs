@@ -155,17 +155,10 @@ impl GbState {
         Ok(())
     }
 
-    /// Send an INVITE for a live PS/RTP stream, ACK a 200 response and remember the dialog.
-    pub async fn send_invite(&self, device_id: &str, stream: &str) -> Result<()> {
-        let local = std::env::var("M7S_GB_LOCAL_IP").unwrap_or_else(|_| "127.0.0.1".to_string());
-        let sdp = format!(
-            "v=0\r\no={} 0 0 IN IP4 {local}\r\ns=Play\r\nc=IN IP4 {local}\r\nt=0 0\r\nm=video {} RTP/AVP 96\r\na=recvonly\r\na=rtpmap:96 PS/90000\r\ny={}\r\n",
-            self.domain,
-            self.media_port,
-            stream.split('@').last().unwrap_or("0000000001")
-        );
-        let resp = self.send_sip_resp(device_id, "INVITE", "application/sdp", &sdp).await?;
-        *self.last_invite.write().unwrap_or_else(|e| e.into_inner()) = "Live".to_string();
+    /// Send INVITE with SDP, ACK a 200 response and remember the dialog.
+    async fn invite_with_sdp(&self, device_id: &str, sdp: &str, mode: &str) -> Result<()> {
+        let resp = self.send_sip_resp(device_id, "INVITE", "application/sdp", sdp).await?;
+        *self.last_invite.write().unwrap_or_else(|e| e.into_inner()) = mode.to_string();
         let Some(resp) = resp else { return Ok(()) };
         if !resp.lines().next().unwrap_or("").contains(" 200 ") {
             return Ok(());
@@ -200,6 +193,27 @@ impl GbState {
             .unwrap_or_else(|e| e.into_inner())
             .insert(device_id.to_string(), InviteDialog { contact, from, to, call_id, from_tag });
         Ok(())
+    }
+
+    pub async fn send_invite(&self, device_id: &str, stream: &str) -> Result<()> {
+        let local = std::env::var("M7S_GB_LOCAL_IP").unwrap_or_else(|_| "127.0.0.1".to_string());
+        let sdp = format!(
+            "v=0\r\no={} 0 0 IN IP4 {local}\r\ns=Play\r\nc=IN IP4 {local}\r\nt=0 0\r\nm=video {} RTP/AVP 96\r\na=recvonly\r\na=rtpmap:96 PS/90000\r\ny={}\r\n",
+            self.domain,
+            self.media_port,
+            stream.split('@').last().unwrap_or("0000000001")
+        );
+        self.invite_with_sdp(device_id, &sdp, "Live").await
+    }
+
+    /// Start an audio broadcast (Talk) to a device.
+    pub async fn send_broadcast(&self, device_id: &str) -> Result<()> {
+        let local = std::env::var("M7S_GB_LOCAL_IP").unwrap_or_else(|_| "127.0.0.1".to_string());
+        let sdp = format!(
+            "v=0\r\no={} 0 0 IN IP4 {local}\r\ns=Talk\r\nc=IN IP4 {local}\r\nt=0 0\r\nm=audio {} RTP/AVP 8\r\na=sendonly\r\na=rtpmap:8 PCMA/8000\r\n",
+            self.domain, self.media_port
+        );
+        self.invite_with_sdp(device_id, &sdp, "Talk").await
     }
 
     /// Send BYE for the remembered dialog.
