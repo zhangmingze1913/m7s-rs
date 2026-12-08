@@ -1805,7 +1805,12 @@ where
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(5);
             let (app, name) = stream.split_once('/').unwrap_or(("live", "test"));
-            match crate::mp4::record(app, name, secs).await {
+            let result = if state.streams.get(app, name).is_some() {
+                crate::mp4::record_mp4(&state.streams, app, name, secs).await
+            } else {
+                crate::mp4::record(app, name, secs).await
+            };
+            match result {
                 Ok(path) => json!({"code":0,"path":path}),
                 Err(e) => json!({"code":500,"message":e}),
             }

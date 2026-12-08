@@ -197,6 +197,30 @@ pub async fn record_flv(
     Ok(path)
 }
 
+/// Native fragmented MP4 recording (init + moof/mdat), no ffmpeg.
+pub async fn record_mp4(
+    streams: &crate::stream::StreamManager,
+    app: &str,
+    name: &str,
+    secs: u32,
+) -> Result<PathBuf, String> {
+    let start = crate::time::now_ms() as u64;
+    let path = record_fmp4_until(streams, app, name, secs, None).await?;
+    let end = crate::time::now_ms() as u64;
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    if let Some(db) = crate::meta_db::global() {
+        let _ = db.insert_record(
+            &format!("{app}/{name}"),
+            &path.display().to_string(),
+            "mp4",
+            start,
+            end,
+            size,
+        );
+    }
+    Ok(path)
+}
+
 /// Native fMP4 recording from the live FLV tag stream (no ffmpeg/RTSP loop).
 pub async fn record_fmp4(
     streams: &crate::stream::StreamManager,

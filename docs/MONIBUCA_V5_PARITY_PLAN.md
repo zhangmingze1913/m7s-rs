@@ -928,3 +928,21 @@ POST secs=2 -> data/flv/live_test_*.flv
 size=2691 magic=FLV
 record/list?type=flv -> 1 条 duration=2000
 ```
+### P0-3 原生 MP4（fragmented）录制
+
+`/api/record/mp4?stream=live/test&secs=N` 在流存在时改为原生：
+
+- 复用 `record_fmp4_until`（init + moof/mdat）；
+- 落盘 `.mp4`；
+- catalog type=mp4。
+
+实测：
+
+```text
+path= data/mp4/live_test_*.mp4
+size=3465
+ftyp=ftyp
+record/list?type=mp4 -> duration=2023
+```
+
+流不存在时仍回退 ffmpeg/RTSP 路径。
