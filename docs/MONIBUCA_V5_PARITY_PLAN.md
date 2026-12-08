@@ -852,3 +852,21 @@ push task status=running
 ```
 
 连接保持但服务端未进入 publish，需继续排查 chunk stream/响应读取。
+### P0-4 RTMP 推流代理（已端到端验证）
+
+修复两点：
+
+1. RTMP command 使用 AMF0 值序列（不再包 StrictArray）；
+2. publish 目标名使用 URL 解析出的 `name`，而非源流名；
+3. 发送 SetChunkSize 4096 并设置 writer chunk size。
+
+实测：
+
+```text
+push live/test -> rtmp://127.0.0.1:1935/live/pushed
+GET /api/streams:
+  live/test   subscribers=1
+  live/pushed subscribers=1  bytes=4200
+```
+
+目标流已真实创建并收到数据。

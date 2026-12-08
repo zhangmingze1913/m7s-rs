@@ -61,6 +61,14 @@ async fn run(stream: Arc<crate::stream::Stream>, url: String, name: String) -> a
     let mut tcp = tcp;
     client_handshake(&mut tcp).await?;
     let mut writer = ChunkWriter::new();
+    writer.set_chunk_size(4096);
+    let set_chunk = RtmpMessage {
+        type_id: 1,
+        timestamp: 0,
+        stream_id: 0,
+        payload: 4096u32.to_be_bytes().to_vec(),
+    };
+    writer.write_message(&mut tcp, &set_chunk).await?;
     let connect = command(
         "connect",
         1.0,
@@ -80,7 +88,7 @@ async fn run(stream: Arc<crate::stream::Stream>, url: String, name: String) -> a
         1,
         vec![
             Amf0::Null,
-            Amf0::String(name),
+            Amf0::String(target),
             Amf0::String("live".to_string()),
         ],
     );
