@@ -1,7 +1,7 @@
 //! On-demand fMP4 pack from the current GOP cache (video-only).
 
 use m7s_codec::FlvTag;
-use m7s_plugin_hls::fmp4::{Sample, init_segment, init_segment_av_hevc, init_segment_av1, media_segment};
+use m7s_plugin_hls::fmp4::{Sample, init_segment, init_segment_av_hevc, init_segment_av1, init_segment_vp9, media_segment};
 
 pub struct Part {
     pub data: Vec<u8>,
@@ -292,6 +292,68 @@ pub fn pack_mp4_hevc(tags: &[FlvTag]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+
+fn vp9_config(tags: &[FlvTag]) -> Option<Vec<u8>> {
+    tags.iter().find_map(|t| {
+        if t.tag_type != 9 || t.data.len() < 10 || t.data[0] & 0x80 == 0 || t.data[0] & 1 != 0 {
+            return None;
+        }
+        if &t.data[1..5] != b"vp09" {
+            return None;
+        }
+        Some(t.data[5..].to_vec())
+    })
+}
+
+fn vp9_sample(tag: &FlvTag) -> Option<Sample> {
+    if tag.tag_type != 9 || tag.data.len() < 8 || tag.data[0] & 0x80 == 0 || tag.data[0] & 1 == 0 {
+        return None;
+    }
+    if &tag.data[1..5] != b"vp09" {
+        return None;
+    }
+    Some(Sample { data: tag.data[5..].to_vec(), duration: 0, key: true })
+}
+
+pub fn pack_all_vp9(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
+    let vpcc = vp9_config(tags)?;
+    let mut samples = Vec::new();
+    for (i, tag) in tags.iter().enumerate() {
+        let Some(mut s) = vp9_sample(tag) else { continue };
+        let next = tags
+            .get(i + 1)
+            .filter(|t| t.tag_type == 9)
+            .map(|t| t.timestamp)
+            .unwrap_or(tag.timestamp + 40);
+        s.duration = next.saturating_sub(tag.timestamp).max(1) * 90;
+        samples.push(s);
+    }
+    if samples.is_empty() {
+        return None;
+    }
+    let init = init_segment_vp9(&vpcc, 320, 240, 90_000);
+    let mut segs = Vec::new();
+    let mut cur: Vec<Sample> = Vec::new();
+    let mut base = 0u64;
+    let mut seq = 1u32;
+    for s in samples {
+        if cur.len() >= 50 {
+            let total: u32 = cur.iter().map(|x| x.duration).sum();
+            let data = media_segment(seq, base, &cur, 90_000);
+            segs.push(Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() });
+            base += total as u64;
+            seq += 1;
+            cur.clear();
+        }
+        cur.push(s);
+    }
+    if !cur.is_empty() {
+        let total: u32 = cur.iter().map(|x| x.duration).sum();
+        let data = media_segment(seq, base, &cur, 90_000);
+        segs.push(Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() });
+    }
+    Some((init, segs))
+}
 fn av1_config(tags: &[FlvTag]) -> Option<Vec<u8>> {
     tags.iter().find_map(|t| {
         if t.tag_type != 9 || t.data.len() < 10 || t.data[0] & 0x80 == 0 || t.data[0] & 1 != 0 {

@@ -2244,3 +2244,12 @@ Video: av1 (High) (av01)
 ```
 
 注意：AV1 传统 MP4 box / TS HLS 尚未接线。
+### VP9 试验
+
+- 生成 Enhanced-RTMP VP9 FLV，RTMP 可进入；
+- 实现 vp09/vpcC init 与 fMP4 packing（未接线）；
+- 端到端 init+segment ffmpeg 报 `error reading header`，
+  说明 vpcC/样本封装仍不正确；
+- 已从 pack 路径移除，避免产出损坏文件。
+
+VP9 仍为 `[ ]`。
