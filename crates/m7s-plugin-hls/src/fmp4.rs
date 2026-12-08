@@ -57,7 +57,7 @@ fn avcc(sps: &[u8], pps: &[u8]) -> Vec<u8> {
     boxed(b"avcC", &p)
 }
 
-pub fn init_segment(sps: &[u8], pps: &[u8], width: u16, height: u16, timescale: u32) -> Vec<u8> {
+fn init_video(entry: &[u8; 4], config: &[u8], width: u16, height: u16, timescale: u32) -> Vec<u8> {
     let mut out = ftyp();
     let mut moov = Vec::new();
 
@@ -128,11 +128,11 @@ pub fn init_segment(sps: &[u8], pps: &[u8], width: u16, height: u16, timescale: 
     avc1.extend_from_slice(&[0; 32]);
     avc1.extend_from_slice(&0x0018u16.to_be_bytes());
     avc1.extend_from_slice(&0xffffu16.to_be_bytes());
-    avc1.extend_from_slice(&avcc(sps, pps));
+    avc1.extend_from_slice(config);
     let stsd = full_box(b"stsd", 0, 0, &{
         let mut p = Vec::new();
         p.extend_from_slice(&be32(1));
-        p.extend_from_slice(&boxed(b"avc1", &avc1));
+        p.extend_from_slice(&boxed(entry, &avc1));
         p
     });
 
@@ -181,6 +181,15 @@ pub fn init_segment(sps: &[u8], pps: &[u8], width: u16, height: u16, timescale: 
 
     out.extend_from_slice(&boxed(b"moov", &moov));
     out
+}
+
+pub fn init_segment(sps: &[u8], pps: &[u8], width: u16, height: u16, timescale: u32) -> Vec<u8> {
+    init_video(b"avc1", &avcc(sps, pps), width, height, timescale)
+}
+
+/// H.265/HEVC video init segment. `hvcc` is an HEVCDecoderConfigurationRecord.
+pub fn init_segment_hevc(hvcc: &[u8], width: u16, height: u16, timescale: u32) -> Vec<u8> {
+    init_video(b"hvc1", &boxed(b"hvcC", hvcc), width, height, timescale)
 }
 
 pub fn media_segment(sequence: u32, base_time: u64, samples: &[Sample], timescale: u32) -> Vec<u8> {
@@ -350,6 +359,36 @@ pub fn init_segment_av(sps: &[u8], pps: &[u8], width: u16, height: u16, asc: &[u
     out
 }
 
+/// HEVC video + AAC audio init segment.
+pub fn init_segment_av_hevc(hvcc: &[u8], width: u16, height: u16, asc: &[u8]) -> Vec<u8> {
+    let base = init_segment_hevc(hvcc, width, height, 90_000);
+    let ftyp_size = u32::from_be_bytes([base[0], base[1], base[2], base[3]]) as usize;
+    let moov = &base[ftyp_size..];
+    let payload = &moov[8..];
+    let pos = payload.windows(4).position(|w| w == b"mvex").unwrap_or(payload.len());
+    let mut body = Vec::new();
+    body.extend_from_slice(&payload[..pos - 4]);
+    body.extend_from_slice(&audio_trak(asc, 44_100));
+    body.extend_from_slice(&payload[pos - 4..]);
+    body.extend_from_slice(&full_box(
+        b"trex",
+        0,
+        0,
+        &{
+            let mut t = Vec::new();
+            t.extend_from_slice(&be32(2));
+            t.extend_from_slice(&be32(1));
+            t.extend_from_slice(&be32(1024));
+            t.extend_from_slice(&be32(0));
+            t.extend_from_slice(&be32(0));
+            t
+        },
+    ));
+    let mut out = base[..ftyp_size].to_vec();
+    out.extend_from_slice(&boxed(b"moov", &body));
+    out
+}
+
 pub fn media_segment_av(
     sequence: u32,
     vbase: u64,
@@ -473,6 +512,14 @@ mod tests {
         assert_eq!(kind(&seg, 0), b"moof");
         assert!(seg.windows(4).any(|w| w == b"trun"));
         assert!(seg.windows(4).any(|w| w == b"mdat"));
+    }
+
+    #[test]
+    fn hevc_init_has_hvcc() {
+        let hvcc = [1u8, 1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 0x1e, 0, 0, 0, 0, 0, 0, 0, 0, 0x0f, 0];
+        let init = init_segment_hevc(&hvcc, 160, 120, 90_000);
+        assert!(init.windows(4).any(|w| w == b"hvc1"));
+        assert!(init.windows(4).any(|w| w == b"hvcC"));
     }
 }
 

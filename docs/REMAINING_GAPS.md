@@ -53,3 +53,16 @@ tests 全部通过
 2. P0-1/P0-3 编码扩展（需要样本流）
 3. P0-9/P0-10 租户与事件闭环
 4. P1/P2 压测与稳定性
+
+## H265 试验记录（2026-12-09）
+
+- ffmpeg 生成 HEVC FLV，RTMP 推流可进入 m7s-rs，`/api/streams` 正常；
+- 解析 Enhanced-RTMP HEVC：
+  - `90 hvc1` + HEVCDecoderConfigurationRecord；
+  - `91 hvc1` + 3-byte CTS + 4-byte NAL length；
+- 已加入 fMP4 `hvc1/hvcC` init 段构造与单测；
+- 端到端录制文件首段可解析，但后续 sample 出现 `Invalid NAL unit size`，
+  说明 trun/data offset 或 sample 切分仍有问题；
+- **已从录制路径回退，避免产出损坏文件**；H265 录制仍为 `[ ]`。
+
+下一步需要拆解 ffmpeg trace 中失败 sample 的 offset/长度，再接线。

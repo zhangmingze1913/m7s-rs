@@ -1,7 +1,7 @@
 //! On-demand fMP4 pack from the current GOP cache (video-only).
 
 use m7s_codec::FlvTag;
-use m7s_plugin_hls::fmp4::{Sample, init_segment, media_segment};
+use m7s_plugin_hls::fmp4::{Sample, init_segment, init_segment_av_hevc, media_segment};
 
 pub struct Part {
     pub data: Vec<u8>,
@@ -64,6 +64,29 @@ fn build_segment(seq: u32, base: u64, samples: &[Sample]) -> Segment {
     Segment { data, duration: total as f64 / 90_000.0, parts }
 }
 /// Returns (init, all GOP segments).
+/// Video-only HEVC fMP4 packing.
+pub fn pack_all_hevc(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
+    let hvcc = hevc_config(tags)?;
+    let mut samples = Vec::new();
+    for (i, tag) in tags.iter().enumerate() {
+        let Some(mut s) = hevc_sample(tag) else { continue };
+        let next = tags
+            .get(i + 1)
+            .filter(|t| t.tag_type == 9)
+            .map(|t| t.timestamp)
+            .unwrap_or(tag.timestamp + 40);
+        s.duration = next.saturating_sub(tag.timestamp).max(1) * 90;
+        samples.push(s);
+    }
+    if samples.is_empty() {
+        return None;
+    }
+    let init = m7s_plugin_hls::fmp4::init_segment_hevc(&hvcc, 320, 240, 90_000);
+    let total: u32 = samples.iter().map(|s| s.duration).sum();
+    let data = m7s_plugin_hls::fmp4::media_segment(1, 0, &samples, 90_000);
+    Some((init, vec![Segment { data, duration: total as f64 / 90_000.0, parts: Vec::new() }]))
+}
+
 pub fn pack_all(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Segment>)> {
     let config = tags
         .iter()
@@ -168,6 +191,101 @@ pub fn pack_av(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<u8>, f64)> {
     Some((init, seg, total as f64 / 90_000.0))
 }
 pub type AvSegment = (Vec<u8>, f64);
+
+/// Enhanced-RTMP HEVC decoder configuration (hvcC payload), if present.
+fn hevc_config(tags: &[FlvTag]) -> Option<Vec<u8>> {
+    tags.iter().find_map(|t| {
+        if t.tag_type != 9 || t.data.len() < 24 || t.data[0] & 0x80 == 0 {
+            return None;
+        }
+        if &t.data[1..5] != b"hvc1" && &t.data[1..5] != b"hev1" {
+            return None;
+        }
+        if t.data[5] == 1 && t.data[6] == 1 {
+            Some(t.data[5..].to_vec())
+        } else {
+            None
+        }
+    })
+}
+
+fn hevc_sample(tag: &FlvTag) -> Option<Sample> {
+    if tag.tag_type != 9 || tag.data.len() < 13 || tag.data[0] & 0x80 == 0 {
+        return None;
+    }
+    if &tag.data[1..5] != b"hvc1" && &tag.data[1..5] != b"hev1" {
+        return None;
+    }
+    if tag.data[5] == 1 && tag.data[6] == 1 {
+        return None;
+    }
+    let nal_type = tag.data.get(12).map(|b| b >> 1)?;
+    Some(Sample {
+        data: tag.data[8..].to_vec(),
+        duration: 0,
+        key: (16..=21).contains(&nal_type),
+    })
+}
+
+fn pack_av_all_hevc(tags: &[FlvTag], hvcc: &[u8]) -> Option<(Vec<u8>, Vec<AvSegment>)> {
+    let acfg = tags.iter().find(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 0)?;
+    let asc = acfg.data[2..].to_vec();
+    let mut vs: Vec<(u32, Sample)> = Vec::new();
+    for (i, tag) in tags.iter().enumerate() {
+        let Some(mut s) = hevc_sample(tag) else { continue };
+        let next = tags
+            .get(i + 1)
+            .filter(|t| t.tag_type == 9)
+            .map(|t| t.timestamp)
+            .unwrap_or(tag.timestamp + 40);
+        s.duration = next.saturating_sub(tag.timestamp).max(1) * 90;
+        vs.push((tag.timestamp, s));
+    }
+    let aus: Vec<(u32, Sample)> = tags
+        .iter()
+        .filter(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 1)
+        .map(|t| (t.timestamp, Sample { data: t.data[2..].to_vec(), duration: 1024, key: true }))
+        .collect();
+    if vs.is_empty() || aus.is_empty() {
+        return None;
+    }
+    let mut groups: Vec<Vec<Sample>> = Vec::new();
+    let mut starts: Vec<u32> = Vec::new();
+    let mut cur = Vec::new();
+    let mut cur_start = 0u32;
+    for (ts, s) in &vs {
+        if s.key && !cur.is_empty() {
+            groups.push(std::mem::take(&mut cur));
+            starts.push(cur_start);
+            cur_start = *ts;
+        } else if cur.is_empty() {
+            cur_start = *ts;
+        }
+        cur.push(Sample { data: s.data.clone(), duration: s.duration, key: s.key });
+    }
+    if !cur.is_empty() {
+        groups.push(cur);
+        starts.push(cur_start);
+    }
+    let init = init_segment_av_hevc(hvcc, 320, 240, &asc);
+    let mut segs = Vec::new();
+    let mut total_v = 0u64;
+    let mut total_a = 0u64;
+    for (i, g) in groups.iter().enumerate() {
+        let start = starts[i];
+        let end = starts.get(i + 1).copied().unwrap_or(u32::MAX);
+        let ag: Vec<Sample> = aus
+            .iter()
+            .filter(|(ts, _)| *ts >= start && *ts < end)
+            .map(|(_, s)| Sample { data: s.data.clone(), duration: s.duration, key: true })
+            .collect();
+        let vdur: u32 = g.iter().map(|s| s.duration).sum();
+        segs.push((m7s_plugin_hls::fmp4::media_segment_av(i as u32 + 1, total_v, g, total_a, &ag), vdur as f64 / 90_000.0));
+        total_v += vdur as u64;
+        total_a += ag.iter().map(|s| s.duration as u64).sum::<u64>();
+    }
+    Some((init, segs))
+}
 
 pub fn pack_av_all(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<AvSegment>)> {
     let vcfg = tags.iter().find(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 0)?;
