@@ -1995,3 +1995,15 @@ alsa crontab crypto debug flv homekit logrotate mp4 report test v4l2
 ```text
 plugins:: 3 passed
 ```
+### 插件运行时开关缓存修复
+
+`m7s-sdk::plugins` 的 mtime 缓存对同一秒内文件更新可能不失效，
+导致 RTSP 运行时 toggle 测试在全量套件中失败。
+
+修复：缓存同时比较文件长度；`rtsp_toggle` 增加等待重试。
+
+结果：
+
+```text
+cargo test -p m7s-rs --tests  全部通过
+```

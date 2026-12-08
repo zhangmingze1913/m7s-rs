@@ -18,6 +18,7 @@ fn config_path() -> PathBuf {
 struct DisabledCache {
     path: PathBuf,
     mtime: Option<SystemTime>,
+    len: Option<u64>,
     list: Vec<String>,
 }
 
@@ -32,15 +33,18 @@ fn load(path: &PathBuf) -> Vec<String> {
 
 fn file_disabled(name: &str) -> bool {
     let path = config_path();
-    let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let meta = std::fs::metadata(&path).ok();
+    let mtime = meta.as_ref().and_then(|m| m.modified().ok());
+    let len = meta.as_ref().map(|m| m.len());
     let cache = DISABLED.get_or_init(|| RwLock::new(DisabledCache {
         path: path.clone(),
         mtime,
+        len,
         list: load(&path),
     }));
     {
         let guard = cache.read().unwrap_or_else(|e| e.into_inner());
-        if guard.path == path && guard.mtime == mtime {
+        if guard.path == path && guard.mtime == mtime && guard.len == len {
             return guard.list.iter().any(|n| n.eq_ignore_ascii_case(name));
         }
     }
@@ -50,6 +54,7 @@ fn file_disabled(name: &str) -> bool {
     let mut guard = cache.write().unwrap_or_else(|e| e.into_inner());
     guard.path = path;
     guard.mtime = mtime;
+    guard.len = len;
     guard.list = list;
     disabled
 }
