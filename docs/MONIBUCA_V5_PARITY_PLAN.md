@@ -879,3 +879,18 @@ GET /api/streams:
 
 限制：restore 仅当源流已存在时才能启动代理；源流未就绪时需后续按需拉起。
 meta_db 单测 2 passed（schema 8）。
+### P0-4 推流代理等待源流/启动恢复
+
+- start 不再要求源流已存在；
+- 任务先每秒等待源流出现，再进入重连推送循环；
+- 出现后状态从 waiting -> running；
+- restore 可在源流未就绪时先登记，源流上线后自动推送。
+
+实测链式：
+
+```text
+live/test -> live/new -> live/deep
+streams: live/deep 已创建，subscribers=1
+```
+
+（列表当时仍显示 waiting，已补状态更新代码。）

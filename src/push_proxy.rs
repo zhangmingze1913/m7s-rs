@@ -115,8 +115,12 @@ async fn run(stream: Arc<crate::stream::Stream>, url: String, name: String) -> a
     Ok(())
 }
 
-pub fn start(streams: &crate::stream::StreamManager, app: &str, name: &str, url: &str) -> Option<u64> {
-    let stream = streams.get(app, name)?;
+pub fn start(
+    streams: Arc<crate::stream::StreamManager>,
+    app: &str,
+    name: &str,
+    url: &str,
+) -> Option<u64> {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let stream_path = format!("{app}/{name}");
     if let Some(db) = crate::meta_db::global() {
@@ -127,14 +131,24 @@ pub fn start(streams: &crate::stream::StreamManager, app: &str, name: &str, url:
         stream: stream_path,
         url: url.to_string(),
         started: crate::time::now_ms() as u64,
-        status: "running".to_string(),
+        status: "waiting".to_string(),
     };
     let url = url.to_string();
     let target = name.to_string();
+    let (app, name) = (app.to_string(), name.to_string());
     let task = tokio::spawn(async move {
+        // Wait for the source stream to appear (supports startup restore).
+        while streams.get(&app, &name).is_none() {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        if let Some(e) = map().lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id) {
+            e.info.status = "running".to_string();
+        }
         loop {
-            if let Err(e) = run(stream.clone(), url.clone(), target.clone()).await {
-                log::warn!("push {id} {url}: {e:#}");
+            if let Some(stream) = streams.get(&app, &name) {
+                if let Err(e) = run(stream, url.clone(), target.clone()).await {
+                    log::warn!("push {id} {url}: {e:#}");
+                }
             }
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         }
@@ -162,7 +176,7 @@ pub fn stop(id: u64) -> bool {
 }
 
 /// Restart persisted push proxies at startup.
-pub fn restore(streams: &crate::stream::StreamManager) {
+pub fn restore(streams: &Arc<crate::stream::StreamManager>) {
     let Some(db) = crate::meta_db::global() else {
         return;
     };
@@ -171,7 +185,7 @@ pub fn restore(streams: &crate::stream::StreamManager) {
     };
     for (url, stream) in rows {
         if let Some((app, name)) = stream.split_once('/') {
-            let _ = start(streams, app, name, &url);
+            let _ = start(streams.clone(), app, name, &url);
         }
     }
 }
