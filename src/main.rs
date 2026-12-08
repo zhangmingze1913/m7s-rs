@@ -95,6 +95,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     let cluster = Cluster::new(cfg.cluster.clone(), streams.clone());
     let hls = HlsManager::new(streams.clone(), cfg.hls.clone());
     let recorder = RecordManager::new(streams.clone(), cfg.record.clone());
+    m7s_rs::record::set_global(recorder.clone());
     let state = AppState {
         streams: streams.clone(),
         cluster,

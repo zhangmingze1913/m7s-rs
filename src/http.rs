@@ -996,6 +996,34 @@ where
             Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
         };
     }
+    if path == "/api/config/record" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        if role != "admin" && role != "api-token" {
+            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let mut cfg = match crate::config::reload() {
+            Ok(c) => c,
+            Err(e) => return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await,
+        };
+        if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("enabled=")) {
+            cfg.record.enabled = v == "true" || v == "1";
+        }
+        if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("dir=")) {
+            cfg.record.dir = v.to_string();
+        }
+        if let Err(e) = crate::config::save(&cfg) {
+            return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await;
+        }
+        if let Some(rec) = crate::record::global() {
+            rec.reload(cfg.record.clone());
+        }
+        let record = cfg.record.clone();
+        crate::replace_config(cfg);
+        return respond_json(&mut socket, 200, &json!({"code":0,"record":{"enabled":record.enabled,"dir":record.dir}})).await;
+    }
     if path == "/api/config/hls" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;

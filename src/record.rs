@@ -12,22 +12,37 @@ use crate::stream::StreamManager;
 use crate::time::now_ms;
 
 pub struct RecordManager {
-    cfg: RecordConfig,
+    cfg: std::sync::RwLock<RecordConfig>,
     streams: Arc<StreamManager>,
     active: Arc<Mutex<HashSet<String>>>,
 }
 
+static GLOBAL: std::sync::OnceLock<Arc<RecordManager>> = std::sync::OnceLock::new();
+
+pub fn set_global(manager: Arc<RecordManager>) {
+    let _ = GLOBAL.set(manager);
+}
+
+pub fn global() -> Option<&'static Arc<RecordManager>> {
+    GLOBAL.get()
+}
+
 impl RecordManager {
+    pub fn reload(&self, cfg: RecordConfig) {
+        *self.cfg.write().unwrap_or_else(|e| e.into_inner()) = cfg;
+    }
+
     pub fn new(streams: Arc<StreamManager>, cfg: RecordConfig) -> Arc<Self> {
         Arc::new(Self {
-            cfg,
+            cfg: std::sync::RwLock::new(cfg),
             streams,
             active: Arc::new(Mutex::new(HashSet::new())),
         })
     }
 
     pub fn ensure(self: &Arc<Self>, app: &str, name: &str) {
-        if !self.cfg.enabled {
+        let cfg = self.cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+        if !cfg.enabled {
             return;
         }
         let key = format!("{app}/{name}");
@@ -44,7 +59,7 @@ impl RecordManager {
                 .remove(&key);
             return;
         };
-        let dir = PathBuf::from(&self.cfg.dir).join(app);
+        let dir = PathBuf::from(&cfg.dir).join(app);
         if let Err(e) = fs::create_dir_all(&dir) {
             log::warn!("record dir {}: {e}", dir.display());
             return;

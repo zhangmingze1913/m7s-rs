@@ -1403,3 +1403,17 @@ GET config json -> 修改 hls.segment_secs=7 -> POST
 -> {"code":0}
 file: segment_secs = 7
 ```
+### P0-1 录制配置热更新
+
+- `RecordManager` cfg 改为 RwLock；
+- 全局 `record::global()`；
+- 新增 `POST /api/config/record?enabled=&dir=`：
+  - reload -> 修改 -> 写 TOML -> 全局 Config；
+  - 立即 `recorder.reload(cfg.record)`。
+
+实测：
+
+```json
+{"code":0,"record":{"enabled":false,"dir":"data/rec2"}}
+file: enabled=false dir="data/rec2"
+```
