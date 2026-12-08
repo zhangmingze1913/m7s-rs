@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use anyhow::Result;
 use serde_json::json;
-use tokio::io::{AsyncWrite, AsyncWriteExt};
-use tokio::sync::mpsc;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::sync::{mpsc, watch};
 
 use crate::http::{AppState, respond_json, respond_redirect};
 
@@ -29,7 +29,7 @@ use crate::http::{AppState, respond_json, respond_redirect};
 #[tracing::instrument(name = "http_flv", skip(socket, state), fields(app = app, name = name))]
 pub async fn serve<S>(mut socket: S, state: AppState, app: &str, name: &str) -> Result<()>
 where
-    S: AsyncWrite + Unpin + Send + 'static,
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     // Edge node: pull the stream from the origin only when it is not local.
     // `ensure_relay` is idempotent; a failed relay leaves the stream absent so
@@ -70,8 +70,22 @@ where
     // wakeups per tag. Opt-in for A/B; the per-viewer path remains fallback.
     if hub_enabled() {
         let key = format!("{app}/{name}");
+        let (closed_tx, closed_rx) = watch::channel(false);
+        let (mut read_half, write_half) = tokio::io::split(socket);
+        tokio::spawn(async move {
+            let mut buf = [0u8; 1024];
+            loop {
+                match read_half.read(&mut buf).await {
+                    Ok(0) | Err(_) => {
+                        let _ = closed_tx.send(true);
+                        break;
+                    }
+                    Ok(_) => {}
+                }
+            }
+        });
         let tx = hub_sender(&key, stream.clone());
-        tx.send(Box::new(socket)).await.ok();
+        tx.send((Box::new(write_half), closed_rx)).await.ok();
         return Ok(());
     }
 
@@ -164,14 +178,15 @@ fn batch_ms() -> u64 {
 static FLV_HEADER: OnceLock<Vec<u8>> = OnceLock::new();
 
 type BoxWriter = Box<dyn AsyncWrite + Unpin + Send>;
-static FLV_HUBS: OnceLock<Mutex<HashMap<String, mpsc::Sender<BoxWriter>>>> = OnceLock::new();
+type HubMsg = (BoxWriter, watch::Receiver<bool>);
+static FLV_HUBS: OnceLock<Mutex<HashMap<String, mpsc::Sender<HubMsg>>>> = OnceLock::new();
 
 fn hub_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var("M7S_FLV_HUB").map(|v| v != "0").unwrap_or(true))
 }
 
-fn hub_sender(key: &str, stream: Arc<crate::stream::Stream>) -> mpsc::Sender<BoxWriter> {
+fn hub_sender(key: &str, stream: Arc<crate::stream::Stream>) -> mpsc::Sender<HubMsg> {
     let hubs = FLV_HUBS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut map = hubs.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(tx) = map.get(key) {
@@ -186,13 +201,14 @@ fn hub_sender(key: &str, stream: Arc<crate::stream::Stream>) -> mpsc::Sender<Box
 struct HubClient {
     w: BoxWriter,
     out: Vec<u8>,
+    closed: watch::Receiver<bool>,
 }
 
 const HUB_MAX_BUFFER: usize = 1 << 20;
 
 /// One task per stream: non-blocking writes to every viewer, with a bounded
 /// per-client buffer. A slow viewer is dropped instead of stalling the stream.
-async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<BoxWriter>) {
+async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubMsg>) {
     let mut reader = stream.dispatch_reader_uncounted();
     let mut clients: Vec<HubClient> = Vec::new();
     let mut sweeper = tokio::time::interval(std::time::Duration::from_secs(2));
@@ -200,9 +216,9 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
         tokio::select! {
             maybe = rx.recv() => {
                 match maybe {
-                    Some(w) => {
+                    Some((w, closed)) => {
                         stream.add_subscriber();
-                        clients.push(HubClient { w, out: Vec::with_capacity(4096) });
+                        clients.push(HubClient { w, out: Vec::with_capacity(4096), closed });
                     }
                     None => break,
                 }
@@ -244,6 +260,11 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
             _ = sweeper.tick() => {
                 let mut i = 0;
                 while i < clients.len() {
+                    if *clients[i].closed.borrow() {
+                        clients.swap_remove(i);
+                        stream.leave();
+                        continue;
+                    }
                     let waker = Waker::noop();
                     let mut cx = Context::from_waker(waker);
                     match Pin::new(&mut *clients[i].w).poll_flush(&mut cx) {

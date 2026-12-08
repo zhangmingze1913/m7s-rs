@@ -1510,3 +1510,19 @@ cpu=4s rss=582.7MiB
 - 10K 流注册与 10K 观众连接均通过；
 - debug 流无媒体数据，Hub 无 tag 时无法及时检测客户端断开，
   所以 subscribers 仍显示 10000（已知限制，真实数据流会归零）。
+### 空闲流订阅清理修复
+
+- Hub 客户端增加 `watch::Receiver<bool>`；
+- serve 在 hub 模式下 split 读写半：
+  - 读半任务检测 EOF/错误 -> closed=true；
+  - 写半交给 Hub；
+- Hub sweeper 每 2s 检查 closed，移除并 `leave()`。
+
+复测 500 个 debug 流 + 500 观众（流无媒体数据）：
+
+```text
+viewers_ok=500 failed=0
+4s 后 subscribers=0
+```
+
+此前同类测试 subscribers 会一直保留 500。
