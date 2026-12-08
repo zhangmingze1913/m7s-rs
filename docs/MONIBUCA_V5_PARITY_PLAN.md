@@ -2150,3 +2150,11 @@ ftyp=ftyp
 ffmpeg -i <file> -f null -> exit=0
 lib 66 passed
 ```
+### 进程指标 rss_mb / threads
+
+- 新增 `proc_stats`：Linux 读 `/proc/self/status`；
+- `/api/sysinfo`、MCP `system_info` 返回 `rss_mb`、`threads`；
+- 告警规则新增 metric `rss_mb`；
+- 非 Linux 返回 null（Windows 暂未接 API）。
+
+lib 66 passed。

@@ -204,6 +204,7 @@ fn evaluate(streams: &std::sync::Arc<crate::stream::StreamManager>) {
                 continue;
             };
             match state.rule.metric.as_str() {
+                "rss_mb" => crate::proc_stats::rss_mb().unwrap_or(0.0),
                 "subscribers" => entry["subscribers"].as_u64().unwrap_or(0) as f64,
                 _ => {
                     let bytes = entry["bytes"].as_u64().unwrap_or(0);

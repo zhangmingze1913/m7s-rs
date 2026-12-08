@@ -1307,6 +1307,8 @@ where
                         "cpus":std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
                         "os":std::env::consts::OS,
                         "arch":std::env::consts::ARCH,
+                        "rss_mb":crate::proc_stats::rss_mb(),
+                        "threads":crate::proc_stats::threads(),
                         "version":env!("CARGO_PKG_VERSION"),
                         "streams":state.streams.count()
                     }),
@@ -1959,6 +1961,8 @@ where
                 "cpus":std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
                 "os":std::env::consts::OS,
                 "arch":std::env::consts::ARCH,
+                "rss_mb":crate::proc_stats::rss_mb(),
+                "threads":crate::proc_stats::threads(),
                 "version":env!("CARGO_PKG_VERSION")
             }})
         }
