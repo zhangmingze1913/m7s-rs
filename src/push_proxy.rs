@@ -126,8 +126,14 @@ pub fn start(
 ) -> Option<u64> {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let stream_path = format!("{app}/{name}");
+    let mut url = url.to_string();
+    if let Ok(key) = std::env::var("M7S_PUSH_KEY") {
+        if !key.is_empty() && !url.contains('?') {
+            url = format!("{url}?key={key}");
+        }
+    }
     if let Some(db) = crate::meta_db::global() {
-        let _ = db.insert_push_proxy(url, &stream_path);
+        let _ = db.insert_push_proxy(&url, &stream_path);
     }
     let info = PushProxy {
         id,

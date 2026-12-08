@@ -1417,3 +1417,14 @@ file: segment_secs = 7
 {"code":0,"record":{"enabled":false,"dir":"data/rec2"}}
 file: enabled=false dir="data/rec2"
 ```
+### P0-4 推流 URL 鉴权 key
+
+- `M7S_PUSH_KEY` 非空且目标 URL 无 query 时，自动追加 `?key=...`；
+- 目标 m7s RTMP 的 publish key 校验可接受。
+
+实测：
+
+```text
+push live/test -> rtmp://127.0.0.1:1935/live/keypush?key=abc
+stream live/keypush 已创建
+```
