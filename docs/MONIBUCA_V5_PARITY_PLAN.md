@@ -1863,3 +1863,31 @@ ffmpeg spawn 失败（本机进程/句柄资源）
 
 结论：1000 路真实推流通过；5000 路本机 ffmpeg tee 方案不可行，
 需要多进程/多机压测工具，而不是单 ffmpeg tee。
+### 5000/10000 路真实 RTMP 推流
+
+之前 5000 失败根因：单 ffmpeg tee 一次输出 2500 个 URL，
+命令超过 Windows 命令行长度（~32K）。
+
+改为更多 worker、每 worker 至多 500 路后：
+
+#### 5000 路 / 10 worker
+
+```text
+published=5000/5000
+active_at_check=2706
+elapsed=23.42s
+rss=395.6MiB
+cpu=9.81s
+```
+
+#### 10000 路 / 20 worker
+
+```text
+published=10000/10000
+active_at_check=3128
+elapsed=35.61s
+rss=794MiB
+cpu=19.53s
+```
+
+结论：release 下 10K 真实 RTMP 推流通过。

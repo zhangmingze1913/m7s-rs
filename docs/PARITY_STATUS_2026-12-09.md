@@ -139,3 +139,10 @@ m7s-plugin-gb28181: 33 passed
 - Monibuca v5：AGPL。
 - m7s-rs：MIT。
 - 本仓库为行为对齐/净室实现，未复制 AGPL 源码；后续继续按此原则执行。
+
+真实 RTMP 推流（release）：
+
+```text
+10K 路: published 10000/10000, RSS 794MiB, CPU 19.5s
+5K 路:  published 5000/5000,  RSS 396MiB,  CPU 9.8s
+```
