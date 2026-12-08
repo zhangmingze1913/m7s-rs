@@ -216,6 +216,16 @@ impl GbState {
         self.invite_with_sdp(device_id, &sdp, "Talk").await
     }
 
+    /// Start playback of a recorded range on a device.
+    pub async fn send_playback(&self, device_id: &str, start: &str, end: &str) -> Result<()> {
+        let local = std::env::var("M7S_GB_LOCAL_IP").unwrap_or_else(|_| "127.0.0.1".to_string());
+        let sdp = format!(
+            "v=0\r\no={} 0 0 IN IP4 {local}\r\ns=Playback\r\nc=IN IP4 {local}\r\nt={start} {end}\r\nm=video {} RTP/AVP 96\r\na=recvonly\r\na=rtpmap:96 PS/90000\r\na=downloadspeed:1\r\n",
+            self.domain, self.media_port
+        );
+        self.invite_with_sdp(device_id, &sdp, "Playback").await
+    }
+
     /// Send BYE for the remembered dialog.
     pub async fn send_bye(&self, device_id: &str) -> Result<()> {
         let dialog = self

@@ -1347,3 +1347,24 @@ m7s-plugin-gb28181: 32 passed
 - `POST /api/gb28181/broadcast?device=`。
 
 测试：重构后 `m7s-plugin-gb28181: 32 passed`（原 INVITE/ACK/BYE 流程保持通过）。
+### P0-4 GB28181 录像回放 INVITE
+
+新增：
+
+```text
+send_playback(device, start, end)
+POST /api/gb28181/playback/invite?device=&start=&end=
+```
+
+SDP：
+
+```text
+s=Playback
+t=<start> <end>
+m=video <port> RTP/AVP 96
+a=recvonly
+a=rtpmap:96 PS/90000
+a=downloadspeed:1
+```
+
+复用 invite_with_sdp（INVITE/Digest/ACK/dialog）。
