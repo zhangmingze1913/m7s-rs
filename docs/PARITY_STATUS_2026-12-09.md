@@ -1,0 +1,141 @@
+# m7s-rs ↔ Monibuca v5/v6 业务对齐状态（2026-12-09）
+
+参考源码：`../monibuca`（Go v5，commit `3c33109e`）
+目标：业务功能 1:1；v6 Rust 性能指标作为对照。
+
+状态：
+
+- `[x]` 已实现并验证
+- `[~]` 部分实现
+- `[ ]` 未实现
+
+## 1. 协议与播放
+
+| 能力 | Monibuca v5 | m7s-rs | 状态 |
+|---|---|---|---|
+| RTMP 推流 | `plugin/rtmp` | `crates/m7s-plugin-rtmp` | `[x]` |
+| HTTP-FLV | `/flv/{app}/{name}.flv` | `src/http_flv.rs` + Hub | `[x]` |
+| HLS | `plugin/hls` | `crates/m7s-plugin-hls` | `[x]` |
+| LL-HLS / fMP4 | `plugin/hls` | `/fmp4/`、`_HLS_msn` | `[x]` |
+| RTSP | `plugin/rtsp` | `crates/m7s-plugin-rtsp` | `[x]` |
+| SRT | `plugin/srt` | `crates/m7s-plugin-srt` | `[x]` |
+| WebRTC WHIP/WHEP | `plugin/webrtc` | `crates/m7s-plugin-webrtc` | `[x]` |
+| WebTransport | `plugin/webtransport` | `crates/m7s-plugin-webtransport` | `[x]` |
+| Annex-B 输出 | `/api/stream/annexb` | `serve_annexb` | `[x]` |
+| 多编码 | H264/H265/AV1/VP9/VP8 | H264 + AAC | `[~]` |
+
+## 2. 流控制与 API
+
+| 能力 | v5 路由 | m7s-rs | 状态 |
+|---|---|---|---|
+| 流列表 | `GET /api/stream/list` | `[x]` 分页 | `[x]` |
+| 流信息 | `GET /api/stream/info/{path}` | `[x]` | `[x]` |
+| pause/resume | `POST /api/stream/pause|resume` | `[x]` | `[x]` |
+| stop publish | `POST /api/stream/stop` | `[x]` | `[x]` |
+| subscribers | `GET /api/subscribers` | `[x]` | `[x]` |
+| alias | `/api/stream/alias` | `[x]` 含播放解析 | `[x]` |
+| speed/seek | `/api/stream/speed|seek` | 缺失 | `[ ]` |
+| subscriber stop/change | `StopSubscribe/ChangeSubscribe` | 缺失 | `[ ]` |
+| sysinfo/summary | `/api/sysinfo`、`/api/summary` | `[x]` | `[x]` |
+| 配置 JSON/YAML | `/api/config/*` | `[x]` 读写/脱敏 | `[x]` |
+| cluster | QUIC/HTTP origin-edge | `[x]` 配置热重载 | `[x]` |
+| MCP | `plugin/mcp` | `POST /mcp` 读写工具 | `[x]` |
+
+## 3. 录制与回放
+
+| 能力 | v5 | m7s-rs | 状态 |
+|---|---|---|---|
+| fMP4 录制 | `plugin/mp4` | 原生 fMP4 | `[x]` |
+| FLV 录制 | `plugin/flv` | 原生 FLV | `[x]` |
+| 普通 MP4 | `plugin/mp4` | 原生 moov/mdat H264+AAC | `[x]` |
+| HLS 录制 | `plugin/hls` | 同步/增量 + VOD | `[x]` |
+| catalog | DB `RecordStream` | SQLite `m7s_records` | `[x]` |
+| start/stop | RecordJob | 统一 id + stop | `[x]` |
+| 分片 | fragment/append/event | segment/append | `[~]` |
+| event 模式 | 有 | 缺失 | `[ ]` |
+| 清理 | RecordFileExpireDays | `/api/record/cleanup` | `[x]` |
+| 下载/删除 | catalog API | id/path | `[x]` |
+| VOD 回放 | HLS VOD | `/vod/{id}/...` | `[x]` |
+
+## 4. 拉/推流代理
+
+| 能力 | v5 | m7s-rs | 状态 |
+|---|---|---|---|
+| RTSP pull | PullProxy | `[x]` | `[x]` |
+| 持久化/恢复 | DB | `[x]` | `[x]` |
+| idle stop | 有 | `[x]` | `[x]` |
+| 码率/RTT | 有 | `[x]` | `[x]` |
+| 录制联动 | 有 | `[x]` | `[x]` |
+| RTMP push | PushProxy | `[x]` | `[x]` |
+| push 重连/持久化 | 有 | `[x]` | `[x]` |
+| push key | 有 | `[x]` | `[x]` |
+
+## 5. 设备与告警
+
+| 能力 | v5 | m7s-rs | 状态 |
+|---|---|---|---|
+| GB28181 REGISTER | `plugin/gb28181` | `[x]` | `[x]` |
+| PTZ/INVITE/ACK/BYE | 有 | `[x]` + Digest | `[x]` |
+| Catalog | 有 | 查询/响应/通道 | `[x]` |
+| 录像检索 | RecordInfo | `[x]` | `[x]` |
+| 语音广播 | Talk | `[x]` PCMA RTP | `[x]` |
+| 录像回放 INVITE | 有 | `[x]` | `[x]` |
+| ONVIF 设备/通道/PTZ | `plugin/onvif` | `[x]` | `[x]` |
+| ONVIF 发现/持久化 | 有 | `[x]` | `[x]` |
+| 海康 SDK | `plugin/hiksdk` | 缺失 | `[ ]` |
+| alarm/arming | `AlarmInfo` | `[x]` SQLite | `[x]` |
+| webhook | 15 hooks | 签名/重试 | `[~]` |
+| 告警规则 | 有 | 缺失 | `[ ]` |
+
+## 6. 鉴权
+
+| 能力 | v5 | m7s-rs | 状态 |
+|---|---|---|---|
+| API token/JWT | 有 | `[x]` | `[x]` |
+| RTMP publish key | 有 | `[x]` | `[x]` |
+| HTTP-FLV 签名 | 有 | md5 key+path+expire | `[x]` |
+| HLS 签名 | 有 | playlist 自动加 query | `[x]` |
+| RTMP 签名 | 有 | md5 校验 | `[x]` |
+| 租户隔离 | 有 | 基础 | `[~]` |
+
+## 7. 性能
+
+已验证（release，Windows 4C/10GB，低码率）：
+
+```text
+10K 观众:        10000/10000, RSS 222MiB, CPU 0.7s
+10K 流+10K 观众: 10000/10000, RSS 583MiB, CPU 4s
+```
+
+未通过：
+
+```text
+20K 流+20K 观众: 创建慢/观众超时，未通过
+```
+
+v6 厂商声明（未独立复现）：
+
+```text
+~100ns frame write
+10K+ streams
+25+ plugins
+```
+
+## 8. 测试
+
+```text
+cargo test -p m7s-rs --lib     62 passed
+cargo test -p m7s-rs --tests   全部 test binary 通过
+```
+
+GB28181 专项：
+
+```text
+m7s-plugin-gb28181: 33 passed
+```
+
+## 9. 许可证
+
+- Monibuca v5：AGPL。
+- m7s-rs：MIT。
+- 本仓库为行为对齐/净室实现，未复制 AGPL 源码；后续继续按此原则执行。

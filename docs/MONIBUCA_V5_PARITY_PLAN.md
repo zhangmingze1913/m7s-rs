@@ -1707,3 +1707,6 @@ type=fmp4 | flv | mp4 | hls
 stop -> true
 catalog type=hls duration=4000 size=38088
 ```
+## 状态总览
+
+最新业务对齐状态见 `docs/PARITY_STATUS_2026-12-09.md`，包含协议、流控制、录制、代理、设备、鉴权、性能与测试结果。
