@@ -1229,3 +1229,19 @@ digest_tests::parses_challenge_params ... ok
 ```
 
 限制：未用真实设备验证，无 CSeq/ACK 状态跟踪。
+### P0-4 SIP Digest 环回验证
+
+新增测试 `ptz_retries_with_digest`：
+
+- 启动 GbState UDP；
+- 假设备 REGISTER（无密码）；
+- 调用 `send_ptz`；
+- 假设备返回 401 + WWW-Authenticate；
+- 假设备收到带 `Authorization: Digest` 的重发。
+
+结果：
+
+```text
+m7s-plugin-gb28181: 29 passed
+ptz_retries_with_digest ... ok
+```
