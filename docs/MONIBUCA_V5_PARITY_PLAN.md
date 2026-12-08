@@ -405,3 +405,18 @@ mode=append          -> 单文件连续录制
 ```
 
 单文件、一条 catalog 记录。
+### P0-3 catalog 分页/过滤
+
+`GET /api/record/list` 支持：
+
+```text
+page=1&pageSize=20&stream=live/test&type=fmp4
+```
+
+返回：
+
+```json
+{"list":[...],"total":N,"pageNum":1,"pageSize":20}
+```
+
+实测 pageSize=1 返回 1 条、total=1。

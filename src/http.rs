@@ -302,15 +302,28 @@ where
         }
     }
     if path == "/api/record/list" {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let page = q.split('&').find_map(|kv| kv.strip_prefix("page=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
+        let page_size = q.split('&').find_map(|kv| kv.strip_prefix("pageSize=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(20).clamp(1, 200);
+        let stream_filter = q.split('&').find_map(|kv| kv.strip_prefix("stream="));
+        let type_filter = q.split('&').find_map(|kv| kv.strip_prefix("type="));
         if let Some(db) = crate::meta_db::global() {
             if let Ok(rows) = db.list_records() {
-                let list: Vec<_> = rows
+                let filtered: Vec<_> = rows
                     .into_iter()
+                    .filter(|r| stream_filter.is_none_or(|s| r.1 == s) && type_filter.is_none_or(|t| r.3 == t))
+                    .collect();
+                let total = filtered.len();
+                let start = (page - 1).saturating_mul(page_size);
+                let list: Vec<_> = filtered
+                    .into_iter()
+                    .skip(start)
+                    .take(page_size)
                     .map(|(id, stream, file, kind, start, end, size)| {
                         json!({"id":id,"stream":stream,"path":file,"type":kind,"start":start,"end":end,"duration":end.saturating_sub(start),"size":size})
                     })
                     .collect();
-                return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
+                return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list,"total":total,"pageNum":page,"pageSize":page_size}})).await;
             }
         }
         let root = std::path::Path::new("data/mp4");
