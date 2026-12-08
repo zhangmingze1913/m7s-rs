@@ -403,6 +403,14 @@ impl StreamManager {
             return None;
         }
         let mut streams = self.streams.write().unwrap_or_else(|e| e.into_inner());
+        if !streams.contains_key(&key) {
+            if let Some(tenant) = crate::tenant::get(app) {
+                let used = streams.values().filter(|s| s.app == app).count();
+                if used >= tenant.max_streams {
+                    return None;
+                }
+            }
+        }
         let created = !streams.contains_key(&key);
         let stream = streams
             .entry(key)
@@ -710,6 +718,17 @@ mod tests {
         stream.push(Arc::new(FlvTag::new(9, 3, vec![3])));
         assert_eq!(stream.cache_snapshot().len(), 2);
         stream.leave();
+    }
+
+    #[test]
+    fn tenant_stream_quota_is_enforced() {
+        let app = format!("quota{}", std::process::id());
+        let token = format!("tok{}", std::process::id());
+        assert!(crate::tenant::create(&app, &token, 1, 10));
+        let mgr = StreamManager::new(10);
+        assert!(mgr.try_get_or_create(&app, "one").is_some());
+        assert!(mgr.try_get_or_create(&app, "two").is_none());
+        crate::tenant::remove(&app);
     }
 
     #[test]
