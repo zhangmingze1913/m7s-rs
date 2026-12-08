@@ -109,10 +109,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!("m7s-migrate-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 6);
+        assert_eq!(db.schema_version(), 7);
         drop(db);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 6);
+        assert_eq!(db.schema_version(), 7);
         db.upsert_stream("live/m", "live", "m", 1, 1).unwrap();
         assert_eq!(db.list_streams().unwrap().len(), 1);
         let _ = std::fs::remove_file(path);
@@ -220,6 +220,18 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
         conn.pragma_update(None, "user_version", 6)
+            .map_err(|e| e.to_string())?;
+    }
+    if version < 7 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS m7s_onvif_devices (
+                 endpoint TEXT PRIMARY KEY,
+                 user TEXT NOT NULL DEFAULT '',
+                 password TEXT NOT NULL DEFAULT ''
+             );",
+        )
+        .map_err(|e| e.to_string())?;
+        conn.pragma_update(None, "user_version", 7)
             .map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -364,6 +376,41 @@ impl MetaDb {
     pub fn delete_proxy(&self, stream: &str) -> Result<(), String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         c.execute("DELETE FROM m7s_proxies WHERE stream=?1", [stream])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn upsert_onvif(&self, endpoint: &str, user: &str, password: &str) -> Result<(), String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.execute(
+            "INSERT INTO m7s_onvif_devices(endpoint,user,password) VALUES(?1,?2,?3)
+             ON CONFLICT(endpoint) DO UPDATE SET user=?2, password=?3",
+            params![endpoint, user, password],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_onvif(&self) -> Result<Vec<(String, String, String)>, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = c
+            .prepare("SELECT endpoint,user,password FROM m7s_onvif_devices ORDER BY endpoint")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn delete_onvif(&self, endpoint: &str) -> Result<(), String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.execute("DELETE FROM m7s_onvif_devices WHERE endpoint=?1", [endpoint])
             .map_err(|e| e.to_string())?;
         Ok(())
     }

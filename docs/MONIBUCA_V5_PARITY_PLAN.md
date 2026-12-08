@@ -700,3 +700,17 @@ GET  /api/onvif/profiles?endpoint=
 ```
 
 仍缺：发现结果去重/持久化、通道 API。
+### P0-4 ONVIF 设备持久化
+
+- schema v7 增加 `m7s_onvif_devices(endpoint,user,password)`；
+- add/remove 同步 DB；
+- 启动时 `onvif_api::restore()`。
+
+实测：
+
+```text
+add endpoint -> kill -> restart
+GET /api/onvif/device/list -> endpoint/user 仍在
+```
+
+meta_db 单测 2 passed（schema 7）。密码当前明文存储，生产需加密。
