@@ -91,6 +91,28 @@ pub fn stop_hls(id: u64) -> bool {
         .unwrap_or(false)
 }
 
+pub fn start_mp4box(
+    streams: Arc<crate::stream::StreamManager>,
+    app: String,
+    name: String,
+    secs: u32,
+) -> u64 {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let stop = Arc::new(AtomicBool::new(false));
+    jobs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id, stop.clone());
+    tokio::spawn(async move {
+        let _ = record_mp4_box_until(&streams, &app, &name, secs, Some(stop)).await;
+        jobs()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
+    });
+    id
+}
+
 pub fn start_flv(
     streams: Arc<crate::stream::StreamManager>,
     app: String,
@@ -503,6 +525,16 @@ pub async fn record_mp4_box(
     name: &str,
     secs: u32,
 ) -> Result<PathBuf, String> {
+    record_mp4_box_until(streams, app, name, secs, None).await
+}
+
+pub async fn record_mp4_box_until(
+    streams: &crate::stream::StreamManager,
+    app: &str,
+    name: &str,
+    secs: u32,
+    stop: Option<Arc<AtomicBool>>,
+) -> Result<PathBuf, String> {
     use mp4::{AvcConfig, Mp4Config, Mp4Sample, Mp4Writer, TrackConfig};
     use tokio::time::{Duration, Instant, timeout};
     let stream = streams.get(app, name).ok_or_else(|| "stream not found".to_string())?;
@@ -510,6 +542,9 @@ pub async fn record_mp4_box(
     let mut tags = cache;
     let deadline = Instant::now() + Duration::from_secs(secs.clamp(1, 300) as u64);
     while Instant::now() < deadline {
+        if stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed)) {
+            break;
+        }
         match timeout(Duration::from_millis(200), rx.recv()).await {
             Ok(Ok(tag)) => tags.push(tag),
             Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,

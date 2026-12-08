@@ -248,10 +248,10 @@ where
         let mode = q.split('&').find_map(|kv| kv.strip_prefix("mode=")).unwrap_or("segment");
         let kind = q.split('&').find_map(|kv| kv.strip_prefix("type=")).unwrap_or("fmp4");
         let segmented = mode != "append";
-        let id = if kind == "flv" {
-            crate::mp4::start_flv(state.streams.clone(), app.to_string(), name.to_string(), secs)
-        } else {
-            crate::mp4::start_fmp4(state.streams.clone(), app.to_string(), name.to_string(), secs, segmented)
+        let id = match kind {
+            "flv" => crate::mp4::start_flv(state.streams.clone(), app.to_string(), name.to_string(), secs),
+            "mp4" | "mp4box" => crate::mp4::start_mp4box(state.streams.clone(), app.to_string(), name.to_string(), secs),
+            _ => crate::mp4::start_fmp4(state.streams.clone(), app.to_string(), name.to_string(), secs, segmented),
         };
         crate::audit::log(&caller, &role, "record.start", stream, true);
         return respond_json(&mut socket, 200, &json!({"code":0,"id":id,"mode":mode,"type":kind})).await;

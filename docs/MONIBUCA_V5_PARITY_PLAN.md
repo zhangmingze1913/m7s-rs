@@ -1670,3 +1670,22 @@ type=flv | fmp4 (默认)
 ```json
 {"type":"flv","duration":1000,"size":2355}
 ```
+### P0-3 录制 start 支持 mp4（普通 box）
+
+`POST /api/record/start` 新增：
+
+```text
+type=mp4 | mp4box
+```
+
+- 后台 `record_mp4_box_until`；
+- 支持 stop；
+- catalog type=mp4。
+
+实测：
+
+```json
+{"id":1,"type":"mp4"}
+catalog type=mp4
+ftyp=ftyp
+```
