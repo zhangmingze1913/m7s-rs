@@ -13,6 +13,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+use md5::{Digest, Md5};
+use base64::Engine;
 
 
 
@@ -115,6 +117,12 @@ fn client_ports(headers: &str) -> Option<(u16, u16)> {
 async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option<RtspAuth>) -> Result<()> {
     let mut buf = Vec::new();
 
+    let mut publishing: Option<Arc<dyn TagStream>> = None;
+
+    let mut video_chan: Option<u8> = None;
+
+    let mut audio_chan: Option<u8> = None;
+
     let mut video_udp: Option<UdpSetup> = None;
 
     let mut audio_udp: Option<UdpSetup> = None;
@@ -146,9 +154,57 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option
                     &mut socket,
                     &request,
                     200,
-                    "Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN\r\n\r\n",
+                    "Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, ANNOUNCE, RECORD\r\n\r\n",
                 )
                 .await?;
+            }
+
+            "ANNOUNCE" => {
+                let sdp_body = String::from_utf8_lossy(&request.body).to_string();
+                let Some(stream) = streams.stream(app, name) else {
+                    respond(&mut socket, &request, 404, "").await?;
+                    continue;
+                };
+                if let Some((sps, pps)) = parse_sprop(&sdp_body) {
+                    stream.push_tag(9, 0, video_config_tag(&sps, &pps));
+                }
+                if let Some(asc) = parse_audio_config(&sdp_body) {
+                    let mut data = vec![0xaf, 0];
+                    data.extend_from_slice(&asc);
+                    stream.push_tag(8, 0, data);
+                }
+                publishing = Some(stream);
+                respond(&mut socket, &request, 200, "Session: m7s\r\n\r\n").await?;
+            }
+
+            "SETUP" => {
+                if publishing.is_some() {
+                    let Some((rtp, _rtcp)) = interleaved_channels(&request.headers) else {
+                        respond(&mut socket, &request, 461, "").await?;
+                        continue;
+                    };
+                    if video_chan.is_none() {
+                        video_chan = Some(rtp);
+                    } else {
+                        audio_chan = Some(rtp);
+                    }
+                    respond(
+                        &mut socket,
+                        &request,
+                        200,
+                        &format!("Transport: RTP/AVP/TCP;unicast;interleaved={rtp}-{}\r\nSession: m7s\r\n\r\n", rtp + 1),
+                    )
+                    .await?;
+                    continue;
+                }
+            }
+
+            "RECORD" => {
+                respond(&mut socket, &request, 200, "Session: m7s\r\n\r\n").await?;
+                if let Some(stream) = publishing.clone() {
+                    push_loop(&mut socket, &mut buf, stream, video_chan, audio_chan).await?;
+                }
+                return Ok(());
             }
 
             "DESCRIBE" => {
@@ -356,6 +412,91 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option
     }
 }
 
+async fn push_loop(
+    socket: &mut TcpStream,
+    buf: &mut Vec<u8>,
+    stream: Arc<dyn TagStream>,
+    video_chan: Option<u8>,
+    audio_chan: Option<u8>,
+) -> Result<()> {
+    let mut fu = Vec::new();
+    loop {
+        while buf.len() >= 4 && buf[0] == b'$' {
+            let chan = buf[1];
+            let len = u16::from_be_bytes([buf[2], buf[3]]) as usize;
+            if buf.len() < 4 + len {
+                break;
+            }
+            let packet = buf[4..4 + len].to_vec();
+            buf.drain(..4 + len);
+            if Some(chan) == video_chan {
+                if let Some((ts, annex)) = depacketize_video(&packet, &mut fu) {
+                    let (key, avcc) = annexb_to_avcc(&annex);
+                    let mut data = vec![if key { 0x17 } else { 0x27 }, 1, 0, 0, 0];
+                    data.extend(avcc);
+                    stream.push_tag(9, ts, data);
+                }
+            } else if Some(chan) == audio_chan {
+                for (ts, aac) in depacketize_audio(&packet) {
+                    let mut data = vec![0xaf, 1];
+                    data.extend(aac);
+                    stream.push_tag(8, ts, data);
+                }
+            }
+        }
+        if buf.len() >= 4 && buf[0] != b'$' {
+            return Ok(());
+        }
+        let mut chunk = [0u8; 4096];
+        let n = socket.read(&mut chunk).await.context("read RTSP media")?;
+        if n == 0 {
+            return Ok(());
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+}
+
+fn interleaved_channels(headers: &str) -> Option<(u8, u8)> {
+    let lower = headers.to_ascii_lowercase();
+    let value = lower.split("interleaved=").nth(1)?;
+    let value = value.split([';', '\r', '\n']).next()?;
+    let (a, b) = value.split_once('-')?;
+    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+}
+
+fn parse_sprop(sdp: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+    let value = sdp.split("sprop-parameter-sets=").nth(1)?;
+    let value = value.split([';', '\r', '\n']).next()?;
+    let (sps, pps) = value.split_once(',')?;
+    let dec = |s: &str| base64::engine::general_purpose::STANDARD.decode(s.trim()).ok();
+    Some((dec(sps)?, dec(pps)?))
+}
+
+fn parse_audio_config(sdp: &str) -> Option<Vec<u8>> {
+    let value = sdp.split("config=").nth(1)?.split([';', '\r', '\n']).next()?;
+    let value = value.trim();
+    if value.len() % 2 != 0 {
+        return None;
+    }
+    (0..value.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&value[i..i + 2], 16).ok())
+        .collect()
+}
+
+fn video_config_tag(sps: &[u8], pps: &[u8]) -> Vec<u8> {
+    let mut data = vec![0x17, 0, 0, 0, 0];
+    data.extend_from_slice(&[1, sps.get(1).copied().unwrap_or(0x42), sps.get(2).copied().unwrap_or(0), sps.get(3).copied().unwrap_or(0x1e), 0xff, 0xe1]);
+    data.extend_from_slice(&(sps.len() as u16).to_be_bytes());
+    data.extend_from_slice(sps);
+    data.push(1);
+    data.extend_from_slice(&(pps.len() as u16).to_be_bytes());
+    data.extend_from_slice(pps);
+    data
+}
+
+
+
 struct Request {
     method: String,
 
@@ -364,6 +505,8 @@ struct Request {
     cseq: String,
 
     headers: String,
+
+    body: Vec<u8>,
 }
 
 async fn read_request(socket: &mut TcpStream, buf: &mut Vec<u8>) -> Result<Request> {
@@ -393,7 +536,31 @@ async fn read_request(socket: &mut TcpStream, buf: &mut Vec<u8>) -> Result<Reque
                 })
                 .unwrap_or_default();
 
-            buf.drain(..pos + 4);
+            let content_len = head
+                .lines()
+                .find_map(|l| {
+                    let (k, v) = l.split_once(':')?;
+                    if k.eq_ignore_ascii_case("Content-Length") {
+                        v.trim().parse::<usize>().ok()
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(0);
+
+            if buf.len() < pos + 4 + content_len {
+                let mut chunk = [0u8; 4096];
+                let n = socket.read(&mut chunk).await.context("read RTSP body")?;
+                if n == 0 {
+                    bail!("RTSP closed");
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                continue;
+            }
+
+            let body = buf[pos + 4..pos + 4 + content_len].to_vec();
+
+            buf.drain(..pos + 4 + content_len);
 
             if method.is_empty() {
                 bail!("empty RTSP request");
@@ -407,6 +574,8 @@ async fn read_request(socket: &mut TcpStream, buf: &mut Vec<u8>) -> Result<Reque
                 cseq,
 
                 headers: head,
+
+                body,
             });
         }
 
@@ -1151,7 +1320,6 @@ fn digest_param<'a>(value: &'a str, key: &str) -> Option<&'a str> {
 }
 
 fn md5_hex(input: &str) -> String {
-    use md5::{Digest, Md5};
     let mut h = Md5::new();
     h.update(input.as_bytes());
     format!("{:x}", h.finalize())

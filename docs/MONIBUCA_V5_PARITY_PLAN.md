@@ -2438,3 +2438,24 @@ list -> []
 ```
 
 lib 68 passed。
+### RTSP push（ANNOUNCE/RECORD）
+
+RTSP server 新增推流：
+
+- `ANNOUNCE` 解析 SDP：
+  - `sprop-parameter-sets` -> H264 config tag；
+  - `config=` -> AAC config tag；
+- `SETUP` 记录 interleaved 通道；
+- `RECORD` 后读取 `$` 交错 RTP：
+  - H264 FU-A/单 NAL -> AVCC FLV tag；
+  - MPEG4-generic AAC -> FLV audio tag。
+
+实测 ffmpeg 推流：
+
+```text
+ffmpeg -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/live/rp6
+streams: live/rp6 video=h264 audio=aac
+bytes=97336 cached_tags=434
+```
+
+RTP 插件测试 6 passed；lib 68 passed。
