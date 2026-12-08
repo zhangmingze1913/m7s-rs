@@ -359,6 +359,40 @@ impl Stream {
             .clone()
     }
 
+    pub fn video_codec(&self) -> String {
+        let configs = self.configs.read().unwrap_or_else(|e| e.into_inner());
+        let Some(tag) = configs.iter().find(|t| t.tag_type == 9) else {
+            return String::new();
+        };
+        if tag.data.len() >= 5 && tag.data[0] & 0x80 != 0 {
+            return match &tag.data[1..5] {
+                b"hvc1" | b"hev1" => "h265".to_string(),
+                b"av01" => "av1".to_string(),
+                b"vp09" => "vp9".to_string(),
+                _ => "unknown".to_string(),
+            };
+        }
+        match tag.data.first().map(|b| b & 0x0f).unwrap_or(0) {
+            7 => "h264".to_string(),
+            12 => "h265".to_string(),
+            _ => "unknown".to_string(),
+        }
+    }
+
+    pub fn audio_codec(&self) -> String {
+        let configs = self.configs.read().unwrap_or_else(|e| e.into_inner());
+        let Some(tag) = configs.iter().find(|t| t.tag_type == 8) else {
+            return String::new();
+        };
+        match tag.data.first().map(|b| b >> 4).unwrap_or(0) {
+            10 => "aac".to_string(),
+            7 => "alaw".to_string(),
+            8 => "ulaw".to_string(),
+            2 => "mp3".to_string(),
+            _ => "unknown".to_string(),
+        }
+    }
+
     pub fn json(&self) -> Value {
         json!({
             "app": self.app,
@@ -368,6 +402,8 @@ impl Stream {
             "bytes": self.bytes.load(Ordering::Relaxed),
             "started": rfc3339(self.started_ms),
             "cached_tags": self.ring.len().min(self.gop_cache),
+            "video_codec": self.video_codec(),
+            "audio_codec": self.audio_codec(),
             "latency_p99_us": self.latency_p99(),
             "latency_samples": self.latencies.len(),
         })

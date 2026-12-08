@@ -2373,3 +2373,19 @@ HTTP-FLV 语义：
 ```
 
 说明：HTTP-FLV 协议无法在同一连接内切换流，采用 stop+reconnect 语义。
+### 流 codec 信息
+
+`/api/streams`、`/api/stream/list` 返回：
+
+```json
+{"video_codec":"h264","audio_codec":"aac"}
+```
+
+支持：
+
+```text
+video: h264/h265/av1/vp9
+audio: aac/alaw/ulaw/mp3
+```
+
+lib 68 passed。
