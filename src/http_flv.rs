@@ -195,6 +195,7 @@ const HUB_MAX_BUFFER: usize = 1 << 20;
 async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<BoxWriter>) {
     let mut reader = stream.dispatch_reader_uncounted();
     let mut clients: Vec<HubClient> = Vec::new();
+    let mut sweeper = tokio::time::interval(std::time::Duration::from_secs(2));
     loop {
         tokio::select! {
             maybe = rx.recv() => {
@@ -237,6 +238,20 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
                         stream.leave();
                     } else {
                         i += 1;
+                    }
+                }
+            }
+            _ = sweeper.tick() => {
+                let mut i = 0;
+                while i < clients.len() {
+                    let waker = Waker::noop();
+                    let mut cx = Context::from_waker(waker);
+                    match Pin::new(&mut *clients[i].w).poll_flush(&mut cx) {
+                        Poll::Ready(Err(_)) => {
+                            clients.swap_remove(i);
+                            stream.leave();
+                        }
+                        _ => i += 1,
                     }
                 }
             }

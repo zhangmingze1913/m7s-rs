@@ -1476,3 +1476,24 @@ subscribers = 0
 说明 Hub 订阅计数修复后无泄漏，10K 观众可正常建立/释放。
 
 注意：loadgen 客户端在另一进程；CPU 为服务端进程 CPU 时间。
+## 多流/多观众复测（2026-12-09）
+
+### 10K 观众（有数据流）
+
+```text
+viewers=10000 ok=10000 failed=0
+cpu=0.7s rss=222MiB
+12s 后 subscribers=0
+```
+
+### 1K 流 + 1K 观众（M7S_DEBUG_STREAMS=1）
+
+```text
+streams=1000 created=586ms viewers_ok=1000
+cpu=0.44s rss=65.9MiB
+```
+
+注意：debug 流没有媒体数据，Hub 仅在写 tag 时检测客户端断开，
+因此空闲流 subscribers 可能暂时保留旧值；真实有数据流会正常归零。
+
+新增 Hub 2s sweeper 尝试 flush 检测断开，但对已关闭无写 socket 可能不生效。
