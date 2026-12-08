@@ -2459,3 +2459,22 @@ bytes=97336 cached_tags=434
 ```
 
 RTP 插件测试 6 passed；lib 68 passed。
+## RTSP/SRT 推流 release 冒烟（2026-12-09）
+
+release 构建后：
+
+```text
+RTSP push -> live/rtsprel: h264+aac, bytes 128027, cached 500
+SRT push  -> live/srtrel:  h264,     bytes 3047
+HLS /hls/live/rtsprel/index.m3u8 返回 playlist
+```
+
+10K 观众复测：
+
+```text
+viewers=10000 ok=10000 failed=0
+rss=15.7MiB cpu=1.95s
+subscribers=0
+```
+
+近期改动未引入回归。
