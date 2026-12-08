@@ -631,3 +631,15 @@ idle=SECONDS
 ```text
 GET /api/proxy/pull/list -> []
 ```
+### P0-1/P0-4 汇总与详情
+
+- `/api/summary` 增加 `pull_proxies` / `records` / `alarms`；
+- 新增 `/api/proxy/pull/info/{id}`；
+- 新增 `/api/record/info/{id}`。
+
+实测：
+
+```text
+summary -> streams/subscribers/bytes/pull_proxies/records/alarms
+info 999 -> 404
+```

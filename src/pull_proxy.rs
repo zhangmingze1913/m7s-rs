@@ -94,6 +94,14 @@ pub fn start(
     id
 }
 
+pub fn get(id: u64) -> Option<PullProxy> {
+    map()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&id)
+        .map(|e| e.info.clone())
+}
+
 pub fn list() -> Vec<PullProxy> {
     map()
         .lock()

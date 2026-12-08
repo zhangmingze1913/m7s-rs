@@ -500,6 +500,26 @@ where
         let ok = crate::pull_proxy::stop(id, &state.streams);
         return respond_json(&mut socket, 200, &json!({"code":0,"stopped":ok})).await;
     }
+    if let Some(rest) = path.strip_prefix("/api/proxy/pull/info/") {
+        let id = rest.split('/').next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        return match crate::pull_proxy::get(id) {
+            Some(p) => respond_json(&mut socket, 200, &json!({"code":0,"data":p})).await,
+            None => respond_text(&mut socket, 404, "text/plain", "not found").await,
+        };
+    }
+    if let Some(rest) = path.strip_prefix("/api/record/info/") {
+        let id = rest.split('/').next().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+        let rec = crate::meta_db::global().and_then(|db| db.get_record(id).ok().flatten());
+        return match rec {
+            Some((id, stream, file, kind, start, end, size)) => respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"data":{"id":id,"stream":stream,"path":file,"type":kind,"start":start,"end":end,"duration":end.saturating_sub(start),"size":size}}),
+            )
+            .await,
+            None => respond_text(&mut socket, 404, "text/plain", "not found").await,
+        };
+    }
     if path == "/api/stream/list" {
         let list = state.streams.list();
         return respond_json(
@@ -961,7 +981,10 @@ where
             let list = state.streams.list();
             let subscribers: u64 = list.iter().map(|s| s["subscribers"].as_u64().unwrap_or(0)).sum();
             let bytes: u64 = list.iter().map(|s| s["bytes"].as_u64().unwrap_or(0)).sum();
-            json!({"code":0,"data":{"streams":list.len(),"subscribers":subscribers,"bytes":bytes}})
+            let pull_proxies = crate::pull_proxy::list().len();
+            let records = crate::meta_db::global().and_then(|db| db.list_records().ok()).map(|r| r.len()).unwrap_or(0);
+            let alarms = crate::alarms::list().len();
+            json!({"code":0,"data":{"streams":list.len(),"subscribers":subscribers,"bytes":bytes,"pull_proxies":pull_proxies,"records":records,"alarms":alarms}})
         }
         "/api/streams" => json!({"code":0,"data":{"streams":state.streams.list()}}),
         "/api/admin/overview" => {

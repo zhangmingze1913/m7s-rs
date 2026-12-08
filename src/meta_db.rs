@@ -275,6 +275,28 @@ impl MetaDb {
             .map_err(|e| e.to_string())?;
         Ok(path)
     }
+    pub fn get_record(&self, id: i64) -> Result<Option<RecordRow>, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let row = c
+            .query_row(
+                "SELECT id,stream_path,file_path,type,start_ms,end_ms,size FROM m7s_records WHERE id=?1",
+                [id],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, i64>(4)? as u64,
+                        r.get::<_, i64>(5)? as u64,
+                        r.get::<_, i64>(6)? as u64,
+                    ))
+                },
+            )
+            .ok();
+        Ok(row)
+    }
+
     pub fn insert_alarm(
         &self,
         time_ms: u64,
