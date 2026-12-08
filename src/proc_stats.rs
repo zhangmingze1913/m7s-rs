@@ -40,7 +40,38 @@ pub fn threads() -> Option<u64> {
     {
         status_field("Threads:")
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+            if snap.is_null() {
+                return None;
+            }
+            let mut entry: THREADENTRY32 = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+            let pid = GetCurrentProcessId();
+            let mut count = 0u64;
+            if Thread32First(snap, &mut entry) != 0 {
+                loop {
+                    if entry.th32OwnerProcessID == pid {
+                        count += 1;
+                    }
+                    entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+                    if Thread32Next(snap, &mut entry) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+            Some(count)
+        }
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         None
     }

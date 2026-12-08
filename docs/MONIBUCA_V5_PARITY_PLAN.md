@@ -2173,3 +2173,17 @@ GetProcessMemoryInfo(GetCurrentProcess())
 ```
 
 threads 仍仅 Linux 可用。
+### Windows threads 指标
+
+使用 ToolHelp32 快照统计当前进程线程数：
+
+```text
+CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD)
+Thread32First/Next
+```
+
+实测 `/api/sysinfo`：
+
+```json
+{"rss_mb":12.88,"threads":8}
+```
