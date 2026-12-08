@@ -1497,3 +1497,16 @@ cpu=0.44s rss=65.9MiB
 因此空闲流 subscribers 可能暂时保留旧值；真实有数据流会正常归零。
 
 新增 Hub 2s sweeper 尝试 flush 检测断开，但对已关闭无写 socket 可能不生效。
+### 10K 流 + 10K 观众（debug 流，release）
+
+```text
+created 10000 streams in 4.1s
+viewers=10000 ok=10000 failed=0
+cpu=4s rss=582.7MiB
+```
+
+说明：
+
+- 10K 流注册与 10K 观众连接均通过；
+- debug 流无媒体数据，Hub 无 tag 时无法及时检测客户端断开，
+  所以 subscribers 仍显示 10000（已知限制，真实数据流会归零）。
