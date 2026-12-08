@@ -514,7 +514,20 @@ where
         return respond_json(&mut socket, 200, &json!({"code":0,"stopped":ok})).await;
     }
     if path == "/api/proxy/push/list" {
-        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::push_proxy::list()}})).await;
+        let stats = crate::push_proxy::sample(&state.streams);
+        let list: Vec<_> = crate::push_proxy::list()
+            .into_iter()
+            .map(|p| {
+                let mut v = serde_json::to_value(&p).unwrap_or_default();
+                if let Some((bytes, subscribers, kbps)) = stats.get(&p.id) {
+                    v["bytes"] = json!(bytes);
+                    v["subscribers"] = json!(subscribers);
+                    v["bitrate_kbps"] = json!(kbps);
+                }
+                v
+            })
+            .collect();
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
     }
     if path == "/api/proxy/push/start" {
         if method != "POST" {
@@ -529,7 +542,7 @@ where
         if url.is_empty() {
             return respond_text(&mut socket, 400, "text/plain", "url required").await;
         }
-        return match crate::push_proxy::start(&state.streams, app, name, url) {
+        return match crate::push_proxy::start(state.streams.clone(), app, name, url) {
             Some(id) => respond_json(&mut socket, 200, &json!({"code":0,"id":id})).await,
             None => respond_text(&mut socket, 404, "text/plain", "stream not found").await,
         };

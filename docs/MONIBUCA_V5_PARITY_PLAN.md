@@ -894,3 +894,17 @@ streams: live/deep 已创建，subscribers=1
 ```
 
 （列表当时仍显示 waiting，已补状态更新代码。）
+### P0-4 推流代理观测
+
+`/api/proxy/push/list` 增加：
+
+```text
+bytes / subscribers / bitrate_kbps
+```
+
+实测：
+
+```text
+第一次 bitrate_kbps=0  bytes=4090
+第二次 bitrate_kbps=6  bytes=5810
+```
