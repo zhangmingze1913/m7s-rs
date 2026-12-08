@@ -1891,3 +1891,21 @@ cpu=19.53s
 ```
 
 结论：release 下 10K 真实 RTMP 推流通过。
+### MCP 工具扩展
+
+新增 tools：
+
+```text
+pause_stream
+resume_stream
+get_config
+stop_record
+```
+
+实测：
+
+```text
+tools/list -> 20 tools
+pause_stream live/test -> {"paused":true}
+get_config -> 脱敏配置 JSON
+```

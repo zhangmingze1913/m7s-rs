@@ -1258,6 +1258,10 @@ where
                 {"name":"delete_record","description":"Delete a recording by catalog id","inputSchema":{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}},
                 {"name":"cleanup_records","description":"Delete recordings older than N days","inputSchema":{"type":"object","properties":{"days":{"type":"number"}}}},
                 {"name":"arming","description":"Enable/disable alarms","inputSchema":{"type":"object","properties":{"enabled":{"type":"boolean"}},"required":["enabled"]}},
+                {"name":"pause_stream","description":"Pause a stream","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}},
+                {"name":"resume_stream","description":"Resume a stream","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}},
+                {"name":"get_config","description":"Get redacted configuration","inputSchema":{"type":"object","properties":{}}},
+                {"name":"stop_record","description":"Stop a recording job","inputSchema":{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}},
                 {"name":"start_record","description":"Start fMP4 recording for a stream","inputSchema":{"type":"object","properties":{"stream":{"type":"string"},"secs":{"type":"number"}},"required":["stream"]}}
             ]}),
             "tools/call" => {
@@ -1381,6 +1385,28 @@ where
                             let id = crate::mp4::start_fmp4(state.streams.clone(), app.to_string(), name.to_string(), secs, true);
                             json!({"record_id":id})
                         }
+                    }
+                    "list_streams" => json!({"streams":state.streams.list()}),
+                    "pause_stream" => {
+                        let path = arg("path");
+                        let (app, name) = path.split_once('/').unwrap_or(("", ""));
+                        match state.streams.get(app, name) {
+                            Some(s) => { s.pause(); json!({"paused":true,"path":path}) }
+                            None => json!({"error":"not found"}),
+                        }
+                    }
+                    "resume_stream" => {
+                        let path = arg("path");
+                        let (app, name) = path.split_once('/').unwrap_or(("", ""));
+                        match state.streams.get(app, name) {
+                            Some(s) => { s.resume(); json!({"paused":false,"path":path}) }
+                            None => json!({"error":"not found"}),
+                        }
+                    }
+                    "get_config" => crate::config_value(),
+                    "stop_record" => {
+                        let id = args.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+                        json!({"stopped":crate::mp4::stop_job(id) || crate::mp4::stop_hls(id)})
                     }
                     _ => json!({"error":"unknown tool"}),
                 };
