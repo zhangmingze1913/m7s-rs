@@ -151,6 +151,52 @@ pub async fn record(app: &str, name: &str, secs: u32) -> Result<PathBuf, String>
     Ok(path)
 }
 
+/// Native FLV recording (no ffmpeg).
+pub async fn record_flv(
+    streams: &crate::stream::StreamManager,
+    app: &str,
+    name: &str,
+    secs: u32,
+) -> Result<PathBuf, String> {
+    use std::io::Write;
+    use tokio::time::{Duration, Instant, timeout};
+    let stream = streams.get(app, name).ok_or_else(|| "stream not found".to_string())?;
+    let (cache, mut rx) = stream.subscribe();
+    let path = PathBuf::from(format!("data/flv/{app}_{name}_{}.flv", crate::time::now_ms()));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+    file.write_all(&crate::flv::flv_header(true, true)).map_err(|e| e.to_string())?;
+    for tag in &cache {
+        file.write_all(&tag.to_bytes()).map_err(|e| e.to_string())?;
+    }
+    let deadline = Instant::now() + Duration::from_secs(secs.clamp(1, 3600) as u64);
+    while Instant::now() < deadline {
+        match timeout(Duration::from_millis(200), rx.recv()).await {
+            Ok(Ok(tag)) => {
+                file.write_all(&tag.to_bytes()).map_err(|e| e.to_string())?;
+            }
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
+            _ => {}
+        }
+    }
+    file.flush().map_err(|e| e.to_string())?;
+    stream.leave();
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    if let Some(db) = crate::meta_db::global() {
+        let _ = db.insert_record(
+            &format!("{app}/{name}"),
+            &path.display().to_string(),
+            "flv",
+            crate::time::now_ms() as u64 - secs as u64 * 1000,
+            crate::time::now_ms() as u64,
+            size,
+        );
+    }
+    Ok(path)
+}
+
 /// Native fMP4 recording from the live FLV tag stream (no ffmpeg/RTSP loop).
 pub async fn record_fmp4(
     streams: &crate::stream::StreamManager,

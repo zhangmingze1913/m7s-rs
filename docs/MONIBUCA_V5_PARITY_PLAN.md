@@ -908,3 +908,23 @@ bytes / subscribers / bitrate_kbps
 第一次 bitrate_kbps=0  bytes=4090
 第二次 bitrate_kbps=6  bytes=5810
 ```
+### P0-3 原生 FLV 录制
+
+新增：
+
+```text
+POST /api/record/flv/{app}/{name}?secs=N
+```
+
+- 订阅 Stream，写 FLV header；
+- cache + 实时 tag 写入；
+- 落盘 `data/flv/*.flv`；
+- 写 SQLite catalog，type=flv。
+
+实测：
+
+```text
+POST secs=2 -> data/flv/live_test_*.flv
+size=2691 magic=FLV
+record/list?type=flv -> 1 条 duration=2000
+```
