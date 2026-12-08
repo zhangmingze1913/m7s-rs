@@ -1428,3 +1428,33 @@ file: enabled=false dir="data/rec2"
 push live/test -> rtmp://127.0.0.1:1935/live/keypush?key=abc
 stream live/keypush 已创建
 ```
+## 性能回归测试 + 订阅计数修复（2026-12-09）
+
+release 构建后运行 loadgen：
+
+```text
+1000 viewers ok=1000 failed=0
+```
+
+发现 `/api/summary` subscribers 出现 u64 下溢：
+
+```text
+18446744073709551167
+```
+
+原因：FLV Hub 只有一个 `dispatch_reader()`（+1），但每个客户端关闭都 `leave()`（-1）。
+
+修复：
+
+- 新增 `dispatch_reader_uncounted()`；
+- Hub 使用不计数 reader；
+- 每个 client add 时 `add_subscriber()`，移除/结束时 `leave()`。
+
+复测 500 viewers：
+
+```text
+viewers=500 ok=500 failed=0
+subscribers=0
+```
+
+这是本轮性能测试发现的真实回归。

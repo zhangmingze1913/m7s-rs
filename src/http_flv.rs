@@ -193,13 +193,16 @@ const HUB_MAX_BUFFER: usize = 1 << 20;
 /// One task per stream: non-blocking writes to every viewer, with a bounded
 /// per-client buffer. A slow viewer is dropped instead of stalling the stream.
 async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<BoxWriter>) {
-    let mut reader = stream.dispatch_reader();
+    let mut reader = stream.dispatch_reader_uncounted();
     let mut clients: Vec<HubClient> = Vec::new();
     loop {
         tokio::select! {
             maybe = rx.recv() => {
                 match maybe {
-                    Some(w) => clients.push(HubClient { w, out: Vec::with_capacity(4096) }),
+                    Some(w) => {
+                        stream.add_subscriber();
+                        clients.push(HubClient { w, out: Vec::with_capacity(4096) });
+                    }
                     None => break,
                 }
             }
@@ -238,5 +241,8 @@ async fn run_hub(mut stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<
                 }
             }
         }
+    }
+    for _ in clients.drain(..) {
+        stream.leave();
     }
 }

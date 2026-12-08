@@ -201,6 +201,15 @@ impl Stream {
         self.dispatcher.subscribe(self.cache_snapshot())
     }
 
+    /// Reader for shared hubs that account subscribers per client instead.
+    pub fn dispatch_reader_uncounted(&self) -> crate::dispatcher::DispatchReader {
+        self.dispatcher.subscribe(self.cache_snapshot())
+    }
+
+    pub fn add_subscriber(&self) {
+        self.subscribers.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn ring_reader(&self) -> crate::ring::RingReader<FlvTag> {
         self.subscribers.fetch_add(1, Ordering::Relaxed);
         self.ring.subscribe()
