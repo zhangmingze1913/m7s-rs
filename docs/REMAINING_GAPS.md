@@ -84,3 +84,17 @@ exit=0
 
 仍有一个 B 帧 PTS/DTS 顺序 warning（缺少 ctts），但文件可解码。
 H265 MP4/HLS 尚未接线。
+## Linux/K8s 复测阻塞（2026-12-09）
+
+- Docker 网络已恢复，可拉取镜像；
+- Dockerfile 已修正为 `rust:1.94-bookworm`；
+- 但本机 Kiri 容器运行时自动停止，docker 返回：
+
+```text
+Kiri is stopped: run `kiri start`
+```
+
+- `kiri start` 需要 Kiri 窗口/服务恢复，当前无法执行；
+- 因此 Linux/K8s 复测仍阻塞，非代码问题。
+
+Dockerfile FROM 修正已提交。
