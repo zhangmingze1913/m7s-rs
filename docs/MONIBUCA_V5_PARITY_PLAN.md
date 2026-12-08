@@ -545,3 +545,13 @@ signed   -> 200
 - 保留原有 `?key=` 平铺密钥。
 
 构建通过。
+### P0-6 签名单测
+
+新增 `signed_auth` 单测：
+
+```text
+md5_signature_roundtrip  通过
+expired_rejected         通过
+```
+
+覆盖：正确/错误 key、错误 path、过期。

@@ -48,3 +48,25 @@ pub fn check_query(key: &str, stream_path: &str, target: &str) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn md5_signature_roundtrip() {
+        let expire = crate::time::now_ms() as u64 / 1000 + 60;
+        let secret = sign("key", "live/test", expire);
+        assert_eq!(secret.len(), 32);
+        assert!(check("key", "live/test", &format!("{expire:x}"), &secret));
+        assert!(!check("other", "live/test", &format!("{expire:x}"), &secret));
+        assert!(!check("key", "live/other", &format!("{expire:x}"), &secret));
+    }
+
+    #[test]
+    fn expired_rejected() {
+        let expire = 1u64;
+        let secret = sign("key", "live/test", expire);
+        assert!(!check("key", "live/test", "1", &secret));
+    }
+}
