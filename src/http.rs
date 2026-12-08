@@ -191,6 +191,12 @@ where
         .await;
     }
     // --- Streaming routes are handled before the JSON route match. ---
+    if let Some(rest) = path
+        .strip_prefix("/api/stream/annexb/")
+        .or_else(|| path.strip_prefix("/annexb/"))
+    {
+        return serve_annexb(&mut socket, &state, rest).await;
+    }
     if let Some((app, name)) = parse_flv_path(path) {
         if role == "tenant" {
             if app != caller {
@@ -1651,6 +1657,81 @@ fn http_sndbuf() -> usize {
             .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(64 * 1024)
     })
+}
+
+async fn serve_annexb<S>(socket: &mut S, state: &AppState, rest: &str) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    let path = rest.split('?').next().unwrap_or(rest);
+    let Some((app, name)) = path.split_once('/') else {
+        return respond_text(socket, 404, "text/plain", "stream not found").await;
+    };
+    let Some(stream) = state.streams.get(app, name) else {
+        return respond_text(socket, 404, "text/plain", "stream not found").await;
+    };
+    let tags = stream.cache_snapshot();
+    let mut out = Vec::new();
+    if let Some(config) = tags
+        .iter()
+        .find(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 0)
+    {
+        append_avcc_config(&config.data[5..], &mut out);
+    }
+    if let Some(frame) = tags.iter().rev().find(|t| {
+        t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 1 && t.data[0] >> 4 == 1
+    }) {
+        out.extend_from_slice(&m7s_codec::avcc_to_annexb(&frame.data[5..]));
+    }
+    if out.is_empty() {
+        return respond_text(socket, 404, "text/plain", "no keyframe").await;
+    }
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        out.len()
+    );
+    socket.write_all(header.as_bytes()).await?;
+    socket.write_all(&out).await?;
+    Ok(())
+}
+
+fn append_avcc_config(avcc: &[u8], out: &mut Vec<u8>) {
+    if avcc.len() < 7 {
+        return;
+    }
+    let mut i = 6usize;
+    let sps = (avcc[5] & 0x1f) as usize;
+    for _ in 0..sps {
+        if i + 2 > avcc.len() {
+            return;
+        }
+        let n = u16::from_be_bytes([avcc[i], avcc[i + 1]]) as usize;
+        i += 2;
+        if i + n > avcc.len() {
+            return;
+        }
+        out.extend_from_slice(&[0, 0, 0, 1]);
+        out.extend_from_slice(&avcc[i..i + n]);
+        i += n;
+    }
+    if i >= avcc.len() {
+        return;
+    }
+    let pps = avcc[i] as usize;
+    i += 1;
+    for _ in 0..pps {
+        if i + 2 > avcc.len() {
+            return;
+        }
+        let n = u16::from_be_bytes([avcc[i], avcc[i + 1]]) as usize;
+        i += 2;
+        if i + n > avcc.len() {
+            return;
+        }
+        out.extend_from_slice(&[0, 0, 0, 1]);
+        out.extend_from_slice(&avcc[i..i + n]);
+        i += n;
+    }
 }
 
 const DASHBOARD_HTML: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>m7s dashboard</title><style>body{font-family:system-ui;margin:2rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:.4rem;text-align:left}</style></head><body><h1>m7s dashboard</h1><p id="summary">loading...</p><table><thead><tr><th>app</th><th>name</th><th>subscribers</th><th>bytes</th><th>p99 us</th></tr></thead><tbody id="rows"></tbody></table><script>async function load(){const r=await fetch('/api/streams');const j=await r.json();const s=(j.data&&j.data.streams)||[];const subs=s.reduce((a,x)=>a+(x.subscribers||0),0);document.getElementById('summary').textContent=`streams=${s.length} subscribers=${subs}`;document.getElementById('rows').innerHTML=s.map(x=>`<tr><td>${x.app}</td><td>${x.name}</td><td>${x.subscribers}</td><td>${x.bytes}</td><td>${x.latency_p99_us||0}</td></tr>`).join('')}load();setInterval(load,5000);const es=new EventSource('/events');es.onmessage=(e)=>{const j=JSON.parse(e.data);document.getElementById('summary').textContent='streams='+j.streams+' subscribers='+j.subscribers}</script></body></html>"#;
