@@ -86,6 +86,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     if let Ok(v) = std::env::var("M7S_WASM_HOT_RELOAD") {
         m7s_rs::wasm_plugin::start_watcher(v.parse().unwrap_or(5));
     }
+    m7s_rs::webhook::start();
     let streams = StreamManager::new(cfg.server.gop_cache);
     let cluster = Cluster::new(cfg.cluster.clone(), streams.clone());
     let hls = HlsManager::new(streams.clone(), cfg.hls.clone());

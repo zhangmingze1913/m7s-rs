@@ -1,0 +1,67 @@
+//! Optional webhook forwarder for stream lifecycle events.
+//!
+//! Set `M7S_WEBHOOK_URL=http://host:port/path`; every event is POSTed as JSON.
+//! Failures are logged and dropped (no unbounded queue).
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::time::Duration;
+
+fn post(url: &str, body: &str) -> Result<u16, String> {
+    let rest = url.strip_prefix("http://").ok_or("only http://")?;
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = if host.contains(':') {
+        host.to_string()
+    } else {
+        format!("{host}:80")
+    };
+    let mut stream = TcpStream::connect(&host).map_err(|e| e.to_string())?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    stream.set_write_timeout(Some(Duration::from_secs(5))).ok();
+    let req = format!(
+        "POST /{path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    stream.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    let head = String::from_utf8_lossy(&buf);
+    let status = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    Ok(status)
+}
+
+pub fn start() {
+    let Ok(url) = std::env::var("M7S_WEBHOOK_URL") else {
+        return;
+    };
+    if url.is_empty() {
+        return;
+    }
+    tokio::spawn(async move {
+        let mut rx = crate::events::subscribe();
+        loop {
+            match rx.recv().await {
+                Ok(event) => {
+                    let body = serde_json::json!({
+                        "event": event,
+                        "time": crate::time::now_ms(),
+                    })
+                    .to_string();
+                    let url = url.clone();
+                    tokio::task::spawn_blocking(move || {
+                        if let Err(e) = post(&url, &body) {
+                            log::warn!("webhook failed: {e}");
+                        }
+                    });
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+    });
+}

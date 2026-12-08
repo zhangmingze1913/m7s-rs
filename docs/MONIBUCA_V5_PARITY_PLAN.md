@@ -431,3 +431,22 @@ id=1 duration=3142 size=6250
 id=2 duration=2323 size=3145
 total=2（283ms 尾片被丢弃）
 ```
+### P0-5 Webhook 事件转发
+
+新增 `src/webhook.rs`，启动时读取：
+
+```text
+M7S_WEBHOOK_URL=http://host:port/path
+```
+
+- 订阅 `events::bus`；
+- 每个事件 POST JSON；
+- 失败只记录，不阻塞事件总线。
+
+实测本地 HTTP sink：
+
+```json
+{"event":"stream.created live/test","time":1796748989062}
+```
+
+仍缺：重试队列、签名、15 种 hook 类型、告警表。
