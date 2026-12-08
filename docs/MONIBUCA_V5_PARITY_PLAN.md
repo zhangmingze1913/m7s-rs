@@ -1199,3 +1199,19 @@ summary / list_records / list_proxies / list_alarms / stop_stream
 ```json
 {"alarms":0,"pull_proxies":0,"push_proxies":0,"streams":1,"subscribers":0}
 ```
+### P0-2 MCP 写操作工具
+
+新增：
+
+```text
+start_pull / stop_pull
+start_push / stop_push
+delete_record / cleanup_records
+arming
+```
+
+实测 arming(false)：
+
+```json
+{"armed":false}
+```

@@ -998,6 +998,13 @@ where
                 {"name":"list_proxies","description":"List pull and push proxies","inputSchema":{"type":"object","properties":{}}},
                 {"name":"list_alarms","description":"List alarms","inputSchema":{"type":"object","properties":{}}},
                 {"name":"stop_stream","description":"Remove a stream","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}},
+                {"name":"start_pull","description":"Start RTSP pull proxy","inputSchema":{"type":"object","properties":{"stream":{"type":"string"},"url":{"type":"string"},"idle":{"type":"number"},"record":{"type":"boolean"}},"required":["stream","url"]}},
+                {"name":"stop_pull","description":"Stop RTSP pull proxy","inputSchema":{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}},
+                {"name":"start_push","description":"Start RTMP push proxy","inputSchema":{"type":"object","properties":{"stream":{"type":"string"},"url":{"type":"string"}},"required":["stream","url"]}},
+                {"name":"stop_push","description":"Stop RTMP push proxy","inputSchema":{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}},
+                {"name":"delete_record","description":"Delete a recording by catalog id","inputSchema":{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}},
+                {"name":"cleanup_records","description":"Delete recordings older than N days","inputSchema":{"type":"object","properties":{"days":{"type":"number"}}}},
+                {"name":"arming","description":"Enable/disable alarms","inputSchema":{"type":"object","properties":{"enabled":{"type":"boolean"}},"required":["enabled"]}},
                 {"name":"start_record","description":"Start fMP4 recording for a stream","inputSchema":{"type":"object","properties":{"stream":{"type":"string"},"secs":{"type":"number"}},"required":["stream"]}}
             ]}),
             "tools/call" => {
@@ -1047,6 +1054,69 @@ where
                         let path = arg("path");
                         let (app, name) = path.split_once('/').unwrap_or(("", ""));
                         json!({"removed":state.streams.remove(app, name)})
+                    }
+                    "start_pull" => {
+                        let stream = arg("stream");
+                        let url = arg("url");
+                        let (app, name) = stream.split_once('/').unwrap_or(("", ""));
+                        if app.is_empty() || url.is_empty() {
+                            json!({"error":"stream/url required"})
+                        } else {
+                            let idle = args.get("idle").and_then(|v| v.as_u64()).unwrap_or(0);
+                            let record = args.get("record").and_then(|v| v.as_bool()).unwrap_or(false);
+                            let id = crate::pull_proxy::start(state.streams.clone(), app.to_string(), name.to_string(), url.to_string(), record, idle);
+                            json!({"proxy_id":id})
+                        }
+                    }
+                    "stop_pull" => {
+                        let id = args.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+                        json!({"stopped":crate::pull_proxy::stop(id, &state.streams)})
+                    }
+                    "start_push" => {
+                        let stream = arg("stream");
+                        let url = arg("url");
+                        let (app, name) = stream.split_once('/').unwrap_or(("", ""));
+                        if app.is_empty() || url.is_empty() {
+                            json!({"error":"stream/url required"})
+                        } else {
+                            json!({"proxy_id":crate::push_proxy::start(state.streams.clone(), app, name, url)})
+                        }
+                    }
+                    "stop_push" => {
+                        let id = args.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+                        json!({"stopped":crate::push_proxy::stop(id)})
+                    }
+                    "delete_record" => {
+                        let id = args.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+                        let mut removed = false;
+                        if let Some(db) = crate::meta_db::global() {
+                            if let Ok(Some(file)) = db.delete_record(id) {
+                                removed = std::fs::remove_file(&file).is_ok();
+                            }
+                        }
+                        json!({"removed":removed})
+                    }
+                    "cleanup_records" => {
+                        let days = args.get("days").and_then(|v| v.as_u64()).unwrap_or(7);
+                        let cutoff = (crate::time::now_ms() as u64).saturating_sub(days.saturating_mul(86_400_000));
+                        let mut removed = 0;
+                        if let Some(db) = crate::meta_db::global() {
+                            if let Ok(rows) = db.list_records() {
+                                for (id, _, file, _, start, _, _) in rows {
+                                    if start < cutoff {
+                                        let _ = std::fs::remove_file(&file);
+                                        let _ = db.delete_record(id);
+                                        removed += 1;
+                                    }
+                                }
+                            }
+                        }
+                        json!({"removed":removed,"days":days})
+                    }
+                    "arming" => {
+                        let enabled = args.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+                        crate::alarms::arm(enabled);
+                        json!({"armed":crate::alarms::armed()})
                     }
                     "start_record" => {
                         let path = arg("stream");
