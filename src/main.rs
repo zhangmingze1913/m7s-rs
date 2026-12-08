@@ -169,6 +169,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             cfg.gb28181.media_port,
             ctx.clone(),
         );
+        m7s_rs::set_gb_state(state.clone());
         tokio::spawn(async move {
             if let Err(e) = gb28181::run(socket, state).await {
                 log::error!("GB28181 stopped: {e:#}");

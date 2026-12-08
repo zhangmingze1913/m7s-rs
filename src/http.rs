@@ -520,6 +520,12 @@ where
             None => respond_text(&mut socket, 404, "text/plain", "not found").await,
         };
     }
+    if path == "/api/device/list" || path == "/api/device/gb28181/list" {
+        return match crate::gb_state() {
+            Some(state) => respond_json(&mut socket, 200, &json!({"code":0,"data":state.devices_json()})).await,
+            None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"devices":[]}})).await,
+        };
+    }
     if path == "/api/stream/list" {
         let list = state.streams.list();
         return respond_json(

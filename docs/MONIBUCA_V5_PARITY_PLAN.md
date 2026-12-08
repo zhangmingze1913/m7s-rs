@@ -643,3 +643,18 @@ GET /api/proxy/pull/list -> []
 summary -> streams/subscribers/bytes/pull_proxies/records/alarms
 info 999 -> 404
 ```
+### P0-4/设备 API 首版
+
+- 新增全局 `gb_state()`，GB28181 启动时注册；
+- `GET /api/device/list`
+- `GET /api/device/gb28181/list`
+
+返回已注册设备 id/contact/expires。
+
+实测（无设备）：
+
+```json
+{"code":0,"data":{"devices":[]}}
+```
+
+仍缺：ONVIF 设备表、设备增删改、通道、PTZ API。
