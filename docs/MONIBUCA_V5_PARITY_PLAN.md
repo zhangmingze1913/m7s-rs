@@ -744,3 +744,19 @@ GET /api/config/yaml/all（当前返回 JSON）
 - 实测 hls 节返回 enabled/segment_secs 等。
 
 仍缺：YAML 序列化、写配置/热更新、敏感字段脱敏。
+### P0-1 配置 YAML + 脱敏
+
+- 增加 `serde_yaml`；
+- `/api/config/yaml/all` 返回真正 YAML；
+- `auth.api_token` / `auth.publish_key` / `gb28181.password` / `hls.key`
+  非空时显示为 `***`。
+
+实测 YAML 首行：
+
+```yaml
+auth:
+  api_token: ''
+  publish_key: ''
+cluster:
+  ...
+```

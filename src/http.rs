@@ -622,7 +622,13 @@ where
             Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
         };
     }
-    if path == "/api/config/json/all" || path == "/api/config/yaml/all" {
+    if path == "/api/config/yaml/all" {
+        if role != "admin" && role != "api-token" {
+            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+        }
+        return respond_text(&mut socket, 200, "application/yaml", &crate::config_yaml()).await;
+    }
+    if path == "/api/config/json/all" {
         if role != "admin" && role != "api-token" {
             return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
         }

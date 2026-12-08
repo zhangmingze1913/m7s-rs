@@ -47,10 +47,27 @@ pub fn set_config(cfg: crate::config::Config) {
 }
 
 pub fn config_value() -> serde_json::Value {
-    CONFIG
+    let mut v = CONFIG
         .get()
         .and_then(|c| serde_json::to_value(c).ok())
-        .unwrap_or_else(|| serde_json::json!({}))
+        .unwrap_or_else(|| serde_json::json!({}));
+    for path in [
+        ["auth", "api_token"],
+        ["auth", "publish_key"],
+        ["gb28181", "password"],
+        ["hls", "key"],
+    ] {
+        if let Some(obj) = v.get_mut(path[0]).and_then(|v| v.as_object_mut()) {
+            if obj.get(path[1]).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()) {
+                obj.insert(path[1].to_string(), serde_json::json!("***"));
+            }
+        }
+    }
+    v
+}
+
+pub fn config_yaml() -> String {
+    serde_yaml::to_string(&config_value()).unwrap_or_default()
 }
 
 static GB_STATE: std::sync::OnceLock<std::sync::Arc<gb28181::GbState>> = std::sync::OnceLock::new();
