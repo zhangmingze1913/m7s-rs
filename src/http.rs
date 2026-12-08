@@ -526,6 +526,53 @@ where
             None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"devices":[]}})).await,
         };
     }
+    if path == "/api/onvif/device/list" {
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::onvif_api::list()}})).await;
+    }
+    if path == "/api/onvif/device/add" || path == "/api/onvif/device/remove" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let endpoint = q.split('&').find_map(|kv| kv.strip_prefix("endpoint=")).unwrap_or("");
+        let ok = if path.ends_with("/add") {
+            crate::onvif_api::add(
+                endpoint,
+                q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or(""),
+                q.split('&').find_map(|kv| kv.strip_prefix("password=")).unwrap_or(""),
+            )
+        } else {
+            crate::onvif_api::remove(endpoint)
+        };
+        return respond_json(&mut socket, 200, &json!({"code":0,"ok":ok})).await;
+    }
+    if path == "/api/onvif/stream" {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let endpoint = q.split('&').find_map(|kv| kv.strip_prefix("endpoint=")).unwrap_or("");
+        let profile = q.split('&').find_map(|kv| kv.strip_prefix("profile=")).unwrap_or("profile1");
+        let Some(client) = crate::onvif_api::client(endpoint) else {
+            return respond_text(&mut socket, 404, "text/plain", "device not found").await;
+        };
+        return match client.get_stream_uri(profile).await {
+            Ok(uri) => respond_json(&mut socket, 200, &json!({"code":0,"uri":uri})).await,
+            Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
+        };
+    }
+    if path == "/api/onvif/ptz" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let endpoint = q.split('&').find_map(|kv| kv.strip_prefix("endpoint=")).unwrap_or("");
+        let num = |k: &str| q.split('&').find_map(|kv| kv.strip_prefix(k)).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+        let Some(client) = crate::onvif_api::client(endpoint) else {
+            return respond_text(&mut socket, 404, "text/plain", "device not found").await;
+        };
+        return match client.continuous_move(num("x="), num("y="), num("zoom=")).await {
+            Ok(_) => respond_json(&mut socket, 200, &json!({"code":0})).await,
+            Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
+        };
+    }
     if path == "/api/stream/list" {
         let list = state.streams.list();
         return respond_json(

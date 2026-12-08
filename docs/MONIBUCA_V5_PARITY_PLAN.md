@@ -658,3 +658,26 @@ info 999 -> 404
 ```
 
 仍缺：ONVIF 设备表、设备增删改、通道、PTZ API。
+### P0-4 ONVIF 设备 API
+
+新增：
+
+```text
+GET  /api/onvif/device/list
+POST /api/onvif/device/add?endpoint=&user=&password=
+POST /api/onvif/device/remove?endpoint=
+GET  /api/onvif/stream?endpoint=&profile=
+POST /api/onvif/ptz?endpoint=&x=&y=&zoom=
+```
+
+- 进程内 ONVIF 设备表（endpoint/user/added，密码不序列化）；
+- stream 调 GetStreamUri；
+- ptz 调 ContinuousMove。
+
+实测：
+
+```text
+add -> ok=true
+list -> endpoint/user
+remove -> ok=true
+```
