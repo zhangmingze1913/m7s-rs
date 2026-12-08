@@ -2007,3 +2007,6 @@ plugins:: 3 passed
 ```text
 cargo test -p m7s-rs --tests  全部通过
 ```
+## 剩余差距计划
+
+新增 `docs/REMAINING_GAPS.md`：P0/P1/P2 缺口、验收标准与建议顺序。
