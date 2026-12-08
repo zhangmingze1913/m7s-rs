@@ -1274,3 +1274,18 @@ test transcode v4l2 webrtc webtransport
 - module 字段为真实 `m7s-plugin-*`；
 - enabled/disabled 逻辑保留；
 - 单测 `plugins::tests` 3 passed。
+### P0-4 SIP ACK/Bye 状态机（环回验证）
+
+- `send_invite` 收到 200 OK 后：
+  - 解析 Contact/From/To/Call-ID；
+  - 发送 ACK；
+  - 保存 InviteDialog；
+- 新增 `send_bye(device_id)` 发送 BYE 并清理 dialog；
+- API `POST /api/gb28181/bye?device=`。
+
+测试 `invite_sends_sdp_with_digest` 扩展：
+
+```text
+INVITE -> 401 -> INVITE+Digest -> 200 OK -> ACK -> BYE
+30 passed
+```

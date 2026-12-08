@@ -58,7 +58,17 @@ pub struct GbState {
     playback: RwLock<PlaybackState>,
     last_invite: RwLock<String>,
     playback_target: RwLock<Option<std::net::SocketAddr>>,
+    dialogs: RwLock<HashMap<String, InviteDialog>>,
     context: Option<m7s_sdk::EngineContext>,
+}
+
+#[derive(Debug, Clone)]
+pub struct InviteDialog {
+    pub contact: String,
+    pub from: String,
+    pub to: String,
+    pub call_id: String,
+    pub from_tag: String,
 }
 
 impl GbState {
@@ -81,6 +91,7 @@ impl GbState {
             playback: RwLock::new(PlaybackState::default()),
             last_invite: RwLock::new(String::new()),
             playback_target: RwLock::new(None),
+            dialogs: RwLock::new(HashMap::new()),
             context: None,
         })
     }
@@ -132,7 +143,7 @@ impl GbState {
         Ok(())
     }
 
-    /// Send an INVITE for a live PS/RTP stream (no digest auth yet).
+    /// Send an INVITE for a live PS/RTP stream, ACK a 200 response and remember the dialog.
     pub async fn send_invite(&self, device_id: &str, stream: &str) -> Result<()> {
         let local = std::env::var("M7S_GB_LOCAL_IP").unwrap_or_else(|_| "127.0.0.1".to_string());
         let sdp = format!(
@@ -141,12 +152,72 @@ impl GbState {
             self.media_port,
             stream.split('@').last().unwrap_or("0000000001")
         );
-        self.send_sip(device_id, "INVITE", "application/sdp", &sdp).await?;
+        let resp = self.send_sip_resp(device_id, "INVITE", "application/sdp", &sdp).await?;
         *self.last_invite.write().unwrap_or_else(|e| e.into_inner()) = "Live".to_string();
+        let Some(resp) = resp else { return Ok(()) };
+        if !resp.lines().next().unwrap_or("").contains(" 200 ") {
+            return Ok(());
+        }
+        let contact = header_value(&resp, "Contact")
+            .or_else(|| {
+                self.devices
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(device_id)
+                    .map(|d| d.contact.clone())
+            })
+            .ok_or_else(|| anyhow::anyhow!("no contact"))?;
+        let from = header_value(&resp, "From").unwrap_or_default();
+        let to = header_value(&resp, "To").unwrap_or_default();
+        let call_id = header_value(&resp, "Call-ID").unwrap_or_default();
+        let from_tag = from
+            .split(";tag=")
+            .nth(1)
+            .map(|s| s.split(';').next().unwrap_or(s).to_string())
+            .unwrap_or_default();
+        let addr = parse_sip_addr(&contact).ok_or_else(|| anyhow::anyhow!("bad contact"))?;
+        let socket = UdpSocket::bind("0.0.0.0:0").await?;
+        let ack = format!(
+            "ACK {contact} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch=z9hG4bK{}\r\nFrom: {from}\r\nTo: {to}\r\nCall-ID: {call_id}\r\nCSeq: 2 ACK\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n",
+            socket.local_addr()?,
+            now_ms()
+        );
+        socket.send_to(ack.as_bytes(), addr).await?;
+        self.dialogs
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(device_id.to_string(), InviteDialog { contact, from, to, call_id, from_tag });
+        Ok(())
+    }
+
+    /// Send BYE for the remembered dialog.
+    pub async fn send_bye(&self, device_id: &str) -> Result<()> {
+        let dialog = self
+            .dialogs
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(device_id)
+            .ok_or_else(|| anyhow::anyhow!("no invite dialog"))?;
+        let addr = parse_sip_addr(&dialog.contact).ok_or_else(|| anyhow::anyhow!("bad contact"))?;
+        let socket = UdpSocket::bind("0.0.0.0:0").await?;
+        let bye = format!(
+            "BYE {} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch=z9hG4bK{}\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: 3 BYE\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n",
+            dialog.contact,
+            socket.local_addr()?,
+            now_ms(),
+            dialog.from,
+            dialog.to,
+            dialog.call_id
+        );
+        socket.send_to(bye.as_bytes(), addr).await?;
         Ok(())
     }
 
     async fn send_sip(&self, device_id: &str, method: &str, ctype: &str, body: &str) -> Result<()> {
+        self.send_sip_resp(device_id, method, ctype, body).await.map(|_| ())
+    }
+
+    async fn send_sip_resp(&self, device_id: &str, method: &str, ctype: &str, body: &str) -> Result<Option<String>> {
         let contact = {
             let devices = self.devices.read().unwrap_or_else(|e| e.into_inner());
             devices
@@ -158,39 +229,41 @@ impl GbState {
         let socket = UdpSocket::bind("0.0.0.0:0").await?;
         let branch = format!("z9hG4bK{}", now_ms());
         let call_id = format!("{}@{}", now_ms(), self.domain);
+        let from_tag = format!("{}", now_ms());
         let msg = format!(
-            "{method} {contact} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch}\r\nFrom: <sip:{}@{}>;tag={}\r\nTo: <{contact}>\r\nCall-ID: {call_id}\r\nCSeq: 1 {method}\r\nContent-Type: {ctype}\r\nMax-Forwards: 70\r\nContent-Length: {}\r\n\r\n{body}",
+            "{method} {contact} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch}\r\nFrom: <sip:{}@{}>;tag={from_tag}\r\nTo: <{contact}>\r\nCall-ID: {call_id}\r\nCSeq: 1 {method}\r\nContent-Type: {ctype}\r\nMax-Forwards: 70\r\nContent-Length: {}\r\n\r\n{body}",
             socket.local_addr()?,
             self.domain,
             self.domain,
-            now_ms(),
             body.len()
         );
         socket.send_to(msg.as_bytes(), addr).await?;
-        // Best-effort digest authentication: wait briefly for a 401/407 challenge.
         let mut buf = [0u8; 8192];
-        let challenge = tokio::time::timeout(std::time::Duration::from_secs(2), socket.recv_from(&mut buf))
+        let mut resp = tokio::time::timeout(std::time::Duration::from_secs(2), socket.recv_from(&mut buf))
             .await
             .ok()
             .and_then(|r| r.ok())
             .map(|(n, _)| String::from_utf8_lossy(&buf[..n]).to_string());
-        if let Some(resp) = challenge {
-            let first = resp.lines().next().unwrap_or("");
-            if first.contains(" 401 ") || first.contains(" 407 ") {
-                if let Some(auth) = self.digest_header(method, &contact, &resp, &branch, &call_id) {
+        if let Some(r) = resp.clone() {
+            if r.contains(" 401 ") || r.contains(" 407 ") {
+                if let Some(auth) = self.digest_header(method, &contact, &r, &branch, &call_id) {
                     let msg = format!(
-                        "{method} {contact} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch}\r\nFrom: <sip:{}@{}>;tag={}\r\nTo: <{contact}>\r\nCall-ID: {call_id}\r\nCSeq: 2 {method}\r\n{auth}Content-Type: {ctype}\r\nMax-Forwards: 70\r\nContent-Length: {}\r\n\r\n{body}",
+                        "{method} {contact} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch}\r\nFrom: <sip:{}@{}>;tag={from_tag}\r\nTo: <{contact}>\r\nCall-ID: {call_id}\r\nCSeq: 2 {method}\r\n{auth}Content-Type: {ctype}\r\nMax-Forwards: 70\r\nContent-Length: {}\r\n\r\n{body}",
                         socket.local_addr()?,
                         self.domain,
                         self.domain,
-                        now_ms(),
                         body.len()
                     );
                     socket.send_to(msg.as_bytes(), addr).await?;
+                    resp = tokio::time::timeout(std::time::Duration::from_secs(2), socket.recv_from(&mut buf))
+                        .await
+                        .ok()
+                        .and_then(|r| r.ok())
+                        .map(|(n, _)| String::from_utf8_lossy(&buf[..n]).to_string());
                 }
             }
         }
-        Ok(())
+        Ok(resp)
     }
 
     fn digest_header(&self, method: &str, uri: &str, response: &str, _branch: &str, _call_id: &str) -> Option<String> {
@@ -1326,6 +1399,7 @@ impl GbState {
             playback: RwLock::new(PlaybackState::default()),
             last_invite: RwLock::new(String::new()),
             playback_target: RwLock::new(None),
+            dialogs: RwLock::new(HashMap::new()),
             context: Some(ctx),
         })
     }
@@ -1335,6 +1409,17 @@ impl GbState {
     }
 }
 
+
+fn header_value(response: &str, name: &str) -> Option<String> {
+    let prefix = format!("{}:", name.to_ascii_lowercase());
+    response.lines().find_map(|l| {
+        if l.to_ascii_lowercase().starts_with(&prefix) {
+            l.split_once(':').map(|(_, v)| v.trim().to_string())
+        } else {
+            None
+        }
+    })
+}
 fn parse_sip_addr(contact: &str) -> Option<std::net::SocketAddr> {
     let contact = contact.trim().trim_start_matches('<').trim_end_matches('>');
     let rest = contact.strip_prefix("sip:")?;
@@ -1424,7 +1509,20 @@ mod invite_tests {
             let second = String::from_utf8_lossy(&buf[..n]).to_string();
             assert!(second.contains("Authorization: Digest"), "{second}");
             assert!(second.contains("m=video"));
-            let _ = send.await;
+            let call_id = header_value(&second, "Call-ID").unwrap();
+            let from = header_value(&second, "From").unwrap();
+            let to = header_value(&second, "To").unwrap();
+            let via = header_value(&second, "Via").unwrap();
+            let ok = format!("SIP/2.0 200 OK\r\nVia: {via}\r\nFrom: {from}\r\nTo: {to};tag=dev1\r\nCall-ID: {call_id}\r\nCSeq: 2 INVITE\r\nContact: <sip:34020000001320000001@{device_addr}>\r\nContent-Length: 0\r\n\r\n");
+            device.send_to(ok.as_bytes(), peer).await.unwrap();
+            let (n, _) = timeout(Duration::from_secs(3), device.recv_from(&mut buf)).await.unwrap().unwrap();
+            let ack = String::from_utf8_lossy(&buf[..n]).to_string();
+            assert!(ack.starts_with("ACK "), "{ack}");
+            send.await.unwrap().unwrap();
+            state.send_bye("34020000001320000001").await.unwrap();
+            let (n, _) = timeout(Duration::from_secs(3), device.recv_from(&mut buf)).await.unwrap().unwrap();
+            let bye = String::from_utf8_lossy(&buf[..n]).to_string();
+            assert!(bye.starts_with("BYE "), "{bye}");
         });
     }
 }

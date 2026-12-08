@@ -765,6 +765,20 @@ where
             None => respond_json(&mut socket, 200, &json!({"code":0,"last":null})).await,
         };
     }
+    if path == "/api/gb28181/bye" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let device = q.split('&').find_map(|kv| kv.strip_prefix("device=")).unwrap_or("");
+        return match crate::gb_state() {
+            Some(s) => match s.send_bye(device).await {
+                Ok(()) => respond_json(&mut socket, 200, &json!({"code":0})).await,
+                Err(e) => respond_json(&mut socket, 404, &json!({"code":404,"message":e.to_string()})).await,
+            },
+            None => respond_json(&mut socket, 400, &json!({"code":400,"message":"gb28181 disabled"})).await,
+        };
+    }
     if path == "/api/gb28181/invite" {
         if method == "POST" {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
