@@ -3582,3 +3582,17 @@ JWT / 租户 token
 ?token=secret   -> 200
 Bearer secret   -> 200
 ```
+## 租户与 token 鉴权验证（2026-12-09）
+
+```text
+POST /api/tenants/create?name=t1&token=tt&max_streams=2&max_viewers=2
+  (admin Bearer)
+-> {"created":true,"tenant":"t1"}
+
+GET /api/tenants (admin)          -> t1 可见
+GET /api/streams?token=tt         -> 200（tenant）
+GET /api/streams?token=bad        -> 401
+POST /api/tenants/create (no admin) -> 403
+```
+
+管理端/租户 token 鉴权与租户 CRUD 验证通过。
