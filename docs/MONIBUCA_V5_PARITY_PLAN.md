@@ -3313,3 +3313,13 @@ GetStreamUri         -> rtsp://127.0.0.1:8554/live/test
 ```
 
 ONVIF 服务端 Device/Media 响应验证通过（客户端侧另见 StreamUri→RTSP pull）。
+## ONVIF WS-Discovery 外部 Probe 验证（2026-12-09）
+
+向组播 `239.255.255.250:3702` 发送 WS-Discovery Probe：
+
+```text
+recv=807 bytes from=198.18.0.1:3702
+<Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/ProbeMatches
+```
+
+ONVIF WS-Discovery 组播探测与 ProbeMatches 响应验证通过。
