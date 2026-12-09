@@ -3285,3 +3285,10 @@ H264/HEVC 实时 GOP/压缩片提取为 MP4 均可解码。
 - 累计收到 3197 字节 FLV 数据。
 
 `/jessica` WebSocket-FLV 通道验证通过。
+## 全量测试（2026-12-09 最终）
+
+```text
+cargo test --workspace: 141 个测试套件，277 passed, 0 failed
+```
+
+schema v11 迁移测试同步更新。
