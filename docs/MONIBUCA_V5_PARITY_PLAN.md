@@ -3404,3 +3404,14 @@ list_streams / get_stream / system_info / summary / ...
 ```
 
 MCP HTTP JSON-RPC 工具列表与 25 个工具一致。
+## RTSP 播放编解码验证（2026-12-09）
+
+推流后 RTSP 拉流：
+
+```text
+H265: exit=0
+AV1:  exit=0
+VP9:  拉流挂起（未支持 VP9 RTP 封装）
+```
+
+RTSP H264/H265/AV1 播放通过；VP9 RTSP 列为已知缺口。

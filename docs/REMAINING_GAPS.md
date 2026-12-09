@@ -212,3 +212,14 @@ GB PES code=0xe2 len=2015/2030/1029
 ```
 
 GB28181 RTP/PS 媒体接收 → PS/PES → FLV H264 tag 全链路验证通过。
+## RTSP 播放编解码验证（2026-12-09）
+
+推流后 RTSP 拉流：
+
+```text
+H265: exit=0
+AV1:  exit=0
+VP9:  拉流挂起（未支持 VP9 RTP 封装）
+```
+
+RTSP H264/H265/AV1 播放通过；VP9 RTSP 列为已知缺口。
