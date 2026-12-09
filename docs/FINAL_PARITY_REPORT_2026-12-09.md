@@ -1,0 +1,93 @@
+# m7s-rs 与 Monibuca 业务对齐最终评估（2026-12-09）
+
+参考源码：`../monibuca`（Monibuca v5，Go，AGPL）
+目标：业务功能 1:1；Rust v6 功能与性能指标作为对照。
+
+> 结论：核心协议、编解码、录制、代理、告警、集群与性能已覆盖并通过实测；
+> 仍有少量差距（WebRTC 音视频双轨、Opus、设备实机、K8s 多机）。
+> 本文明确：**当前不是 1:1 完成**，只是阶段性的对齐评估。
+
+## 1. 已实现并验证
+
+| 领域 | 能力 | 证据 |
+|---|---|---|
+| RTMP | 推/拉、GOP 缓存、广播 | 10K 真实 RTMP 推流通过 |
+| HTTP-FLV | 共享 Hub、seek/speed、签名 | 10K 观众 10000/10000 |
+| HLS | TS/fMP4、LL-HLS、AES、master、VOD | H264/H265 分段 ffmpeg 解码通过 |
+| H265 | fMP4、TS、传统 MP4、录制、WHEP 协商 | ffmpeg 识别 hevc |
+| AV1 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4 | ffmpeg 识别 av01 |
+| VP9 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4、WHEP | ffmpeg 识别 vp09 |
+| RTSP | 拉流 + ANNOUNCE/RECORD 推流 | ffmpeg 推流 h264+aac 成功 |
+| SRT | listener + caller 推流 API/MCP | live/srtrel h264 生成 |
+| WebRTC | WHEP 单视频/单音频、VP9 浏览器验证、CORS | bytes=65458 frames=122 |
+| WebTransport | listener/egress | 已有测试 |
+| 集群 | QUIC relay、心跳、故障切换 | 现有集成测试 |
+| GB28181 | SIP 信令、PTZ、Catalog、回放、广播 | 33 项插件测试 |
+| ONVIF | Device/Media/PTZ/Events 服务端 | 现有测试 |
+| 录制 | fMP4/FLV/MP4/HLS、catalog、event、清理、VOD | ffmpeg 解码通过 |
+| 代理 | RTSP pull、RTMP push、SRT push、持久化 | API/MCP 验证 |
+| 告警 | 规则（bitrate/subscribers/online/rss/cpu）、事件录制 | 规则持久化 |
+| 系统 | RSS/threads/CPU（Win/Linux） | /api/sysinfo 实测 |
+| API | 流/会话/别名/配置/集群/MCP/SSE | 25 个 MCP 工具 |
+| 性能 | Windows/Linux 10K/20K 观众、10K RTMP | 见第 3 节 |
+
+## 2. 差距与阻塞
+
+| 差距 | 状态 | 说明 |
+|---|---|---|
+| WHEP 音视频双轨 | 未解决 | 单视频/单音频均通过；双轨 Chrome 一直 connecting；SDP/BUNDLE 结构正常，MediaMTX 容器对照受 Docker ICE 限制 |
+| Opus 音频 | 未实现 | 当前 WHEP 音频使用 PCMU 转码；Opus 需 Ogg/Opus 编码链路 |
+| GB28181 真实设备 | 未验证 | ProtoForge 仿真器不支持向上级平台注册 |
+| ONVIF 真实设备 | 未验证 | 尝试的 mock 未提供可用 ONVIF 服务 |
+| 海康 SDK | 未实现 | 依赖厂商 SDK |
+| K8s 多机压测 | 未执行 | 本机无 kubectl/集群 |
+| /extract/gop、/extract/compressed | 未实现 | 需要按时间范围重封装 MP4 |
+| /jessica WebSocket-FLV | 未实现 | 需要 WebSocket 升级链路 |
+| MCP SSE 传输 | 未实现 | 当前仅 HTTP POST JSON-RPC |
+
+## 3. 性能证据
+
+Windows release：
+
+```text
+10K HTTP-FLV 观众:   10000/10000, RSS 14-16MiB, CPU ~2s
+20K 流+20K 观众:     19640/20000, RSS 1108MiB, subscribers=0
+10K 真实 RTMP:       10000/10000, RSS 794MiB, CPU 19.5s
+5K  真实 RTMP:       5000/5000,  RSS 396MiB, CPU 9.8s
+```
+
+Linux 容器（同网络命名空间）：
+
+```text
+10K 观众: 10000/10000, RSS 128MiB
+20K 观众: 19593/20000, RSS 378MiB
+```
+
+Linux 容器还验证：H265+AAC TS HLS 可被 ffmpeg 识别。
+
+## 4. 测试基线
+
+```text
+cargo test --workspace          全部通过
+m7s-rs --lib                    68 passed
+m7s-plugin-webrtc               12 passed
+m7s-plugin-hls                  10 passed
+m7s-plugin-gb28181              33 passed
+m7s-plugin-rtsp                 6  passed
+cargo clippy --workspace --lib  0 warning
+```
+
+## 5. 后续步骤
+
+1. 非容器、非沙箱环境复现 WHEP 双轨；
+2. Opus 编码与 WHEP 音频；
+3. 实体 GB28181/ONVIF 摄像机联调；
+4. K8s 多机压测；
+5. `/extract/*`、`/jessica`、MCP SSE；
+6. 持续把 v5 API/插件差异补到 1:1。
+
+## 6. 许可证
+
+- Monibuca v5：AGPL；
+- m7s-rs：MIT；
+- 本仓库为行为对齐/净室实现，未复制 AGPL 源码。
