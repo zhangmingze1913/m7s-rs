@@ -847,3 +847,11 @@ ffmpeg -c copy -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/live/rtsphevc
 ```
 
 RTSP H264/H265 推流与播放均已支持。
+
+## RTSP H265 推流后最终门（2026-12-09）
+
+```text
+cargo fmt --all -- --check              exit 0
+cargo test --workspace                  exit 0, 277 passed
+cargo clippy --workspace --all-targets  exit 0, 0 warning
+```
