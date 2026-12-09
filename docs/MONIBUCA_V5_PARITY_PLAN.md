@@ -2881,3 +2881,21 @@ m7s-plugin-webrtc 12 passed，clippy 0 warning。
 VP9+AAC: Video vp9 (vp09) + Audio aac
 AV1+AAC: Video av1 (av01) + Audio aac
 ```
+### WHEP 双轨：手工拒绝音频 m-line
+
+尝试：
+
+- answer 中 `m=audio` 端口改 0；
+- 移除音频属性并保留 mid；
+- 从 BUNDLE 组中移除音频 mid；
+- 仅改端口、保留全部属性。
+
+结果：
+
+```text
+m=audio 0 + a=mid 可被解析但仍 connecting
+BUNDLE 0 + 部分属性: a=mid:1 Invalid SDP line
+仅改端口: 仍 connecting
+```
+
+已全部回退；单视频/单音频（Opus/PCMU）保持通过。
