@@ -37,7 +37,7 @@
 |---|---|---|
 | WHEP 音视频双轨 | 已验证 | Pion 独立客户端 connected：H264+Opus，videoBytes=309600 audioBytes=35000；本机 headless Chrome connecting 属环境侧 |
 | Opus 音频 | 已实现 | WHEP 默认协商 audio/opus，Chrome audio-only 收到 38075 字节；无 opus 回退 PCMU |
-| GB28181 真实设备 | 外部 REGISTER 已验证 | 独立 Go 设备注册成功并在线；PTZ/回放待真实设备 |
+| GB28181 真实设备 | 外部 REGISTER+PTZ 已验证 | Go 设备注册成功并收到 PTZCmd；录像回放 INVITE 待实机 |
 | ONVIF 真实设备 | 外部仿真已验证 | Go ONVIF Device/Media：add/profile/StreamUri 通过；PTZ/实机待做 |
 | 海康 SDK | 未实现 | 依赖厂商 SDK |
 | K8s | 多节点已验证 | 3 节点 k3s、3 副本跨节点、NodePort 负载均衡；未做大规模多机压测 |
@@ -248,3 +248,21 @@ GET /api/onvif/stream?endpoint=...&profile=profile1
 
 结论：外部 ONVIF 设备添加、Profile 解析、StreamUri 获取验证通过；
 PTZ/事件/实机 RTSP 拉流仍待真实摄像机。
+
+## 外部 GB28181 PTZ 验证（2026-12-09）
+
+独立 Go 设备（UDP 5062）注册后，m7s-rs 调用：
+
+```text
+POST /api/gb28181/ptz?device=34020000001320000001&cmd=Left
+-> {"code":0,"last":"Left"}
+```
+
+设备实际收到 SIP MESSAGE：
+
+```text
+<Control><CmdType>DeviceControl</CmdType><SN>1</SN>
+<DeviceID>34020000001320000001</DeviceID><PTZCmd>Left</PTZCmd></Control>
+```
+
+结论：GB28181 PTZ 外部设备链路验证通过；录像回放 INVITE 仍待实机。

@@ -3050,3 +3050,20 @@ GET /api/onvif/stream?endpoint=...&profile=profile1
 
 结论：外部 ONVIF 设备添加、Profile 解析、StreamUri 获取验证通过；
 PTZ/事件/实机 RTSP 拉流仍待真实摄像机。
+## 外部 GB28181 PTZ 验证（2026-12-09）
+
+独立 Go 设备（UDP 5062）注册后，m7s-rs 调用：
+
+```text
+POST /api/gb28181/ptz?device=34020000001320000001&cmd=Left
+-> {"code":0,"last":"Left"}
+```
+
+设备实际收到 SIP MESSAGE：
+
+```text
+<Control><CmdType>DeviceControl</CmdType><SN>1</SN>
+<DeviceID>34020000001320000001</DeviceID><PTZCmd>Left</PTZCmd></Control>
+```
+
+结论：GB28181 PTZ 外部设备链路验证通过；录像回放 INVITE 仍待实机。
