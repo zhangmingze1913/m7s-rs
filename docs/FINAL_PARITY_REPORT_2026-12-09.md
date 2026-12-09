@@ -561,3 +561,19 @@ POST /api/proxy/srt/start?stream=live/src&url=srt://127.0.0.1:9000&stream_id=liv
 live/srt1    h264 + aac, bytes=71950
 live/srtrel  h264 + aac, bytes=72760
 ```
+## HLS AES-128 实测（2026-12-09）
+
+配置 `[hls] encrypt = true` 后：
+
+```text
+#EXT-X-KEY:METHOD=AES-128,URI="key.bin"
+```
+
+ffmpeg 拉流：
+
+```text
+-allowed_extensions ALL -i http://127.0.0.1:8180/hls/live/src/index.m3u8
+-> exit 0
+```
+
+AES-128 HLS 加密与播放验证通过（起播在非关键帧会有解码告警）。
