@@ -3534,3 +3534,11 @@ GET  /api/plugins                 -> hls=enabled
 ```
 
 插件启停持久化到 data/plugins.json，HLS 路由即时生效。
+## /snap 截图验证（2026-12-09）
+
+```text
+GET /snap/live/src
+-> 5577 bytes, magic FF D8 FF E0 (JPEG)
+```
+
+JPEG 截图接口验证通过。

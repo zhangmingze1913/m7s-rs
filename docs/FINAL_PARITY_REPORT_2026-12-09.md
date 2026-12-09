@@ -734,3 +734,11 @@ GET  /api/plugins                 -> hls=enabled
 ```
 
 验收矩阵命令已改为现有脚本（perf_gate/bench/loadgen）。
+## /snap 截图验证（2026-12-09）
+
+```text
+GET /snap/live/src
+-> 5577 bytes, magic FF D8 FF E0 (JPEG)
+```
+
+JPEG 截图接口验证通过。
