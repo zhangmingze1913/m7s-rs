@@ -2863,3 +2863,9 @@ m7s-plugin-webrtc 12 passed，clippy 0 warning。
 ```
 
 - 不含 opus 的 offer 仍回退 PCMU。
+### WHEP 双轨：BundlePolicy/add_track 再试
+
+- `RTCBundlePolicy::MaxCompat`：双轨仍 connecting；
+- `add_track` 在 remote 之前且不手动设置方向：双轨仍 connecting；
+- 已回退全部实验，保留 MaxBundle + 原 transceiver 流程；
+- 双轨问题仍需非沙箱/真实浏览器复现或升级 webrtc 依赖。
