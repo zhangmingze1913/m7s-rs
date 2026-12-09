@@ -2973,3 +2973,30 @@ pod deleted
 
 结论：K8s 多副本调度、Service 负载均衡、Pod 自愈验证通过；
 多机（多 Node）压测仍待做。
+## K8s 多节点验证（2026-12-09）
+
+3 节点 k3s 集群：
+
+```text
+2072a132450e  Ready  control-plane,master
+k3s-agent1    Ready  <none>
+k3s-agent2    Ready  <none>
+```
+
+部署 3 副本后 Pod 分布：
+
+```text
+m7s-rs-...  Running  control-plane
+m7s-rs-...  Running  k3s-agent1
+m7s-rs-...  Running  k3s-agent2
+```
+
+NodePort 连续请求 `/api/summary`：
+
+```text
+bytes = 22450 / 35050 / 23530 / 35090 / 22530 / 23610
+```
+
+三组不同 bytes 对应三个节点上的 Pod，证明跨节点 Service 负载均衡正常。
+
+结论：K8s 多节点调度 + 跨节点 NodePort 访问验证通过。
