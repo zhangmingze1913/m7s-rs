@@ -3269,3 +3269,12 @@ data: /mcp/message?sessionId=...
 ```
 
 MCP SSE 传输与 JSON-RPC initialize 验证通过。
+## /extract/gop 与 /extract/compressed 实测（2026-12-09）
+
+```text
+/extract/gop/live/src.mp4        3433 bytes  h264 High  ffmpeg exit=0
+/extract/compressed/live/src.mp4 2974 bytes  h264 High  ffmpeg exit=0
+/extract/gop/live/hevca.mp4      3184 bytes  hevc hvc1  ffmpeg exit=0
+```
+
+H264/HEVC 实时 GOP/压缩片提取为 MP4 均可解码。
