@@ -601,3 +601,12 @@ v0.1.0  ->  https://github.com/zhangmingze1913/m7s-rs/releases/tag/v0.1.0
 ```
 
 标签包含当前全部实现与验证记录。
+## MCP tools/list 验证（2026-12-09）
+
+```text
+POST /mcp {"method":"tools/list"}
+-> tools=25
+list_streams / get_stream / system_info / summary / ...
+```
+
+MCP HTTP JSON-RPC 工具列表与 25 个工具一致。

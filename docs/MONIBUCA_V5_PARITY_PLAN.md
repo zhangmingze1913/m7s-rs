@@ -3395,3 +3395,12 @@ WHIP H264 推流/解包/入流链路验证通过。
 - 新增 Linux：apt ffmpeg/openssl + clippy/tests/release。
 
 YAML 已用 PyYAML 校验（2 jobs, 11/7 steps）。
+## MCP tools/list 验证（2026-12-09）
+
+```text
+POST /mcp {"method":"tools/list"}
+-> tools=25
+list_streams / get_stream / system_info / summary / ...
+```
+
+MCP HTTP JSON-RPC 工具列表与 25 个工具一致。
