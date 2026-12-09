@@ -19,7 +19,7 @@
 | VP9 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4、WHEP | ffmpeg 识别 vp09 |
 | RTSP | 拉流 + ANNOUNCE/RECORD 推流 | ffmpeg 推流 h264+aac 成功 |
 | SRT | listener + caller 推流 API/MCP | live/srtrel h264 生成 |
-| WebRTC | WHEP 单视频/单音频、VP9 浏览器验证、CORS | bytes=65458 frames=122 |
+| WebRTC | WHEP 单视频/单音频/双轨、VP9 浏览器、CORS | 单视频 bytes65458、Opus audioBytes38075、Pion 双轨 connected |
 | WebTransport | listener/egress | 已有测试 |
 | 集群 | QUIC relay、心跳、故障切换 | 现有集成测试 |
 | GB28181 | SIP 信令、PTZ、Catalog、回放、广播 | 33 项插件测试 |
@@ -41,9 +41,9 @@
 | ONVIF 真实设备 | 外部仿真已验证 | add/profile/StreamUri/PTZ + StreamUri->RTSP pull 闭环通过；实机待做 |
 | 海康 SDK | 未实现 | 依赖厂商 SDK |
 | K8s | 多节点已验证 | 3 节点 k3s、3 副本跨节点、NodePort 负载均衡；未做大规模多机压测 |
-| /extract/gop、/extract/compressed | 未实现 | 需要按时间范围重封装 MP4 |
-| /jessica WebSocket-FLV | 未实现 | 需要 WebSocket 升级链路 |
-| MCP SSE 传输 | 未实现 | 当前仅 HTTP POST JSON-RPC |
+| /extract/gop、/extract/compressed | 已实现 | /extract/gop 返回 H264 MP4，ffmpeg 解码 exit=0 |
+| /jessica WebSocket-FLV | 已实现 | WebSocket 升级 + FLV tag 下发 |
+| MCP SSE 传输 | 已实现 | GET /mcp/sse + POST /mcp/message JSON-RPC |
 
 ## 3. 性能证据
 
