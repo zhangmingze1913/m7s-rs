@@ -20,34 +20,46 @@ pub type SharedTag = Arc<FlvTag>;
 const LATENCY_CAPACITY: usize = 4096;
 
 struct LatencySamples {
-    slots: Vec<AtomicU32>,
+    slots: std::sync::OnceLock<Vec<AtomicU32>>,
     written: AtomicU64,
 }
 
 impl LatencySamples {
     fn new() -> Self {
         Self {
-            slots: (0..LATENCY_CAPACITY).map(|_| AtomicU32::new(0)).collect(),
+            slots: std::sync::OnceLock::new(),
             written: AtomicU64::new(0),
         }
     }
 
+    fn ensure_slots(&self) -> &[AtomicU32] {
+        self.slots
+            .get_or_init(|| (0..LATENCY_CAPACITY).map(|_| AtomicU32::new(0)).collect())
+    }
+
     #[inline]
     fn record(&self, micros: u32) {
+        let slots = self.ensure_slots();
         let n = self.written.fetch_add(1, Ordering::Relaxed);
         let idx = (n as usize) % LATENCY_CAPACITY;
-        self.slots[idx].store(micros, Ordering::Relaxed);
+        slots[idx].store(micros, Ordering::Relaxed);
     }
 
     fn len(&self) -> usize {
+        if self.slots.get().is_none() {
+            return 0;
+        }
         self.written
             .load(Ordering::Relaxed)
             .min(LATENCY_CAPACITY as u64) as usize
     }
 
     fn p99(&self) -> u64 {
+        let Some(slots) = self.slots.get() else {
+            return 0;
+        };
         let mut sorted: Vec<u32> = (0..self.len())
-            .map(|i| self.slots[i].load(Ordering::Relaxed))
+            .map(|i| slots[i].load(Ordering::Relaxed))
             .filter(|v| *v > 0)
             .collect();
         if sorted.is_empty() {
