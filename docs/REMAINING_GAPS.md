@@ -288,3 +288,5 @@ ffmpeg -f rtsp rtsp://127.0.0.1:8554/live/rtsphevc (h265 copy)
 ```
 
 RTSP 推流（ANNOUNCE/RECORD）目前只支持 H264 视频；H265 视频推流为已知缺口。
+
+更正：上面 RTSP H265 推流缺口已在 2026-12-09 修复并验证。

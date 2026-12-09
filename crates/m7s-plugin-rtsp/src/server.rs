@@ -123,6 +123,7 @@ async fn handle(
     let mut buf = Vec::new();
 
     let mut publishing: Option<Arc<dyn TagStream>> = None;
+    let mut publishing_h265 = false;
 
     let mut video_chan: Option<u8> = None;
 
@@ -170,7 +171,12 @@ async fn handle(
                     respond(&mut socket, &request, 404, "").await?;
                     continue;
                 };
-                if let Some((sps, pps)) = parse_sprop(&sdp_body) {
+                publishing_h265 = sdp_body.contains("H265/90000");
+                if publishing_h265 {
+                    if let Some((vps, sps, pps)) = parse_h265_sprop(&sdp_body) {
+                        stream.push_tag(9, 0, hevc_config_tag(&vps, &sps, &pps));
+                    }
+                } else if let Some((sps, pps)) = parse_sprop(&sdp_body) {
                     stream.push_tag(9, 0, video_config_tag(&sps, &pps));
                 }
                 if let Some(asc) = parse_audio_config(&sdp_body) {
@@ -185,7 +191,15 @@ async fn handle(
             "RECORD" => {
                 respond(&mut socket, &request, 200, "Session: m7s\r\n\r\n").await?;
                 if let Some(stream) = publishing.clone() {
-                    push_loop(&mut socket, &mut buf, stream, video_chan, audio_chan).await?;
+                    push_loop(
+                        &mut socket,
+                        &mut buf,
+                        stream,
+                        video_chan,
+                        audio_chan,
+                        publishing_h265,
+                    )
+                    .await?;
                 }
                 return Ok(());
             }
@@ -447,8 +461,10 @@ async fn push_loop(
     stream: Arc<dyn TagStream>,
     video_chan: Option<u8>,
     audio_chan: Option<u8>,
+    h265: bool,
 ) -> Result<()> {
     let mut fu = Vec::new();
+    let mut fu265 = Vec::new();
     loop {
         while buf.len() >= 4 && buf[0] == b'$' {
             let chan = buf[1];
@@ -459,7 +475,29 @@ async fn push_loop(
             let packet = buf[4..4 + len].to_vec();
             buf.drain(..4 + len);
             if Some(chan) == video_chan {
-                if let Some((ts, annex)) = depacketize_video(&packet, &mut fu) {
+                if h265 {
+                    if let Some((ts, nalu)) = depacketize_h265(&packet, &mut fu265) {
+                        if nalu.len() >= 2 {
+                            let nal_type = (nalu[0] >> 1) & 0x3f;
+                            if !(32..=34).contains(&nal_type) {
+                                let key = (16..=21).contains(&nal_type);
+                                let mut data = vec![
+                                    if key { 0x91 } else { 0xA1 },
+                                    b'h',
+                                    b'v',
+                                    b'c',
+                                    b'1',
+                                    0,
+                                    0,
+                                    0,
+                                ];
+                                data.extend_from_slice(&(nalu.len() as u32).to_be_bytes());
+                                data.extend_from_slice(&nalu);
+                                stream.push_tag(9, ts / 90, data);
+                            }
+                        }
+                    }
+                } else if let Some((ts, annex)) = depacketize_video(&packet, &mut fu) {
                     let (key, avcc) = annexb_to_avcc(&annex);
                     let mut data = vec![if key { 0x17 } else { 0x27 }, 1, 0, 0, 0];
                     data.extend(avcc);
@@ -491,6 +529,61 @@ fn interleaved_channels(headers: &str) -> Option<(u8, u8)> {
     let value = value.split([';', '\r', '\n']).next()?;
     let (a, b) = value.split_once('-')?;
     Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+}
+
+fn depacketize_h265(packet: &[u8], fu: &mut Vec<u8>) -> Option<(u32, Vec<u8>)> {
+    if packet.len() < 14 {
+        return None;
+    }
+    let ts = u32::from_be_bytes([packet[4], packet[5], packet[6], packet[7]]);
+    let p = &packet[12..];
+    if p.len() < 3 {
+        return None;
+    }
+    let nal_type = (p[0] >> 1) & 0x3f;
+    if nal_type == 49 {
+        let hdr = p[2];
+        if hdr & 0x80 != 0 {
+            fu.clear();
+        }
+        if fu.is_empty() {
+            fu.extend_from_slice(&p[..2]);
+        }
+        fu.extend_from_slice(&p[3..]);
+        if hdr & 0x40 != 0 {
+            let nalu = fu.clone();
+            fu.clear();
+            return Some((ts, nalu));
+        }
+        None
+    } else {
+        Some((ts, p.to_vec()))
+    }
+}
+
+fn parse_h265_sprop(sdp: &str) -> Option<(Vec<u8>, Vec<u8>, Vec<u8>)> {
+    let get = |name: &str| -> Option<Vec<u8>> {
+        let pat = format!("{name}=");
+        let value = sdp.split(&pat).nth(1)?;
+        let value = value.split([';', '\r', '\n']).next()?.trim();
+        base64::engine::general_purpose::STANDARD.decode(value).ok()
+    };
+    Some((get("sprop-vps")?, get("sprop-sps")?, get("sprop-pps")?))
+}
+
+fn hevc_config_tag(vps: &[u8], sps: &[u8], pps: &[u8]) -> Vec<u8> {
+    let mut c = vec![
+        1, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x5d, 0, 0, 0xfc, 0xfd, 0xf8, 0xf8, 0, 0, 0x03, 3,
+    ];
+    for (kind, data) in [(32u8, vps), (33u8, sps), (34u8, pps)] {
+        c.push(0x80 | kind);
+        c.extend_from_slice(&1u16.to_be_bytes());
+        c.extend_from_slice(&(data.len() as u16).to_be_bytes());
+        c.extend_from_slice(data);
+    }
+    let mut tag = vec![0x90, b'h', b'v', b'c', b'1'];
+    tag.extend_from_slice(&c);
+    tag
 }
 
 fn parse_sprop(sdp: &str) -> Option<(Vec<u8>, Vec<u8>)> {

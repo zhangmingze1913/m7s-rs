@@ -3632,3 +3632,18 @@ cargo clippy --workspace --all-targets  exit 0, 0 warning
 ```
 
 格式化未引入行为回归；这是当前 HEAD 的最终质量门结果。
+## RTSP H265 推流支持（2026-12-09）
+
+- ANNOUNCE 识别 H265/90000，解析 sprop-vps/sps/pps 并生成 hvcC 配置 tag；
+- RECORD 增加 RFC 7798 H265 RTP 解包（单 NAL/FU）；
+- 推入 FLV 以 Enhanced-RTMP hvc1 形式落流。
+
+实测：
+
+```text
+ffmpeg -c copy -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/live/rtsphevc
+-> live/rtsphevc: video_codec=h265, audio_codec=aac
+-> HTTP-FLV 回放: Video hevc + Audio aac
+```
+
+RTSP H264/H265 推流与播放均已支持。

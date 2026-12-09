@@ -17,7 +17,7 @@
 | H265 | fMP4、TS、传统 MP4 含 AAC、录制、WHEP 协商 | ffmpeg 识别 hevc |
 | AV1 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4 含 AAC | ffmpeg 识别 av01 |
 | VP9 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4 含 AAC、WHEP | ffmpeg 识别 vp09 |
-| RTSP | 拉流 + ANNOUNCE/RECORD 推流 | H264/H265 视频 + AAC；AV1/VP9 RTSP 未支持 |
+| RTSP | 推流 + 拉流 | H264/H265 推流与播放 + AAC；AV1/VP9 未支持 |
 | SRT | listener + caller 推流 API/MCP | live/srtrel h264 生成 |
 | WebRTC | WHEP 单视频/单音频/双轨、VP9 浏览器、CORS | 单视频 bytes65458、Opus audioBytes38075、Pion 双轨 connected |
 | WebTransport | listener/egress | 已有测试 |
@@ -832,3 +832,18 @@ cargo clippy --workspace --all-targets  exit 0, 0 warning
 ```
 
 格式化未引入行为回归；这是当前 HEAD 的最终质量门结果。
+## RTSP H265 推流支持（2026-12-09）
+
+- ANNOUNCE 识别 H265/90000，解析 sprop-vps/sps/pps 并生成 hvcC 配置 tag；
+- RECORD 增加 RFC 7798 H265 RTP 解包（单 NAL/FU）；
+- 推入 FLV 以 Enhanced-RTMP hvc1 形式落流。
+
+实测：
+
+```text
+ffmpeg -c copy -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/live/rtsphevc
+-> live/rtsphevc: video_codec=h265, audio_codec=aac
+-> HTTP-FLV 回放: Video hevc + Audio aac
+```
+
+RTSP H264/H265 推流与播放均已支持。
