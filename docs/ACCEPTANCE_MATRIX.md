@@ -53,9 +53,9 @@ powershell -ExecutionPolicy Bypass -File scripts/accept_viewers.ps1
 ## 明确未完成
 
 1. SVC：无外部 SVC 编码器；
-2. 100K：单机上限约 13–16K，需多主机分片；
-3. 真机：ONVIF/GB28181/SRT/WebRTC 硬件；
-4. 完整 LL-HLS 多码率 master；
-5. RTSP backchannel/multicast；
+2. 100K：单机上限约 20K，需多主机分片；20K 观众已全通过一次，客户端端口会波动；
+3. 真机联调：ONVIF/GB28181/SRT/WebRTC 外部仿真已验证，真实硬件待联调；
+4. 完整 LL-HLS 多码率 master 待浏览器验收；
+5. RTSP backchannel（multicast 已协商）；
 6. 原生 H.264/AAC 编码；
-7. 在线授权/多租户计费。
+7. 在线计费（多租户 token/配额已实现）。
