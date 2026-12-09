@@ -2613,3 +2613,13 @@ video+audio:     connecting
 ```
 
 便于运维查看推流目标。
+### WHEP 双轨进一步排查
+
+已尝试：
+
+- 先 `add_track` 再 `set_remote_description`；
+- `bundle_policy=MaxBundle`；
+- 音频 transceiver inactive。
+
+结果仍为 `connecting`；单视频/单音频均正常。
+后续需检查 webrtc-rs 双 transceiver 的 BUNDLE/ICE 生成。
