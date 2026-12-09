@@ -796,3 +796,12 @@ POST /api/tenants/create (no admin) -> 403
 ```
 
 管理端/租户 token 鉴权与租户 CRUD 验证通过。
+## RTSP H265 推流验证（2026-12-09）
+
+```text
+ffmpeg -f rtsp rtsp://127.0.0.1:8554/live/rtsphevc (h265 copy)
+-> stream live/rtsphevc: audio aac, video 空
+-> ffmpeg: SETUP failed: 461 Error
+```
+
+RTSP 推流（ANNOUNCE/RECORD）目前只支持 H264 视频；H265 视频推流为已知缺口。
