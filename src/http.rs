@@ -83,6 +83,28 @@ pub async fn run_tls(listener: TcpListener, state: AppState, acceptor: TlsAccept
     }
 }
 
+async fn serve_snap<S>(socket: &mut S, path: &str) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    let (app, name) = path.split_once('/').unwrap_or(("live", path));
+    match crate::snap::capture(app, name).await {
+        Ok(file) => match tokio::fs::read(&file).await {
+            Ok(data) => {
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+                    data.len()
+                );
+                socket.write_all(header.as_bytes()).await?;
+                socket.write_all(&data).await?;
+                Ok(())
+            }
+            Err(e) => respond_text(socket, 500, "text/plain", &e.to_string()).await,
+        },
+        Err(e) => respond_text(socket, 500, "text/plain", &e).await,
+    }
+}
+
 async fn serve_track_sse<S>(socket: &mut S, state: &AppState, path: &str, video: bool) -> Result<()>
 where
     S: AsyncWrite + Unpin,
@@ -183,6 +205,9 @@ where
         return Ok(());
     }
     let path = target.split('?').next().unwrap_or(&target).to_string();
+    if let Some(rest) = path.strip_prefix("/snap/") {
+        return serve_snap(&mut socket, rest).await;
+    }
     if let Some(rest) = path.strip_prefix("/api/videotrack/sse/") {
         return serve_track_sse(&mut socket, &state, rest, true).await;
     }

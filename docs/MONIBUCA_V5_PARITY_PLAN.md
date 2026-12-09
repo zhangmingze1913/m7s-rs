@@ -2703,3 +2703,20 @@ lib 68 passed。
 ```
 
 lib 68 passed。
+### /snap/{app}/{name}
+
+新增 v5 对齐截图接口：
+
+```text
+GET /snap/{app}/{name}
+```
+
+返回 `image/jpeg` 字节。
+
+实测：
+
+```text
+code=200 size=5577 type=FF D8
+```
+
+lib 68 passed。
