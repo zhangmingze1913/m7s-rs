@@ -411,3 +411,14 @@ VP9:  Video vp9 (Profile 1) + Audio aac
 ```
 
 三种编码的 HTTP-FLV 播放链路均通过。
+## H265/AV1/VP9 RTMP 播放验证（2026-12-09）
+
+推流后通过 RTMP 拉流并保存 FLV：
+
+```text
+H265: size=55508, Video hevc + Audio aac
+AV1:  size=25102, Video av1  + Audio aac
+VP9:  size=63012, Video vp9  + Audio aac
+```
+
+三种编码的 RTMP 播放通道均通过（VP9 起播在非关键帧会有参考帧告警，属正常）。
