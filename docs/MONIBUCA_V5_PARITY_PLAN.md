@@ -3370,3 +3370,20 @@ ffmpeg 拉流：
 ```
 
 AES-128 HLS 加密与播放验证通过（起播在非关键帧会有解码告警）。
+## WHIP 推流端到端验证（2026-12-09）
+
+用 Go + Pion 作为 WHIP 客户端：
+
+```text
+POST /whip/live/whip1 (H264 sendonly)
+state=connected
+sent 55 NAL units
+```
+
+服务端：
+
+```json
+{"key":"live/whip1","video_codec":"h264","bytes":11405,"cached_tags":53}
+```
+
+WHIP H264 推流/解包/入流链路验证通过。
