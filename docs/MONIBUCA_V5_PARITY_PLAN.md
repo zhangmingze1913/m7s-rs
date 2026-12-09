@@ -3475,3 +3475,9 @@ subscribers=0
 ```
 
 说明连接期内存随 10K 会话增长，全部断开后回落到约 13.6MiB，无订阅/连接泄漏。
+## RTSP H265 后全量回归（2026-12-09）
+
+```text
+cargo test --workspace   277 passed, 0 failed
+cargo clippy --workspace --all-targets   0 warning
+```
