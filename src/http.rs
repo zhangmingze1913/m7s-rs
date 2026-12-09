@@ -864,6 +864,29 @@ where
         }
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
     }
+    if path == "/gb28181/download" {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let id = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("downloadId=").or_else(|| kv.strip_prefix("id=")))
+            .and_then(|v| v.parse::<i64>().ok());
+        if let (Some(db), Some(id)) = (crate::meta_db::global(), id) {
+            if let Ok(rows) = db.list_records() {
+                if let Some((_, _, file, _, _, _, _)) = rows.into_iter().find(|r| r.0 == id) {
+                    if let Ok(data) = std::fs::read(&file) {
+                        let header = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nContent-Disposition: attachment\r\nConnection: close\r\n\r\n",
+                            data.len()
+                        );
+                        socket.write_all(header.as_bytes()).await?;
+                        socket.write_all(&data).await?;
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        return respond_text(&mut socket, 404, "text/plain", "not found").await;
+    }
     if path == "/api/record/download" {
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         if let Some(id) = q

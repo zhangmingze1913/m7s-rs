@@ -2824,3 +2824,19 @@ sid=1796777940988-10816
 POST tools/list -> accepted
 SSE -> event: message data: tools/list 结果
 ```
+### /gb28181/download
+
+新增 v5 对齐下载入口：
+
+```text
+GET /gb28181/download?downloadId={record_id}
+GET /gb28181/download?id={record_id}
+```
+
+按 recording catalog id 返回文件字节。
+
+实测：
+
+```text
+code=200 size=2451
+```
