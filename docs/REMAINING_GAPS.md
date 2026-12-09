@@ -223,3 +223,14 @@ VP9:  拉流挂起（未支持 VP9 RTP 封装）
 ```
 
 RTSP H264/H265/AV1 播放通过；VP9 RTSP 列为已知缺口。
+## RTSP 编解码更正（2026-12-09）
+
+复核 SDP/流：
+
+```text
+H265/AV1 仅协商到 AAC 音轨，没有视频 track；
+RTSP 服务端 SDP 目前只输出 H264。
+```
+
+因此更正：RTSP 播放实际为 **H264 视频 + AAC 音频**；
+H265/AV1/VP9 视频 RTSP 暂不支持（VP9 还会挂起）。已同步 FINAL/REMAINING。

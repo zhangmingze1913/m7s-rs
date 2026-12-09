@@ -17,7 +17,7 @@
 | H265 | fMP4、TS、传统 MP4、录制、WHEP 协商 | ffmpeg 识别 hevc |
 | AV1 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4 | ffmpeg 识别 av01 |
 | VP9 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4、WHEP | ffmpeg 识别 vp09 |
-| RTSP | 拉流 + ANNOUNCE/RECORD 推流 | H264/H265/AV1 播放 exit=0；VP9 RTSP 未支持 |
+| RTSP | 拉流 + ANNOUNCE/RECORD 推流 | H264 视频 + AAC；H265/AV1/VP9 视频 RTSP 未支持 |
 | SRT | listener + caller 推流 API/MCP | live/srtrel h264 生成 |
 | WebRTC | WHEP 单视频/单音频/双轨、VP9 浏览器、CORS | 单视频 bytes65458、Opus audioBytes38075、Pion 双轨 connected |
 | WebTransport | listener/egress | 已有测试 |
