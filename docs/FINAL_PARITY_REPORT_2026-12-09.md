@@ -715,3 +715,15 @@ GET  /api/plugins                 -> hls=enabled
 ```
 
 插件启停持久化到 data/plugins.json，HLS 路由即时生效。
+## v0.2.0 标签（2026-12-09）
+
+新增内容：
+
+- RTSP H265 视频（SDP + RFC 7798 RTP）；
+- H265/AV1/VP9 传统 MP4 含 AAC 音轨；
+- SRT demux AAC 配置；
+- MCP tools/list 与 SSE；
+- 插件动态开关；
+- 最终 release 20K 流+20K 观众全通过。
+
+标签：https://github.com/zhangmingze1913/m7s-rs/releases/tag/v0.2.0
