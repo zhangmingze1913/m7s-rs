@@ -863,3 +863,13 @@ HEAD         = 81b31d08...
 worktree     clean
 tags         v0.1.0 / v0.2.0 / v0.3.0 均已推送
 ```
+## 最终冒烟（2026-12-09）
+
+```text
+/health          -> 200
+/api/plugins     -> 26
+/api/summary     -> streams=1, subscribers=0
+/metrics         -> 21 行
+```
+
+最新 debug 构建启动与核心接口正常。
