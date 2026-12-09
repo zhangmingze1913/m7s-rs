@@ -158,6 +158,195 @@ fn hevc_sample_ts(tag: &FlvTag) -> Option<HevcSample> {
 
 
 
+
+fn find_box(data: &[u8], base: usize, kind: &[u8; 4]) -> Option<(usize, usize)> {
+    let mut pos = 0usize;
+    while pos + 8 <= data.len() {
+        let size = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
+        if size < 8 || pos + size > data.len() {
+            return None;
+        }
+        if &data[pos + 4..pos + 8] == kind {
+            return Some((base + pos, size));
+        }
+        let container = matches!(
+            &data[pos + 4..pos + 8],
+            b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"edts" | b"dinf" | b"mvex" | b"moof" | b"traf"
+        );
+        if container {
+            if let Some(found) = find_box(&data[pos + 8..pos + size], base + pos + 8, kind) {
+                return Some(found);
+            }
+        }
+        pos += size;
+    }
+    None
+}
+
+fn audio_frames(tags: &[FlvTag]) -> Option<(Vec<u8>, Vec<Vec<u8>>)> {
+    let asc = tags
+        .iter()
+        .find(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 0)?
+        .data[2..]
+        .to_vec();
+    let frames: Vec<Vec<u8>> = tags
+        .iter()
+        .filter(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 1)
+        .map(|t| t.data[2..].to_vec())
+        .collect();
+    if frames.is_empty() {
+        return None;
+    }
+    Some((asc, frames))
+}
+
+fn build_stbl(stsd: &[u8], samples: &[(Vec<u8>, u32, i32)]) -> Vec<u8> {
+    let mut stts_entries = Vec::new();
+    let mut last = None;
+    let mut count = 0u32;
+    for s in samples {
+        if last == Some(s.1) {
+            count += 1;
+        } else {
+            if let Some(d) = last {
+                stts_entries.push((count, d));
+            }
+            last = Some(s.1);
+            count = 1;
+        }
+    }
+    if let Some(d) = last {
+        stts_entries.push((count, d));
+    }
+    let mut stts = Vec::new();
+    stts.extend_from_slice(&be32(stts_entries.len() as u32));
+    for (c, d) in &stts_entries {
+        stts.extend_from_slice(&be32(*c));
+        stts.extend_from_slice(&be32(*d));
+    }
+    let has_cts = samples.iter().any(|s| s.2 != 0);
+    let mut stsc = Vec::new();
+    stsc.extend_from_slice(&be32(1));
+    stsc.extend_from_slice(&be32(1));
+    stsc.extend_from_slice(&be32(1));
+    stsc.extend_from_slice(&be32(1));
+    let mut stsz = Vec::new();
+    stsz.extend_from_slice(&be32(0));
+    stsz.extend_from_slice(&be32(samples.len() as u32));
+    for s in samples {
+        stsz.extend_from_slice(&be32(s.0.len() as u32));
+    }
+    let mut stco = Vec::new();
+    stco.extend_from_slice(&be32(samples.len() as u32));
+    for _ in samples {
+        stco.extend_from_slice(&be32(0));
+    }
+    let mut content = stsd.to_vec();
+    content.extend_from_slice(&full(b"stts", 0, 0, &stts));
+    if has_cts {
+        let mut ctts = Vec::new();
+        ctts.extend_from_slice(&be32(samples.len() as u32));
+        for s in samples {
+            ctts.extend_from_slice(&be32(s.2.max(0) as u32));
+        }
+        content.extend_from_slice(&full(b"ctts", 0, 0, &ctts));
+    }
+    content.extend_from_slice(&full(b"stsc", 0, 0, &stsc));
+    content.extend_from_slice(&full(b"stsz", 0, 0, &stsz));
+    content.extend_from_slice(&full(b"stco", 0, 0, &stco));
+    bx(b"stbl", &content)
+}
+
+fn patch_stco(moov: &mut [u8], nth: usize, start: u32, sizes: &[usize]) {
+    let mut seen = 0usize;
+    let mut pos = 0usize;
+    while pos + 4 <= moov.len() {
+        if &moov[pos..pos + 4] == b"stco" {
+            if seen == nth {
+                let entries = pos + 12;
+                let mut off = start;
+                for (i, size) in sizes.iter().enumerate() {
+                    let at = entries + i * 4;
+                    if at + 4 > moov.len() {
+                        return;
+                    }
+                    moov[at..at + 4].copy_from_slice(&be32(off));
+                    off += *size as u32;
+                }
+                return;
+            }
+            seen += 1;
+        }
+        pos += 1;
+    }
+}
+
+fn pack_mp4_with_audio(
+    video_init: &[u8],
+    video: &[(Vec<u8>, u32)],
+    asc: &[u8],
+    audio: &[Vec<u8>],
+) -> Option<Vec<u8>> {
+    let ftyp_size = u32::from_be_bytes([video_init[0], video_init[1], video_init[2], video_init[3]]) as usize;
+    let ftyp = video_init[..ftyp_size].to_vec();
+    let (mvhd_at, mvhd_size) = find_box(video_init, 0, b"mvhd")?;
+    let mvhd = video_init[mvhd_at..mvhd_at + mvhd_size].to_vec();
+
+    let (vtrak_at, vtrak_size) = find_box(video_init, 0, b"trak")?;
+    let vtrak = &video_init[vtrak_at..vtrak_at + vtrak_size];
+    let (vstsd_at, vstsd_size) = find_box(vtrak, 0, b"stsd")?;
+    let vstsd = vtrak[vstsd_at..vstsd_at + vstsd_size].to_vec();
+    let (vstbl_at, vstbl_size) = find_box(vtrak, 0, b"stbl")?;
+    let vsamples: Vec<(Vec<u8>, u32, i32)> = video.iter().map(|(d, dur)| (d.clone(), *dur, 0)).collect();
+    let vstbl = build_stbl(&vstsd, &vsamples);
+    let mut vpayload = Vec::new();
+    vpayload.extend_from_slice(&vtrak[8..vstbl_at]);
+    vpayload.extend_from_slice(&vstbl);
+    vpayload.extend_from_slice(&vtrak[vstbl_at + vstbl_size..]);
+    let vtrak_new = bx(b"trak", &vpayload);
+
+    let audio_init = m7s_plugin_hls::fmp4::init_segment_audio(asc, 44_100);
+    let (atrak_at, atrak_size) = find_box(&audio_init, 0, b"trak")?;
+    let atrak = &audio_init[atrak_at..atrak_at + atrak_size];
+    let (astsd_at, astsd_size) = find_box(atrak, 0, b"stsd")?;
+    let astsd = atrak[astsd_at..astsd_at + astsd_size].to_vec();
+    let (astbl_at, astbl_size) = find_box(atrak, 0, b"stbl")?;
+    let asamples: Vec<(Vec<u8>, u32, i32)> = audio.iter().map(|d| (d.clone(), 1024, 0)).collect();
+    let astbl = build_stbl(&astsd, &asamples);
+    let mut apayload = Vec::new();
+    apayload.extend_from_slice(&atrak[8..astbl_at]);
+    apayload.extend_from_slice(&astbl);
+    apayload.extend_from_slice(&atrak[astbl_at + astbl_size..]);
+    let atrak_new = bx(b"trak", &apayload);
+
+    let mut moov_payload = mvhd;
+    moov_payload.extend_from_slice(&vtrak_new);
+    moov_payload.extend_from_slice(&atrak_new);
+    let mut moov = bx(b"moov", &moov_payload);
+
+    let base = (ftyp.len() + moov.len() + 8) as u32;
+    let vsizes: Vec<usize> = video.iter().map(|(d, _)| d.len()).collect();
+    let asizes: Vec<usize> = audio.iter().map(|d| d.len()).collect();
+    patch_stco(&mut moov, 0, base, &vsizes);
+    let video_total: u32 = vsizes.iter().map(|n| *n as u32).sum();
+    patch_stco(&mut moov, 1, base + video_total, &asizes);
+
+    let total: usize = vsizes.iter().sum::<usize>() + asizes.iter().sum::<usize>();
+    let mut mdat = Vec::with_capacity(8 + total);
+    mdat.extend_from_slice(&be32((8 + total) as u32));
+    mdat.extend_from_slice(b"mdat");
+    for (d, _) in video {
+        mdat.extend_from_slice(d);
+    }
+    for d in audio {
+        mdat.extend_from_slice(d);
+    }
+    let mut out = ftyp;
+    out.extend_from_slice(&moov);
+    out.extend_from_slice(&mdat);
+    Some(out)
+}
+
 /// Non-fragmented MP4 (ftyp+moov+mdat) for HEVC video.
 pub fn pack_mp4_hevc(tags: &[FlvTag]) -> Option<Vec<u8>> {
     let hvcc = hevc_config(tags)?;
@@ -177,6 +366,12 @@ pub fn pack_mp4_hevc(tags: &[FlvTag]) -> Option<Vec<u8>> {
     }
     let init = m7s_plugin_hls::fmp4::init_segment_hevc(&hvcc, 320, 240, 90_000);
     let plain: Vec<(Vec<u8>, u32, i32)> = samples.into_iter().map(|s| (s.data, s.duration, s.cts)).collect();
+    if let Some((asc, frames)) = audio_frames(tags) {
+        let vs: Vec<(Vec<u8>, u32)> = plain.iter().map(|(d, dur, _)| (d.clone(), *dur)).collect();
+        if let Some(out) = pack_mp4_with_audio(&init, &vs, &asc, &frames) {
+            return Some(out);
+        }
+    }
     mp4_from_init(init, &plain)
 }
 
@@ -198,6 +393,12 @@ pub fn pack_mp4_av1(tags: &[FlvTag]) -> Option<Vec<u8>> {
     }
     let init = init_segment_av1(&av1c, 320, 240, 90_000);
     let plain: Vec<(Vec<u8>, u32, i32)> = samples.into_iter().map(|s| (s.data, s.duration, 0)).collect();
+    if let Some((asc, frames)) = audio_frames(tags) {
+        let vs: Vec<(Vec<u8>, u32)> = plain.iter().map(|(d, dur, _)| (d.clone(), *dur)).collect();
+        if let Some(out) = pack_mp4_with_audio(&init, &vs, &asc, &frames) {
+            return Some(out);
+        }
+    }
     mp4_from_init(init, &plain)
 }
 
@@ -219,6 +420,12 @@ pub fn pack_mp4_vp9(tags: &[FlvTag]) -> Option<Vec<u8>> {
     }
     let init = init_segment_vp9(&vpcc, 320, 240, 90_000);
     let plain: Vec<(Vec<u8>, u32, i32)> = samples.into_iter().map(|s| (s.data, s.duration, 0)).collect();
+    if let Some((asc, frames)) = audio_frames(tags) {
+        let vs: Vec<(Vec<u8>, u32)> = plain.iter().map(|(d, dur, _)| (d.clone(), *dur)).collect();
+        if let Some(out) = pack_mp4_with_audio(&init, &vs, &asc, &frames) {
+            return Some(out);
+        }
+    }
     mp4_from_init(init, &plain)
 }
 

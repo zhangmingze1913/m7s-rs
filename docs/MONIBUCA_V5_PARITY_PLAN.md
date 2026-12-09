@@ -3481,3 +3481,19 @@ subscribers=0
 cargo test --workspace   277 passed, 0 failed
 cargo clippy --workspace --all-targets   0 warning
 ```
+## 传统 MP4 音轨补齐（2026-12-09）
+
+`pack_mp4_hevc/av1/vp9` 现在在存在 AAC 配置时：
+- 复制视频 trak 并重建 stbl；
+- 从 `init_segment_audio` 复制音频 trak 并重建 stbl；
+- 生成 moov（mvhd + video trak + audio trak）与交错 mdat，回填 stco。
+
+实测录制文件：
+
+```text
+H265 mp4: Video hevc (hvc1) + Audio aac, size 89007
+AV1  mp4: Video av1 (av01)  + Audio aac, size 12890
+VP9  mp4: Video vp9 (vp09)  + Audio aac, size 124629
+```
+
+三种编码的传统 MP4 已含 AAC 音轨。

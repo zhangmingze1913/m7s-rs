@@ -14,9 +14,9 @@
 | RTMP | 推/拉、GOP 缓存、广播 | 10K 真实 RTMP 推流通过 |
 | HTTP-FLV | 共享 Hub、seek/speed、签名 | 10K 观众 10000/10000 |
 | HLS | TS/fMP4、LL-HLS、AES、master、VOD | H264/H265 分段 ffmpeg 解码通过 |
-| H265 | fMP4、TS、传统 MP4（视频）、录制、WHEP 协商 | ffmpeg 识别 hevc |
-| AV1 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4（视频） | ffmpeg 识别 av01 |
-| VP9 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4（视频）、WHEP | ffmpeg 识别 vp09 |
+| H265 | fMP4、TS、传统 MP4 含 AAC、录制、WHEP 协商 | ffmpeg 识别 hevc |
+| AV1 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4 含 AAC | ffmpeg 识别 av01 |
+| VP9 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4 含 AAC、WHEP | ffmpeg 识别 vp09 |
 | RTSP | 拉流 + ANNOUNCE/RECORD 推流 | H264/H265 视频 + AAC；AV1/VP9 RTSP 未支持 |
 | SRT | listener + caller 推流 API/MCP | live/srtrel h264 生成 |
 | WebRTC | WHEP 单视频/单音频/双轨、VP9 浏览器、CORS | 单视频 bytes65458、Opus audioBytes38075、Pion 双轨 connected |
@@ -661,3 +661,19 @@ subscribers=0
 cargo test --workspace   277 passed, 0 failed
 cargo clippy --workspace --all-targets   0 warning
 ```
+## 传统 MP4 音轨补齐（2026-12-09）
+
+`pack_mp4_hevc/av1/vp9` 现在在存在 AAC 配置时：
+- 复制视频 trak 并重建 stbl；
+- 从 `init_segment_audio` 复制音频 trak 并重建 stbl；
+- 生成 moov（mvhd + video trak + audio trak）与交错 mdat，回填 stco。
+
+实测录制文件：
+
+```text
+H265 mp4: Video hevc (hvc1) + Audio aac, size 89007
+AV1  mp4: Video av1 (av01)  + Audio aac, size 12890
+VP9  mp4: Video vp9 (vp09)  + Audio aac, size 124629
+```
+
+三种编码的传统 MP4 已含 AAC 音轨。
