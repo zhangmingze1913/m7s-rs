@@ -68,7 +68,7 @@ pub struct Stream {
     hub_id: u64,
     metadata: RwLock<Option<SharedTag>>,
     configs: RwLock<Vec<SharedTag>>,
-    tx: broadcast::Sender<SharedTag>,
+    tx: std::sync::OnceLock<broadcast::Sender<SharedTag>>,
     subscribers: AtomicUsize,
     bytes: AtomicU64,
     latencies: LatencySamples,
@@ -81,7 +81,7 @@ pub struct Stream {
     sessions: std::sync::Mutex<HashMap<u64, Arc<AtomicBool>>>,
     next_session: AtomicU64,
     ring: Arc<crate::ring::RingBuffer<FlvTag>>,
-    tap_tx: broadcast::Sender<m7s_sdk::SharedTag>,
+    tap_tx: std::sync::OnceLock<broadcast::Sender<m7s_sdk::SharedTag>>,
     dispatcher: Arc<crate::dispatcher::Dispatcher>,
     /// Cached dispatcher-pool shard index; the stream key never changes.
     worker_idx: std::sync::OnceLock<usize>,
@@ -91,7 +91,7 @@ impl Stream {
     pub fn new(app: &str, name: &str, gop_cache: usize) -> Self {
         // Legacy recorder/tap queues are intentionally small: a 1024-slot ring
         // per stream costs ~8KB and multiplies by 10K streams.
-        let (tx, _) = broadcast::channel(64);
+        let tx = std::sync::OnceLock::new();
         Self {
             app: app.to_string(),
             hub_id: NEXT_HUB_ID.fetch_add(1, Ordering::Relaxed),
@@ -111,7 +111,7 @@ impl Stream {
             sessions: std::sync::Mutex::new(HashMap::new()),
             next_session: AtomicU64::new(1),
             ring: crate::ring::RingBuffer::new(gop_cache.saturating_mul(2).max(64)),
-            tap_tx: broadcast::channel(64).0,
+            tap_tx: std::sync::OnceLock::new(),
             dispatcher: crate::dispatcher::Dispatcher::new(150),
             worker_idx: std::sync::OnceLock::new(),
         }
@@ -146,12 +146,14 @@ impl Stream {
         }
         // Append to the per-stream history ring used by debug/backlog paths.
         self.ring.push(tag.clone());
-        if self.tap_tx.receiver_count() > 0 {
-            let _ = self.tap_tx.send(Arc::new(m7s_sdk::Tag {
-                tag_type: tag.tag_type,
-                timestamp: tag.timestamp,
-                data: tag.data.clone(),
-            }));
+        if let Some(tap) = self.tap_tx.get() {
+            if tap.receiver_count() > 0 {
+                let _ = tap.send(Arc::new(m7s_sdk::Tag {
+                    tag_type: tag.tag_type,
+                    timestamp: tag.timestamp,
+                    data: tag.data.clone(),
+                }));
+            }
         }
         self.bytes
             .fetch_add(tag.data.len() as u64 + 11, Ordering::Relaxed);
@@ -177,8 +179,10 @@ impl Stream {
         // Legacy broadcaster: only recorders / `subscribe()` consumers use it.
         // Skip the send entirely when nobody is listening so the common
         // live-streaming case does not pay for a second fan-out structure.
-        if self.tx.receiver_count() > 0 {
-            let _ = self.tx.send(tag);
+        if let Some(tx) = self.tx.get() {
+            if tx.receiver_count() > 0 {
+                let _ = tx.send(tag);
+            }
         }
     }
 
@@ -279,7 +283,8 @@ impl Stream {
                 cache.insert(0, config.clone());
             }
         }
-        (cache, self.tx.subscribe())
+        let tx = self.tx.get_or_init(|| broadcast::channel(64).0);
+        (cache, tx.subscribe())
     }
 
     pub fn pause(&self) {
@@ -641,7 +646,8 @@ impl m7s_sdk::TagStream for Stream {
     }
 
     fn tap(&self) -> tokio::sync::broadcast::Receiver<m7s_sdk::SharedTag> {
-        self.tap_tx.subscribe()
+        let tx = self.tap_tx.get_or_init(|| broadcast::channel(64).0);
+        tx.subscribe()
     }
 
     fn snapshot(&self) -> Vec<m7s_sdk::Tag> {
