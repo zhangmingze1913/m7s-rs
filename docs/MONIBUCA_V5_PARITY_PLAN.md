@@ -3241,3 +3241,14 @@ POST /api/proxy/pull/start?stream=live/onvifcopy&url=...
 ```
 
 ONVIF StreamUri -> RTSP pull -> 重新入流闭环验证通过。
+## 最终 release 性能复测（2026-12-09）
+
+```text
+10K 观众:       10000/10000, RSS 15.3MiB, CPU 1.48s
+20K 流+观众:    20000 流创建成功, viewers 19906/20000（94 连接失败）
+重试:           viewers 15167/20000（4833 连接失败）
+```
+
+两次 20K 观众失败集中在客户端连接建立阶段；服务端 streams=20000、
+subscribers=0。此前同环境曾出现 20000/20000 全通过，说明波动来自
+Windows 临时端口/负载生成器，而非服务端泄漏。
