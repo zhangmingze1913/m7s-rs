@@ -83,7 +83,13 @@ where
     let header = FLV_HEADER.get_or_init(|| {
         let mut h = Vec::with_capacity(256);
         h.extend_from_slice(
-            b"HTTP/1.1 200 OK\r\nContent-Type: video/x-flv\r\nCache-Control: no-cache\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+            b"HTTP/1.1 200 OK\r
+Content-Type: video/x-flv\r
+Cache-Control: no-cache\r
+Connection: close\r
+Access-Control-Allow-Origin: *\r
+\r
+",
         );
         h.extend_from_slice(&crate::flv::flv_header(true, true));
         h
@@ -288,6 +294,7 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
     let mut clients: Vec<HubClient> = Vec::new();
     let mut pending: Vec<u8> = Vec::new();
     let mut batch: Vec<u8> = Vec::with_capacity(64 * 1024);
+    let mut seen: u64 = 0;
     let mut sweeper = tokio::time::interval_at(
         tokio::time::Instant::now() + std::time::Duration::from_secs(2),
         std::time::Duration::from_secs(2),
@@ -347,6 +354,12 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                         }
                     }
                 }
+                if seen >= 64 && seen & 63 == 0 {
+                    stream.record_latency(
+                        tag.created.elapsed().as_micros().min(u32::MAX as u128) as u32,
+                    );
+                }
+                seen = seen.wrapping_add(1);
                 if clients.is_empty() {
                     pending.extend_from_slice(&batch);
                     if pending.len() > 1 << 20 {

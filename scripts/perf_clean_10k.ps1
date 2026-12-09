@@ -53,6 +53,10 @@ try {
     $rss = [math]::Round($proc.WorkingSet64 / 1MB, 1)
     Start-Sleep -Seconds 8
     $summary = (curl.exe -sS http://127.0.0.1:8180/api/summary | ConvertFrom-Json)
+    $streams = (curl.exe -sS http://127.0.0.1:8180/api/streams | ConvertFrom-Json)
+    $stream = $streams.data.streams | Select-Object -First 1
+    $latencyP99 = if ($stream) { [int64]$stream.latency_p99_us } else { 0 }
+    $latencySamples = if ($stream) { [int64]$stream.latency_samples } else { 0 }
     $ok = if ($load -match 'ok=(\d+)') { [int]$Matches[1] } else { 0 }
     [pscustomobject]@{
         commit = (git rev-parse --short HEAD)
@@ -64,6 +68,8 @@ try {
         cpu_s = $cpu
         subscribers_left = $summary.data.subscribers
         streams_left = $summary.data.streams
+        latency_p99_us = $latencyP99
+        latency_samples = $latencySamples
         source = if ($PushFile -ne "") { "push:$PushFile" } else { "demo" }
         start_port = if ($oldPortRange) { ($oldPortRange -join '; ') } else { "" }
     } | ConvertTo-Json -Compress
