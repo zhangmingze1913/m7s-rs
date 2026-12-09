@@ -12,6 +12,7 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::Result;
 use serde_json::{Value, json};
+use std::io::IoSlice;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::time::Duration;
@@ -4715,6 +4716,31 @@ fn parse_hls_path(path: &str) -> Option<(String, String, String)> {
     Some((app.to_string(), name.to_string(), file.to_string()))
 }
 
+async fn write_two<S>(socket: &mut S, first: &[u8], second: &[u8]) -> std::io::Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    let mut a = 0usize;
+    let mut b = 0usize;
+    while a < first.len() || b < second.len() {
+        let bufs = [IoSlice::new(&first[a..]), IoSlice::new(&second[b..])];
+        let n = socket.write_vectored(&bufs).await?;
+        if n == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                "zero-length write",
+            ));
+        }
+        let take_first = (first.len() - a).min(n);
+        a += take_first;
+        let rest = n - take_first;
+        if rest > 0 {
+            b = (b + rest).min(second.len());
+        }
+    }
+    Ok(())
+}
+
 async fn serve_hls<S>(
     mut socket: S,
     state: AppState,
@@ -4769,16 +4795,11 @@ where
         .and_then(|s| s.parse::<u64>().ok());
     match seq.and_then(|seq| hls.segment(seq)) {
         Some(data) => {
-            socket
-                .write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
-                        data.len()
-                    )
-                    .as_bytes(),
-                )
-                .await?;
-            socket.write_all(data.as_slice()).await?;
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+                data.len()
+            );
+            write_two(&mut socket, header.as_bytes(), data.as_slice()).await?;
             socket.flush().await?;
             Ok(())
         }
