@@ -443,6 +443,25 @@ async fn audio_feed(
     stream.leave();
 }
 
+fn adts_header(asc: &[u8], frame_len: usize) -> [u8; 7] {
+    let object_type = asc.first().map(|b| (b >> 3) & 0x1f).unwrap_or(2).max(1);
+    let profile = (object_type - 1).min(3);
+    let freq = asc
+        .first()
+        .map(|b| ((b & 0x07) << 1) | (asc.get(1).copied().unwrap_or(0) >> 7))
+        .unwrap_or(4);
+    let chan = asc.get(1).map(|b| (b >> 3) & 0x0f).unwrap_or(2).max(1) as u8;
+    let len = frame_len + 7;
+    [
+        0xff,
+        0xf1,
+        (profile << 6) | (freq << 2) | (chan >> 2),
+        ((chan & 3) << 6) | ((len >> 11) as u8 & 0x03),
+        (len >> 3) as u8,
+        (((len & 7) as u8) << 5) | 0x1f,
+        0xfc,
+    ]
+}
 async fn write_adts<W: tokio::io::AsyncWrite + Unpin>(
     w: &mut W,
     asc: &[u8],
@@ -451,19 +470,7 @@ async fn write_adts<W: tokio::io::AsyncWrite + Unpin>(
     if asc.len() < 2 {
         return Ok(());
     }
-    let profile = (asc[0] >> 6) & 0x03;
-    let freq = asc[0] & 0x07;
-    let chan = ((asc[0] & 0x01) << 2) | (asc[1] >> 6);
-    let len = raw.len() + 7;
-    let hdr = [
-        0xff,
-        0xf1,
-        (profile << 6) | (freq << 2) | (chan >> 2),
-        ((chan & 3) << 6) | ((len >> 11) as u8 & 0x03),
-        (len >> 3) as u8,
-        (((len & 7) as u8) << 5) | 0x1f,
-        0xfc,
-    ];
+    let hdr = adts_header(asc, raw.len());
     w.write_all(&hdr).await?;
     w.write_all(raw).await?;
     w.flush().await?;
@@ -498,6 +505,14 @@ mod codec_tests {
 
     fn tags(data: Vec<u8>) -> Vec<Arc<m7s_codec::FlvTag>> {
         vec![Arc::new(m7s_codec::FlvTag::new(9, 0, data))]
+    }
+
+    #[test]
+    fn adts_header_matches_asc() {
+        let h = adts_header(&[0x12, 0x10], 100);
+        assert_eq!(h[0], 0xff);
+        assert_eq!((h[2] >> 2) & 0x0f, 4);
+        assert_eq!(((h[2] & 1) << 2) | (h[3] >> 6), 2);
     }
 
     #[test]

@@ -2521,3 +2521,27 @@ crashpad TransactNamedPipe: 0x6D
 
 `--disable-crashpad/--no-sandbox/NetworkServiceInProcess2` 均无法通过 puppeteer 启动；
 WHEP 媒体面仍只有 SDP 协商与单元测试证据。
+### WHEP 音频 ADTS 修复
+
+`audio_feed` 之前用错误的 ASC 解析生成 ADTS：
+
+```text
+profile = (asc[0]>>6)&3
+freq    = asc[0]&7
+channel = (asc[0]&1)<<2 | asc[1]>>6
+```
+
+对 `0x12 0x10` 会得到 freq=2（22050）等错误值。
+
+改为与 HLS 一致的解析：
+
+```text
+object_type = (asc[0]>>3)&0x1f
+profile     = object_type-1
+freq        = ((asc[0]&7)<<1) | asc[1]>>7
+channel     = (asc[1]>>3)&0x0f
+```
+
+新增 `adts_header_matches_asc` 单元测试，验证 44100 stereo。
+
+`m7s-plugin-webrtc` 12 passed。
