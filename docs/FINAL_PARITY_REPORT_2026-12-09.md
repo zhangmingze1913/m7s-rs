@@ -38,7 +38,7 @@
 | WHEP 音视频双轨 | 已验证 | Pion 独立客户端 connected：H264+Opus，videoBytes=309600 audioBytes=35000；本机 headless Chrome connecting 属环境侧 |
 | Opus 音频 | 已实现 | WHEP 默认协商 audio/opus，Chrome audio-only 收到 38075 字节；无 opus 回退 PCMU |
 | GB28181 真实设备 | 外部 REGISTER 已验证 | 独立 Go 设备注册成功并在线；PTZ/回放待真实设备 |
-| ONVIF 真实设备 | 未验证 | 尝试的 mock 未提供可用 ONVIF 服务 |
+| ONVIF 真实设备 | 外部仿真已验证 | Go ONVIF Device/Media：add/profile/StreamUri 通过；PTZ/实机待做 |
 | 海康 SDK | 未实现 | 依赖厂商 SDK |
 | K8s | 多节点已验证 | 3 节点 k3s、3 副本跨节点、NodePort 负载均衡；未做大规模多机压测 |
 | /extract/gop、/extract/compressed | 未实现 | 需要按时间范围重封装 MP4 |
@@ -224,3 +224,27 @@ target=127.0.0.1:30080/live
 ```
 
 结论：外部设备 REGISTER/在线状态验证通过；PTZ/INVITE/回放仍需真实设备或完整设备端实现。
+
+## 外部 ONVIF 设备联调（2026-12-09）
+
+用独立 Go 编写的 ONVIF Device/Media 服务（不依赖 m7s-rs 代码）：
+
+- SOAP GetDeviceInformation / GetProfiles / GetStreamUri；
+- m7s-rs:
+
+```text
+POST /api/onvif/device/add?endpoint=http://127.0.0.1:18000/onvif/device_service
+-> {"code":0,"ok":true}
+
+GET /api/onvif/device/list
+-> endpoint 在线
+
+GET /api/onvif/profiles?endpoint=...
+-> profile1/2、MainStream/SubStream
+
+GET /api/onvif/stream?endpoint=...&profile=profile1
+-> {"uri":"rtsp://127.0.0.1:8554/live/onvif"}
+```
+
+结论：外部 ONVIF 设备添加、Profile 解析、StreamUri 获取验证通过；
+PTZ/事件/实机 RTSP 拉流仍待真实摄像机。

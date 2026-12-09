@@ -3027,3 +3027,26 @@ target=127.0.0.1:30080/live
 ```
 
 结论：外部设备 REGISTER/在线状态验证通过；PTZ/INVITE/回放仍需真实设备或完整设备端实现。
+## 外部 ONVIF 设备联调（2026-12-09）
+
+用独立 Go 编写的 ONVIF Device/Media 服务（不依赖 m7s-rs 代码）：
+
+- SOAP GetDeviceInformation / GetProfiles / GetStreamUri；
+- m7s-rs:
+
+```text
+POST /api/onvif/device/add?endpoint=http://127.0.0.1:18000/onvif/device_service
+-> {"code":0,"ok":true}
+
+GET /api/onvif/device/list
+-> endpoint 在线
+
+GET /api/onvif/profiles?endpoint=...
+-> profile1/2、MainStream/SubStream
+
+GET /api/onvif/stream?endpoint=...&profile=profile1
+-> {"uri":"rtsp://127.0.0.1:8554/live/onvif"}
+```
+
+结论：外部 ONVIF 设备添加、Profile 解析、StreamUri 获取验证通过；
+PTZ/事件/实机 RTSP 拉流仍待真实摄像机。
