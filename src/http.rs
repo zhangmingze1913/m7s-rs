@@ -366,9 +366,8 @@ where
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(id.clone(), tx);
-    let head = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
-    );
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\n";
+
     socket.write_all(head.as_bytes()).await?;
     let endpoint = format!("event: endpoint\ndata: /mcp/message?sessionId={id}\n\n");
     socket.write_all(endpoint.as_bytes()).await?;
