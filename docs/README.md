@@ -21,7 +21,7 @@
 | [DEPLOY_CONTAINER.md](DEPLOY_CONTAINER.md) | 容器与部署 |
 
 部署清单在仓库 [`deploy/k8s/m7s-rs.yaml`](../deploy/k8s/m7s-rs.yaml)；
-发布标签见 [v0.1.0](https://github.com/zhangmingze1913/m7s-rs/releases/tag/v0.1.0)。
+发布标签见 [v0.3.0](https://github.com/zhangmingze1913/m7s-rs/releases/tag/v0.3.0)（含 RTSP H265 推流/播放、传统 MP4 AAC、查询 token）。
 
 ## 历史快照（保留，不代表最新状态）
 
