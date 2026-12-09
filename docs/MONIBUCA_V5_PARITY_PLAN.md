@@ -3613,3 +3613,13 @@ ffmpeg -f rtsp rtsp://127.0.0.1:8554/live/rtspav (h264+aac)
 ```
 
 RTSP ANNOUNCE/RECORD H264+AAC 推流保持正常。
+## 工作区格式化（2026-12-09）
+
+```text
+cargo fmt --all
+cargo fmt --all -- --check  -> exit 0
+131 files changed
+cargo test --workspace       -> 无 FAILED
+```
+
+代码风格统一，未改变行为。
