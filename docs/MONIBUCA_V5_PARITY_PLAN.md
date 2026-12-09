@@ -2840,3 +2840,14 @@ GET /gb28181/download?id={record_id}
 ```text
 code=200 size=2451
 ```
+### WHEP Opus（实验）
+
+- 默认仍用 PCMU（已验证 audioBytes=66240, audio/PCMU）；
+- 设置 `M7S_WHEP_OPUS=1` 时：
+  - 协商 `audio/opus` 48k mono；
+  - ffmpeg AAC -> libopus Ogg；
+  - 解析 Ogg page 并写 20ms Opus sample。
+- 实测 audio-only 连接成功，但音频字节为 0，Ogg packet 解析仍需修正；
+- 因此 Opus 仅为实验开关，默认不启用。
+
+m7s-plugin-webrtc 12 passed，clippy 0 warning。

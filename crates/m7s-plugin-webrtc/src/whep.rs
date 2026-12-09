@@ -149,17 +149,29 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         "video".to_string(),
         "m7s".to_string(),
     ));
-    let pcmu_offered = offer.to_ascii_uppercase().contains("PCMU");
-    let audio_track: Option<Arc<TrackLocalStaticSample>> = if !has_audio || audio_asc.is_empty() || !pcmu_offered {
+    let upper = offer.to_ascii_uppercase();
+    let opus_offered = upper.contains("OPUS") && std::env::var("M7S_WHEP_OPUS").is_ok();
+    let pcmu_offered = upper.contains("PCMU");
+    let audio_track: Option<Arc<TrackLocalStaticSample>> = if !has_audio || audio_asc.is_empty() || (!opus_offered && !pcmu_offered) {
         None
     } else {
-        Some(Arc::new(TrackLocalStaticSample::new(
+        let capability = if opus_offered {
+            RTCRtpCodecCapability {
+                mime_type: "audio/opus".to_string(),
+                clock_rate: 48_000,
+                channels: 1,
+                ..Default::default()
+            }
+        } else {
             RTCRtpCodecCapability {
                 mime_type: "audio/PCMU".to_string(),
                 clock_rate: 8_000,
                 channels: 1,
                 ..Default::default()
-            },
+            }
+        };
+        Some(Arc::new(TrackLocalStaticSample::new(
+            capability,
             "audio".to_string(),
             "m7s".to_string(),
         )))
@@ -208,7 +220,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     }
     if let Some(audio) = audio_track {
         let audio_stream = stream.clone();
-        tokio::spawn(audio_feed(audio_stream, audio, audio_asc));
+        tokio::spawn(audio_feed(audio_stream, audio, audio_asc, opus_offered));
     }
     let pc = pc.clone();
     tokio::spawn(async move {
@@ -355,6 +367,7 @@ async fn audio_feed(
     stream: Arc<dyn TagStream>,
     track: Arc<TrackLocalStaticSample>,
     asc: Vec<u8>,
+    opus: bool,
 ) {
     let cache: Vec<Arc<m7s_codec::FlvTag>> = stream.snapshot().into_iter().map(|t| Arc::new(m7s_codec::FlvTag::new(t.tag_type, t.timestamp, t.data))).collect();
     let mut rx = stream.tap();
@@ -365,23 +378,14 @@ async fn audio_feed(
             "ffmpeg".to_string()
         }
     });
+    let mut args = vec!["-hide_banner", "-loglevel", "error", "-f", "aac", "-i", "pipe:0"];
+    if opus {
+        args.extend(["-c:a", "libopus", "-b:a", "32k", "-ar", "48000", "-ac", "1", "-f", "opus", "pipe:1"]);
+    } else {
+        args.extend(["-f", "s16le", "-ac", "1", "-ar", "8000", "pipe:1"]);
+    }
     let mut child = match Command::new(&ffmpeg)
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-f",
-            "aac",
-            "-i",
-            "pipe:0",
-            "-f",
-            "s16le",
-            "-ac",
-            "1",
-            "-ar",
-            "8000",
-            "pipe:1",
-        ])
+        .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -424,34 +428,93 @@ async fn audio_feed(
     });
 
     let mut pcm = Vec::new();
+    let mut ogg = Vec::new();
     let mut buf = [0u8; 4096];
-    loop {
+    'read: loop {
         let n = match stdout.read(&mut buf).await {
             Ok(0) | Err(_) => break,
             Ok(n) => n,
         };
-        pcm.extend_from_slice(&buf[..n]);
-        while pcm.len() >= 320 {
-            let mut out = [0u8; 160];
-            for (i, chunk) in pcm.chunks_exact(2).take(160).enumerate() {
-                out[i] = mulaw(i16::from_le_bytes([chunk[0], chunk[1]]));
+        if opus {
+            ogg.extend_from_slice(&buf[..n]);
+            while let Some(packet) = ogg_next_packet(&mut ogg) {
+                if packet.starts_with(b"OpusHead") || packet.starts_with(b"OpusTags") {
+                    continue;
+                }
+                if track
+                    .write_sample(&Sample {
+                        data: Bytes::from(packet),
+                        duration: Duration::from_millis(20),
+                        ..Default::default()
+                    })
+                    .await
+                    .is_err()
+                {
+                    break 'read;
+                }
             }
-            pcm.drain(..320);
-            if track
-                .write_sample(&Sample {
-                    data: Bytes::copy_from_slice(&out),
-                    duration: Duration::from_millis(20),
-                    ..Default::default()
-                })
-                .await
-                .is_err()
-            {
-                break;
+        } else {
+            pcm.extend_from_slice(&buf[..n]);
+            while pcm.len() >= 320 {
+                let mut out = [0u8; 160];
+                for (i, chunk) in pcm.chunks_exact(2).take(160).enumerate() {
+                    out[i] = mulaw(i16::from_le_bytes([chunk[0], chunk[1]]));
+                }
+                pcm.drain(..320);
+                if track
+                    .write_sample(&Sample {
+                        data: Bytes::copy_from_slice(&out),
+                        duration: Duration::from_millis(20),
+                        ..Default::default()
+                    })
+                    .await
+                    .is_err()
+                {
+                    break 'read;
+                }
             }
         }
     }
     let _ = child.kill().await;
     stream.leave();
+}
+
+fn ogg_next_packet(buf: &mut Vec<u8>) -> Option<Vec<u8>> {
+    if buf.len() < 27 || &buf[..4] != b"OggS" {
+        if buf.len() >= 4 && &buf[..4] != b"OggS" {
+            let pos = buf.windows(4).position(|w| w == b"OggS")?;
+            buf.drain(..pos);
+        } else {
+            return None;
+        }
+    }
+    if buf.len() < 27 {
+        return None;
+    }
+    let nseg = buf[26] as usize;
+    if buf.len() < 27 + nseg {
+        return None;
+    }
+    let segs = buf[27..27 + nseg].to_vec();
+    let payload_len: usize = segs.iter().map(|s| *s as usize).sum();
+    let total = 27 + nseg + payload_len;
+    if buf.len() < total {
+        return None;
+    }
+    let payload = buf[27 + nseg..total].to_vec();
+    let mut packet = Vec::new();
+    let mut start = 0;
+    for seg in segs {
+        let len = seg as usize;
+        packet.extend_from_slice(&payload[start..start + len]);
+        start += len;
+        if len < 255 {
+            buf.drain(..total);
+            return Some(packet);
+        }
+    }
+    buf.drain(..total);
+    None
 }
 
 fn adts_header(asc: &[u8], frame_len: usize) -> [u8; 7] {
