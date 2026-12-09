@@ -3088,3 +3088,25 @@ POST /api/onvif/ptz?endpoint=...&x=0.5&y=0.1&zoom=0
 并带 WS-Security UsernameToken 头。
 
 结论：ONVIF PTZ（ContinuousMove）外部设备链路验证通过。
+## 外部 GB28181 录像回放 INVITE 验证（2026-12-09）
+
+独立 Go 设备注册后，m7s-rs 调用：
+
+```text
+POST /api/gb28181/playback/invite?device=34020000001320000001&start=0&end=100
+-> {"code":0,"last":"Playback"}
+```
+
+设备收到 INVITE，SDP：
+
+```text
+s=Playback
+t=0 100
+m=video 30000 RTP/AVP 96
+a=rtpmap:96 PS/90000
+a=downloadspeed:1
+```
+
+设备回复 200 OK 后，m7s-rs 发送 ACK，设备确认收到。
+
+结论：GB28181 录像回放 INVITE/ACK 外部设备链路验证通过。
