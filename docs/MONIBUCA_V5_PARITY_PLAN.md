@@ -3387,3 +3387,11 @@ sent 55 NAL units
 ```
 
 WHIP H264 推流/解包/入流链路验证通过。
+## CI 更新（2026-12-09）
+
+`.github/workflows/ci.yml`：
+
+- Windows：clippy/tests/release + Web SDK smoke + admin `npm ci && npm run build` + admin smoke；
+- 新增 Linux：apt ffmpeg/openssl + clippy/tests/release。
+
+YAML 已用 PyYAML 校验（2 jobs, 11/7 steps）。

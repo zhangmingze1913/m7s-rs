@@ -14,6 +14,9 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
       - name: ffmpeg (test dependency)
         run: choco install ffmpeg -y --no-progress
       - name: clippy
@@ -24,5 +27,28 @@ jobs:
         run: cargo build --release --workspace
       - name: web sdk smoke
         run: node web/sdk_test.cjs
+      - name: admin deps and build
+        working-directory: web/admin
+        run: |
+          npm ci
+          npm run build
       - name: admin smoke
-        run: node web/admin/test.cjs
+        working-directory: web/admin
+        run: node test.cjs
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: system deps
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg pkg-config libssl-dev
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: tests
+        run: cargo test --workspace
+      - name: release build
+        run: cargo build --release --workspace
