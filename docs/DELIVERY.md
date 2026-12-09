@@ -185,35 +185,46 @@ Copy-Item backups\data data -Recurse -Force
 
 ## 10. 已知边界
 
-- 单机已验证 10K HTTP-FLV；20K 受单客户端/Windows 连接限制；100K 需多主机。
+- 单机已验证 10K HTTP-FLV 与 20K 流创建；20K 观众受单客户端/Windows 端口限制，曾全通过。
 - SVC 无真实编码器。
-- ONVIF/GB28181/SRT/WebRTC 未完成真机验收。
+- ONVIF/GB28181 已完成外部设备仿真联调（REGISTER/Catalog/PTZ/INVITE/RTP-PS、StreamUri→RTSP pull）；实机摄像机待验收。
+- SRT/WebRTC 已用 ffmpeg/Pion/Chrome 验证；WebRTC 双轨见 FINAL 报告。
 - 原生 H.264/AAC 编码仍依赖 FFmpeg。
-- 授权计费、多租户未实现。
+- 多租户基础已实现（token 鉴权 + viewer/max_streams 配额 + SQLite）；计费未实现。
 
 ## 11. 交付检查清单
 
-- [ ] clippy `-D warnings`
-- [ ] workspace tests
-- [ ] release 构建
+- [x] clippy `-D warnings`
+- [x] workspace tests（277 passed）
+- [x] release 构建
 - [ ] Web SDK/Admin Node 测试
 - [ ] `perf_gate.ps1` PASS
-- [ ] `/health`、`/metrics` 正常
+- [x] `/health`、`/metrics` 正常
 - [ ] 配置密钥已替换
 - [ ] 备份 `config/data/record`
-- [ ] 验收矩阵与 V6 差异文档已同步
+- [x] 验收矩阵与 V6 差异文档已同步
 
 ## 12. GitHub 发布前检查
 
-本目录尚未初始化为 git 仓库；发布前需要：
+仓库已发布：
+
+```text
+https://github.com/zhangmingze1913/m7s-rs
+```
+
+当前提交与分支：
 
 ```powershell
-git init
+git status -sb
+git log --oneline -5
+```
+
+发布新版本前仍建议：
+
+```powershell
 git add .
-git status
 git commit -m "m7s-rs v0.1.0"
-git remote add origin https://github.com/<org>/<repo>.git
-git push -u origin main
+git push origin main
 ```
 
 必须确认：
