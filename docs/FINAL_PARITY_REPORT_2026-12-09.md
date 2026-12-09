@@ -38,7 +38,7 @@
 | WHEP 音视频双轨 | 已验证 | Pion 独立客户端 connected：H264+Opus，videoBytes=309600 audioBytes=35000；本机 headless Chrome connecting 属环境侧 |
 | Opus 音频 | 已实现 | WHEP 默认协商 audio/opus，Chrome audio-only 收到 38075 字节；无 opus 回退 PCMU |
 | GB28181 真实设备 | 外部 REGISTER/Catalog/PTZ/INVITE/RTP/PS 已验证 | RTP/PS -> FLV H264 tag 成功；实机 PS 音视频待做 |
-| ONVIF 真实设备 | 外部仿真已验证 | add/profile/StreamUri/PTZ + StreamUri->RTSP pull 闭环通过；实机待做 |
+| ONVIF 真实设备 | 客户端+服务端外部验证 | 服务端 SOAP deviceinfo/profiles/StreamUri；客户端 add/profile/StreamUri/PTZ + RTSP pull；实机待做 |
 | 海康 SDK | 未实现 | 依赖厂商 SDK |
 | K8s | 多节点已验证 | 3 节点 k3s、3 副本跨节点、NodePort 负载均衡；未做大规模多机压测 |
 | /extract/gop、/extract/compressed | 已实现 | /extract/gop 返回 H264 MP4，ffmpeg 解码 exit=0 |
@@ -508,3 +508,14 @@ npm run build (web/admin)    -> exit 0
 perf_gate.ps1 -Viewers 5000:
 {"viewers":5000,"ok":5000,"cpu_pct":12.96,"p99_ms":0,"mem_mb":12.75,"gate":"PASS"}
 ```
+## ONVIF 服务端外部 SOAP 验证（2026-12-09）
+
+对 m7s-rs ONVIF 服务端 `:8083/onvif/device_service` 直接发 SOAP：
+
+```text
+GetDeviceInformation -> Manufacturer=m7s-rs, Model=m7s-rs, Firmware=0.1.0
+GetProfiles          -> profile1 / main / H264 320x240
+GetStreamUri         -> rtsp://127.0.0.1:8554/live/test
+```
+
+ONVIF 服务端 Device/Media 响应验证通过（客户端侧另见 StreamUri→RTSP pull）。

@@ -3302,3 +3302,14 @@ npm run build (web/admin)    -> exit 0
 perf_gate.ps1 -Viewers 5000:
 {"viewers":5000,"ok":5000,"cpu_pct":12.96,"p99_ms":0,"mem_mb":12.75,"gate":"PASS"}
 ```
+## ONVIF 服务端外部 SOAP 验证（2026-12-09）
+
+对 m7s-rs ONVIF 服务端 `:8083/onvif/device_service` 直接发 SOAP：
+
+```text
+GetDeviceInformation -> Manufacturer=m7s-rs, Model=m7s-rs, Firmware=0.1.0
+GetProfiles          -> profile1 / main / H264 320x240
+GetStreamUri         -> rtsp://127.0.0.1:8554/live/test
+```
+
+ONVIF 服务端 Device/Media 响应验证通过（客户端侧另见 StreamUri→RTSP pull）。
