@@ -2929,3 +2929,25 @@ videoCodec=video/H264 audioCodec=audio/opus
 
 结论：m7s-rs WHEP 双轨（H264 + Opus）实现正确；
 本机 headless Chrome 仍出现 connecting，属于浏览器/环境侧问题。
+## K8s 单节点部署验证（2026-12-09）
+
+- 启动 k3s v1.30.1（Docker privileged）：
+  ```text
+  docker run -d --name k3s --privileged -p 16443:6443 -p 30080:30080 rancher/k3s:v1.30.1-k3s1 server --disable=traefik --disable=servicelb --disable=metrics-server
+  ```
+- 导入镜像 `m7s-rs-linux-test` 到 k3s containerd；
+- 应用 `deploy/k8s/m7s-rs.yaml`：
+
+```text
+deployment.apps/m7s-rs created
+service/m7s-rs created
+m7s-rs-... 1/1 Running
+```
+
+- NodePort 验证：
+
+```json
+{"code":0,"data":{"os":"linux","rss_mb":10.36,"streams":1,"threads":5}}
+```
+
+结论：单节点 K8s 部署/探针/NodePort 通过；多机压测仍待做。

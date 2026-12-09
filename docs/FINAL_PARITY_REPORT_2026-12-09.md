@@ -4,7 +4,7 @@
 目标：业务功能 1:1；Rust v6 功能与性能指标作为对照。
 
 > 结论：核心协议、编解码、录制、代理、告警、集群与性能已覆盖并通过实测；
-> 仍有少量差距（WebRTC 音视频双轨、Opus、设备实机、K8s 多机）。
+> 仍有差距：真实 GB28181/ONVIF 设备联调、K8s 多机压测等。
 > 本文明确：**当前不是 1:1 完成**，只是阶段性的对齐评估。
 
 ## 1. 已实现并验证
@@ -40,7 +40,7 @@
 | GB28181 真实设备 | 未验证 | ProtoForge 仿真器不支持向上级平台注册 |
 | ONVIF 真实设备 | 未验证 | 尝试的 mock 未提供可用 ONVIF 服务 |
 | 海康 SDK | 未实现 | 依赖厂商 SDK |
-| K8s 多机压测 | 未执行 | 本机无 kubectl/集群 |
+| K8s | 单节点已验证 | k3s 单节点部署 + NodePort /api/summary 通过；多机压测待做 |
 | /extract/gop、/extract/compressed | 未实现 | 需要按时间范围重封装 MP4 |
 | /jessica WebSocket-FLV | 未实现 | 需要 WebSocket 升级链路 |
 | MCP SSE 传输 | 未实现 | 当前仅 HTTP POST JSON-RPC |
@@ -82,7 +82,7 @@ cargo clippy --workspace --lib  0 warning
 1. 非容器、非沙箱环境复现 WHEP 双轨；
 2. Opus 编码与 WHEP 音频；
 3. 实体 GB28181/ONVIF 摄像机联调；
-4. K8s 多机压测；
+4. K8s 多机压测（单节点已通过）；
 5. `/extract/*`、`/jessica`、MCP SSE；
 6. 持续把 v5 API/插件差异补到 1:1。
 
@@ -122,3 +122,26 @@ videoCodec=video/H264 audioCodec=audio/opus
 
 结论：m7s-rs WHEP 双轨（H264 + Opus）实现正确；
 本机 headless Chrome 仍出现 connecting，属于浏览器/环境侧问题。
+
+## K8s 单节点部署验证（2026-12-09）
+
+- 启动 k3s v1.30.1（Docker privileged）：
+  ```text
+  docker run -d --name k3s --privileged -p 16443:6443 -p 30080:30080 rancher/k3s:v1.30.1-k3s1 server --disable=traefik --disable=servicelb --disable=metrics-server
+  ```
+- 导入镜像 `m7s-rs-linux-test` 到 k3s containerd；
+- 应用 `deploy/k8s/m7s-rs.yaml`：
+
+```text
+deployment.apps/m7s-rs created
+service/m7s-rs created
+m7s-rs-... 1/1 Running
+```
+
+- NodePort 验证：
+
+```json
+{"code":0,"data":{"os":"linux","rss_mb":10.36,"streams":1,"threads":5}}
+```
+
+结论：单节点 K8s 部署/探针/NodePort 通过；多机压测仍待做。
