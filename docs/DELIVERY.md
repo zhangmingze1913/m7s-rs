@@ -206,7 +206,7 @@ Copy-Item backups\data data -Recurse -Force
 
 ## 12. GitHub 发布前检查
 
-仓库已发布，并已推送 `v0.1.0` 标签：
+仓库已发布，并已推送 `v0.1.0`/`v0.2.0`/`v0.3.0` 标签：
 
 ```text
 https://github.com/zhangmingze1913/m7s-rs
@@ -223,7 +223,7 @@ git log --oneline -5
 
 ```powershell
 git add .
-git commit -m "m7s-rs v0.1.0"
+git commit -m "m7s-rs v0.3.0"
 git push origin main
 ```
 
