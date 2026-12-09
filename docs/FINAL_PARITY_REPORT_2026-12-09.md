@@ -37,7 +37,7 @@
 |---|---|---|
 | WHEP 音视频双轨 | 已验证 | Pion 独立客户端 connected：H264+Opus，videoBytes=309600 audioBytes=35000；本机 headless Chrome connecting 属环境侧 |
 | Opus 音频 | 已实现 | WHEP 默认协商 audio/opus，Chrome audio-only 收到 38075 字节；无 opus 回退 PCMU |
-| GB28181 真实设备 | 外部 REGISTER/PTZ/回放 INITE 已验证 | Go 设备注册、PTZCmd、回放 INVITE/ACK 均通过 |
+| GB28181 真实设备 | 外部 REGISTER/Catalog/PTZ/回放 INVITE 已验证 | Go 设备全部通过；RTP/PS 实机媒体待做 |
 | ONVIF 真实设备 | 外部仿真已验证 | add/profile/StreamUri/PTZ ContinuousMove 均通过；实机 RTSP 拉流待做 |
 | 海康 SDK | 未实现 | 依赖厂商 SDK |
 | K8s | 多节点已验证 | 3 节点 k3s、3 副本跨节点、NodePort 负载均衡；未做大规模多机压测 |
@@ -311,3 +311,19 @@ a=downloadspeed:1
 设备回复 200 OK 后，m7s-rs 发送 ACK，设备确认收到。
 
 结论：GB28181 录像回放 INVITE/ACK 外部设备链路验证通过。
+
+## 外部 GB28181 Catalog 查询验证（2026-12-09）
+
+独立 Go 设备注册后，m7s-rs 调用：
+
+```text
+POST /api/gb28181/catalog?device=34020000001320000001&sn=1
+```
+
+设备收到 Catalog Query，回复 Catalog Response。m7s-rs：
+
+```json
+{"count":1,"channels":[{"id":"34020000001320000002","name":"Camera1","status":"ON"}]}
+```
+
+结论：GB28181 Catalog 查询/响应/频道解析外部设备链路验证通过。

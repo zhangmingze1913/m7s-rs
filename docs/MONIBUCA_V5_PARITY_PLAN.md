@@ -3110,3 +3110,18 @@ a=downloadspeed:1
 设备回复 200 OK 后，m7s-rs 发送 ACK，设备确认收到。
 
 结论：GB28181 录像回放 INVITE/ACK 外部设备链路验证通过。
+## 外部 GB28181 Catalog 查询验证（2026-12-09）
+
+独立 Go 设备注册后，m7s-rs 调用：
+
+```text
+POST /api/gb28181/catalog?device=34020000001320000001&sn=1
+```
+
+设备收到 Catalog Query，回复 Catalog Response。m7s-rs：
+
+```json
+{"count":1,"channels":[{"id":"34020000001320000002","name":"Camera1","status":"ON"}]}
+```
+
+结论：GB28181 Catalog 查询/响应/频道解析外部设备链路验证通过。
