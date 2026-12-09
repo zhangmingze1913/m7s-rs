@@ -17,7 +17,7 @@
 | H265 | fMP4、TS、传统 MP4、录制、WHEP 协商 | ffmpeg 识别 hevc |
 | AV1 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4 | ffmpeg 识别 av01 |
 | VP9 | Enhanced-RTMP、fMP4 HLS、录制、传统 MP4、WHEP | ffmpeg 识别 vp09 |
-| RTSP | 拉流 + ANNOUNCE/RECORD 推流 | H264 视频 + AAC；H265/AV1/VP9 视频 RTSP 未支持 |
+| RTSP | 拉流 + ANNOUNCE/RECORD 推流 | H264/H265 视频 + AAC；AV1/VP9 RTSP 未支持 |
 | SRT | listener + caller 推流 API/MCP | live/srtrel h264 生成 |
 | WebRTC | WHEP 单视频/单音频/双轨、VP9 浏览器、CORS | 单视频 bytes65458、Opus audioBytes38075、Pion 双轨 connected |
 | WebTransport | listener/egress | 已有测试 |
@@ -630,3 +630,16 @@ subscribers=0
 ```
 
 共享 Hub 下 20K 同时在线观众、单机 RSS 约 20MiB、CPU 3.22s。
+## RTSP H265 视频支持（2026-12-09）
+
+- DESCRIBE 识别 hvc1/hev1 配置，输出 H265/90000 SDP（sprop-vps/sps/pps）；
+- PLAY 增加 RFC 7798 H265 RTP 打包（单 NAL/FU），TCP 与 UDP 均支持。
+
+实测：
+
+```text
+ffmpeg -rtsp_transport tcp -i rtsp://127.0.0.1:8554/live/hevca -t 2 -c copy out.ts
+out.ts: Video hevc (Main) + Audio aac
+```
+
+RTSP H265 视频 + AAC 播放验证通过。

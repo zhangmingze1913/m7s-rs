@@ -23,6 +23,25 @@ pub fn sdp(sps: &[u8], pps: &[u8], asc: &[u8]) -> String {
     out
 }
 
+pub fn sdp_hevc(vps: &[u8], sps: &[u8], pps: &[u8], asc: &[u8]) -> String {
+    let mut out = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=m7s-rs\r\nt=0 0\r\na=control:*\r\n".to_string();
+    let fmtp = format!(
+        "a=fmtp:96 sprop-vps={};sprop-sps={};sprop-pps={}\r\n",
+        STANDARD.encode(vps),
+        STANDARD.encode(sps),
+        STANDARD.encode(pps)
+    );
+    out.push_str(&format!("m=video 0 RTP/AVP 96\r\na=rtpmap:96 H265/90000\r\n{fmtp}a=control:trackID=0\r\n"));
+    if !asc.is_empty() {
+        let idx = ((asc[0] & 0x07) << 1) | (asc.get(1).copied().unwrap_or(0) >> 7);
+        let rate = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350][idx as usize % 13];
+        let channels = (asc.get(1).copied().unwrap_or(0) >> 3) & 0x0f;
+        let hex: String = asc.iter().map(|b| format!("{b:02x}")).collect();
+        out.push_str(&format!("m=audio 0 RTP/AVP 97\r\na=rtpmap:97 MPEG4-GENERIC/{rate}/{channels}\r\na=fmtp:97 streamtype=5;profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config={hex}\r\na=control:trackID=1\r\n"));
+    }
+    out
+}
+
 pub fn rtcp_sr(ssrc: u32, rtp_ts: u32) -> [u8; 28] {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     let ntp_sec = now.as_secs() as u32 + 2_208_988_800;

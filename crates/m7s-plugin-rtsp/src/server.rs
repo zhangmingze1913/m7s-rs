@@ -43,7 +43,7 @@ static MULTICAST_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU3
 use m7s_codec::FlvTag;
 
 use m7s_sdk::{StreamApi, TagStream};
-use super::{rtcp_sr, sdp};
+use super::{rtcp_sr, sdp, sdp_hevc};
 
 pub type SharedTag = Arc<FlvTag>;
 
@@ -198,9 +198,13 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option
 
                 let asc = audio_config(&cache);
 
-                stream.leave();
+                let sdp = if let Some((vps, hsps, hpps)) = hevc_config(&cache) {
+                    sdp_hevc(&vps, &hsps, &hpps, &asc)
+                } else {
+                    sdp(&sps, &pps, &asc)
+                };
 
-                let sdp = sdp(&sps, &pps, &asc);
+                stream.leave();
 
                 respond(
                     &mut socket,
@@ -321,6 +325,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option
 
                 let cache: Vec<SharedTag> = stream.snapshot().into_iter().map(|t| Arc::new(FlvTag::new(t.tag_type, t.timestamp, t.data))).collect();
 
+                let hevc = hevc_config(&cache).is_some();
                 let vts = cache
                     .iter()
                     .find(|t| t.tag_type == 9)
@@ -381,6 +386,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option
                         reader,
                         video_setup,
                         audio_setup,
+                        hevc,
                     ));
                 } else {
                     let reader = stream.tag_reader();
@@ -390,6 +396,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option
                         reader,
                         video_setup,
                         audio_setup,
+                        hevc,
                     ));
                 }
 
@@ -744,6 +751,8 @@ async fn send_tag<W: AsyncWrite + Unpin>(
     vbase: u32,
 
     abase: u32,
+
+    hevc: bool,
 ) -> Result<()> {
     if tag.tag_type == 8 && tag.data.len() > 2 && tag.data[1] == 1 {
         if !audio_setup {
@@ -773,6 +782,35 @@ async fn send_tag<W: AsyncWrite + Unpin>(
 
     if !video_setup {
         return Ok(());
+    }
+
+    if hevc {
+        if let Some(nalus) = hevc_frame_nalus(tag) {
+            let ts = tag.timestamp.wrapping_mul(90).wrapping_sub(vbase);
+            let count = nalus.len();
+            for (idx, nalu) in nalus.iter().enumerate() {
+                let last = idx + 1 == count;
+                if nalu.len() <= 1400 {
+                    send_rtp(socket, 0, 96, seq, ts, *ssrc, nalu, last).await?;
+                } else {
+                    let max = 1400;
+                    let mut off = 2;
+                    while off < nalu.len() {
+                        let end = (off + max - 3).min(nalu.len());
+                        let start = off == 2;
+                        let fu_last = end == nalu.len();
+                        let nal_type = (nalu[0] >> 1) & 0x3f;
+                        let mut payload = Vec::with_capacity(end - off + 3);
+                        payload.extend_from_slice(&nalu[..2]);
+                        payload.push(((start as u8) << 7) | ((fu_last as u8) << 6) | nal_type);
+                        payload.extend_from_slice(&nalu[off..end]);
+                        send_rtp(socket, 0, 96, seq, ts, *ssrc, &payload, fu_last && last).await?;
+                        off = end;
+                    }
+                }
+            }
+            return Ok(());
+        }
     }
 
     if tag.tag_type != 9 || tag.data.len() < 5 || (tag.data[0] & 0x0f) != 7 || tag.data[1] != 1 {
@@ -915,6 +953,87 @@ fn track_id(url: &str) -> u8 {
     super::track_id(url)
 }
 
+fn hevc_config(cache: &[SharedTag]) -> Option<(Vec<u8>, Vec<u8>, Vec<u8>)> {
+    for t in cache {
+        if t.tag_type != 9 || t.data.len() < 24 || t.data[0] & 0x80 == 0 {
+            continue;
+        }
+        if &t.data[1..5] != b"hvc1" && &t.data[1..5] != b"hev1" {
+            continue;
+        }
+        let cfg = &t.data[5..];
+        if cfg.len() < 23 || cfg[0] != 1 {
+            continue;
+        }
+        let num = cfg[22] as usize;
+        let mut pos = 23;
+        let mut vps = Vec::new();
+        let mut sps = Vec::new();
+        let mut pps = Vec::new();
+        for _ in 0..num {
+            if pos + 3 > cfg.len() {
+                break;
+            }
+            let nal_type = cfg[pos] & 0x3f;
+            let count = u16::from_be_bytes([cfg[pos + 1], cfg[pos + 2]]) as usize;
+            pos += 3;
+            for _ in 0..count {
+                if pos + 2 > cfg.len() {
+                    break;
+                }
+                let len = u16::from_be_bytes([cfg[pos], cfg[pos + 1]]) as usize;
+                pos += 2;
+                if pos + len > cfg.len() {
+                    break;
+                }
+                let nalu = cfg[pos..pos + len].to_vec();
+                pos += len;
+                match nal_type {
+                    32 => vps = nalu,
+                    33 => sps = nalu,
+                    34 => pps = nalu,
+                    _ => {}
+                }
+            }
+        }
+        if !vps.is_empty() && !sps.is_empty() && !pps.is_empty() {
+            return Some((vps, sps, pps));
+        }
+    }
+    None
+}
+
+
+fn hevc_frame_nalus<'a>(tag: &'a FlvTag) -> Option<Vec<&'a [u8]>> {
+    if tag.tag_type != 9 || tag.data.len() < 13 || tag.data[0] & 0x80 == 0 {
+        return None;
+    }
+    if &tag.data[1..5] != b"hvc1" && &tag.data[1..5] != b"hev1" {
+        return None;
+    }
+    if tag.data[0] & 1 == 0 || (tag.data[5] == 1 && tag.data[6] == 1) {
+        return None;
+    }
+    let len_at = |off: usize| -> Option<usize> {
+        let b = tag.data.get(off..off + 4)?;
+        let n = u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
+        (n > 0 && n <= tag.data.len().saturating_sub(off + 4)).then_some(n)
+    };
+    let off = if len_at(5).is_some() { 5 } else { 8 };
+    let mut pos = off;
+    let mut out = Vec::new();
+    while pos + 4 <= tag.data.len() {
+        let len = u32::from_be_bytes(tag.data[pos..pos + 4].try_into().unwrap()) as usize;
+        pos += 4;
+        if len < 2 || pos + len > tag.data.len() {
+            break;
+        }
+        out.push(&tag.data[pos..pos + len]);
+        pos += len;
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
 pub fn avc_config(cache: &[SharedTag]) -> (Vec<u8>, Vec<u8>) {
     m7s_codec::avc_config(cache)
 }
@@ -945,6 +1064,7 @@ async fn play_loop(
     mut reader: Box<dyn m7s_sdk::TagReader>,
     video_setup: bool,
     audio_setup: bool,
+    hevc: bool,
 ) {
     let mut initial = Vec::new();
     while let Some(t) = reader.try_next() {
@@ -964,7 +1084,7 @@ async fn play_loop(
     let reader_stream = stream.clone();
 tokio::spawn(async move { read_rtcp_tcp(reader_tcp, reader_stream).await; });
     for tag in &initial {
-        if send_tag(&mut writer, tag, &mut seq, &mut ssrc, &mut aseq, assrc, &mut audio_ts, video_setup, audio_setup, &[], &[], 0, 0).await.is_err() {
+        if send_tag(&mut writer, tag, &mut seq, &mut ssrc, &mut aseq, assrc, &mut audio_ts, video_setup, audio_setup, &[], &[], 0, 0, hevc).await.is_err() {
             stream.leave(); return;
         }
     }
@@ -976,7 +1096,7 @@ tokio::spawn(async move { read_rtcp_tcp(reader_tcp, reader_stream).await; });
         while let Some(t) = reader.try_next() {
             got = true;
             let tag = FlvTag::new(t.tag_type, t.timestamp, t.data);
-            if send_tag(&mut writer, &tag, &mut seq, &mut ssrc, &mut aseq, assrc, &mut audio_ts, video_setup, audio_setup, &[], &[], 0, 0).await.is_err() {
+            if send_tag(&mut writer, &tag, &mut seq, &mut ssrc, &mut aseq, assrc, &mut audio_ts, video_setup, audio_setup, &[], &[], 0, 0, hevc).await.is_err() {
                 stream.leave(); return;
             }
                 let _ = writer.flush().await;
@@ -1006,6 +1126,8 @@ async fn send_tag_udp(
     vbase: u32,
 
     abase: u32,
+
+    hevc: bool,
 ) -> Result<()> {
     let _ = vbase;
 
@@ -1056,6 +1178,35 @@ async fn send_tag_udp(
     }
 
     let Some(v) = video else { return Ok(()) };
+
+    if hevc {
+        if let Some(nalus) = hevc_frame_nalus(tag) {
+            let ts = tag.timestamp.wrapping_mul(90);
+            let count = nalus.len();
+            for (idx, nalu) in nalus.iter().enumerate() {
+                let last = idx + 1 == count;
+                if nalu.len() <= 1400 {
+                    send_udp_rtp(&v.rtp, v.client_rtp, 96, vseq, ts, 0x1122_3344, nalu, last).await?;
+                } else {
+                    let max = 1400;
+                    let mut off = 2;
+                    while off < nalu.len() {
+                        let end = (off + max - 3).min(nalu.len());
+                        let start = off == 2;
+                        let fu_last = end == nalu.len();
+                        let nal_type = (nalu[0] >> 1) & 0x3f;
+                        let mut payload = Vec::with_capacity(end - off + 3);
+                        payload.extend_from_slice(&nalu[..2]);
+                        payload.push(((start as u8) << 7) | ((fu_last as u8) << 6) | nal_type);
+                        payload.extend_from_slice(&nalu[off..end]);
+                        send_udp_rtp(&v.rtp, v.client_rtp, 96, vseq, ts, 0x1122_3344, &payload, fu_last && last).await?;
+                        off = end;
+                    }
+                }
+            }
+            return Ok(());
+        }
+    }
 
     if tag.tag_type != 9 || tag.data.len() < 5 || (tag.data[0] & 0x0f) != 7 || tag.data[1] != 1 {
         return Ok(());
@@ -1137,6 +1288,7 @@ async fn play_udp(
     mut reader: Box<dyn m7s_sdk::TagReader>,
     video_setup: bool,
     audio_setup: bool,
+    hevc: bool,
 ) {
     let mut initial = Vec::new();
     while let Some(t) = reader.try_next() {
@@ -1147,7 +1299,7 @@ async fn play_udp(
     let mut aseq = 0u16;
     let mut audio_ts = 0u32;
     for tag in &initial {
-        if send_tag_udp(tag, &video, &audio, &mut vseq, &mut aseq, &mut audio_ts, video_setup, audio_setup, 0, 0).await.is_err() {
+        if send_tag_udp(tag, &video, &audio, &mut vseq, &mut aseq, &mut audio_ts, video_setup, audio_setup, 0, 0, hevc).await.is_err() {
             stream.leave(); return;
         }
     }
@@ -1156,7 +1308,7 @@ async fn play_udp(
         while let Some(t) = reader.try_next() {
             got = true;
             let tag = FlvTag::new(t.tag_type, t.timestamp, t.data);
-            if send_tag_udp(&tag, &video, &audio, &mut vseq, &mut aseq, &mut audio_ts, video_setup, audio_setup, 0, 0).await.is_err() {
+            if send_tag_udp(&tag, &video, &audio, &mut vseq, &mut aseq, &mut audio_ts, video_setup, audio_setup, 0, 0, hevc).await.is_err() {
                 stream.leave(); return;
             }
         }

@@ -3445,3 +3445,16 @@ subscribers=0
 ```
 
 共享 Hub 下 20K 同时在线观众、单机 RSS 约 20MiB、CPU 3.22s。
+## RTSP H265 视频支持（2026-12-09）
+
+- DESCRIBE 识别 hvc1/hev1 配置，输出 H265/90000 SDP（sprop-vps/sps/pps）；
+- PLAY 增加 RFC 7798 H265 RTP 打包（单 NAL/FU），TCP 与 UDP 均支持。
+
+实测：
+
+```text
+ffmpeg -rtsp_transport tcp -i rtsp://127.0.0.1:8554/live/hevca -t 2 -c copy out.ts
+out.ts: Video hevc (Main) + Audio aac
+```
+
+RTSP H265 视频 + AAC 播放验证通过。
