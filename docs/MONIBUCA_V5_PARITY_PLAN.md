@@ -2906,3 +2906,13 @@ BUNDLE 0 + 部分属性: a=mid:1 Invalid SDP line
 10K 流+10K 观众: 10000/10000, RSS 571.6MiB, CPU 4.69s
 subscribers: 0
 ```
+## 20K 全通过（2026-12-09，最新 release）
+
+```text
+bulk create 20000 streams: 518ms
+viewers_ok=20000 failed=0
+elapsed=14.32s
+rss=1113.2MiB
+cpu=11.12s
+summary: streams=20000 subscribers=0
+```
