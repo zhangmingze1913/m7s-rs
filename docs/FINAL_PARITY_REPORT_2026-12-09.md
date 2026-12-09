@@ -753,3 +753,14 @@ GET /download/live/src.mp4
 ```
 
 按流路径下载最新录制文件的 v5 兼容接口验证通过。
+## /events SSE 验证（2026-12-09）
+
+```text
+data: {"streams":0,"subscribers":0}
+data: {"streams":0,"subscribers":0}
+推流后
+data: {"streams":1,"subscribers":1}
+data: {"streams":1,"subscribers":1}
+```
+
+`/events` SSE 实时推送流/订阅计数验证通过。
