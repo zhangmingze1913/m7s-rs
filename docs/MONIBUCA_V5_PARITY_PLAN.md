@@ -2495,3 +2495,29 @@ a=rtpmap:98 VP9/90000
 
 - 新增 `codec_tests::detects_enhanced_codecs`；
 - `m7s-plugin-webrtc` 11 passed，lib 68 passed。
+### MCP 别名工具
+
+新增：
+
+```text
+set_alias(stream,alias)
+delete_alias(alias)
+```
+
+MCP tools 总数 25。实测：
+
+```text
+set_alias    -> {"success":true}
+delete_alias -> {"removed":true}
+```
+
+### WHEP 浏览器验证阻塞
+
+Chrome for Testing 在本机沙箱下启动：
+
+```text
+crashpad TransactNamedPipe: 0x6D
+```
+
+`--disable-crashpad/--no-sandbox/NetworkServiceInProcess2` 均无法通过 puppeteer 启动；
+WHEP 媒体面仍只有 SDP 协商与单元测试证据。

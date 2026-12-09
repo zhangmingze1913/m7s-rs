@@ -1326,6 +1326,8 @@ where
                 {"name":"start_srt","description":"Push a stream to an SRT listener","inputSchema":{"type":"object","properties":{"stream":{"type":"string"},"url":{"type":"string"},"stream_id":{"type":"string"}},"required":["stream","url"]}},
                 {"name":"stop_srt","description":"Stop SRT push proxy","inputSchema":{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}},
                 {"name":"list_srt","description":"List SRT push proxies","inputSchema":{"type":"object","properties":{}}},
+                {"name":"set_alias","description":"Set a stream alias","inputSchema":{"type":"object","properties":{"stream":{"type":"string"},"alias":{"type":"string"}},"required":["stream","alias"]}},
+                {"name":"delete_alias","description":"Delete a stream alias","inputSchema":{"type":"object","properties":{"alias":{"type":"string"}},"required":["alias"]}},
                 {"name":"delete_record","description":"Delete a recording by catalog id","inputSchema":{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}},
                 {"name":"cleanup_records","description":"Delete recordings older than N days","inputSchema":{"type":"object","properties":{"days":{"type":"number"}}}},
                 {"name":"arming","description":"Enable/disable alarms","inputSchema":{"type":"object","properties":{"enabled":{"type":"boolean"}},"required":["enabled"]}},
@@ -1438,6 +1440,15 @@ where
                         json!({"stopped":crate::srt_proxy::stop(id)})
                     }
                     "list_srt" => json!({"list":crate::srt_proxy::list()}),
+                    "set_alias" => {
+                        let stream = arg("stream");
+                        let alias = arg("alias");
+                        json!({"success":state.streams.set_alias(stream, alias)})
+                    }
+                    "delete_alias" => {
+                        let alias = arg("alias");
+                        json!({"removed":state.streams.remove_alias(alias)})
+                    }
                     "delete_record" => {
                         let id = args.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
                         let mut removed = false;
