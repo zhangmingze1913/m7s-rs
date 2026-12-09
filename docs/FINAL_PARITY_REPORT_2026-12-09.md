@@ -37,7 +37,7 @@
 |---|---|---|
 | WHEP 音视频双轨 | 已验证 | Pion 独立客户端 connected：H264+Opus，videoBytes=309600 audioBytes=35000；本机 headless Chrome connecting 属环境侧 |
 | Opus 音频 | 已实现 | WHEP 默认协商 audio/opus，Chrome audio-only 收到 38075 字节；无 opus 回退 PCMU |
-| GB28181 真实设备 | 未验证 | ProtoForge 仿真器不支持向上级平台注册 |
+| GB28181 真实设备 | 外部 REGISTER 已验证 | 独立 Go 设备注册成功并在线；PTZ/回放待真实设备 |
 | ONVIF 真实设备 | 未验证 | 尝试的 mock 未提供可用 ONVIF 服务 |
 | 海康 SDK | 未实现 | 依赖厂商 SDK |
 | K8s | 多节点已验证 | 3 节点 k3s、3 副本跨节点、NodePort 负载均衡；未做大规模多机压测 |
@@ -211,3 +211,16 @@ target=127.0.0.1:30080/live
 受宿主端口/代理限制一致），非服务端崩溃。
 
 结论：跨节点 1K HTTP-FLV 观众通过；大规模需在集群内或用节点网络直连。
+## 外部 GB28181 设备注册验证（2026-12-09）
+
+用独立 Go 编写的 GB28181 设备模拟器（不依赖 m7s-rs 代码）：
+
+- UDP 5062 发送 REGISTER 到 127.0.0.1:5060；
+- 服务端返回 200 OK；
+- `/api/gb28181/list` 立即出现设备：
+
+```json
+{"count":1,"devices":[{"id":"34020000001320000001","contact":"<sip:34020000001320000001@127.0.0.1:5062>","expires_ms":...}]}
+```
+
+结论：外部设备 REGISTER/在线状态验证通过；PTZ/INVITE/回放仍需真实设备或完整设备端实现。
