@@ -178,9 +178,17 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             ctx.clone(),
         );
         m7s_rs::set_gb_state(state.clone());
+        let sip_state = state.clone();
         tokio::spawn(async move {
-            if let Err(e) = gb28181::run(socket, state).await {
+            if let Err(e) = gb28181::run(socket, sip_state).await {
                 log::error!("GB28181 stopped: {e:#}");
+            }
+        });
+        let media = tokio::net::UdpSocket::bind(format!("0.0.0.0:{}", cfg.gb28181.media_port)).await?;
+        let media_state = state.clone();
+        tokio::spawn(async move {
+            if let Err(e) = gb28181::run_media(media, media_state).await {
+                log::error!("GB28181 media stopped: {e:#}");
             }
         });
     }

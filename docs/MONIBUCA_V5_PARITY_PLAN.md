@@ -3170,3 +3170,17 @@ H265 录制 + VOD 回放链路通过。
 ```
 
 别名跨重启保留。
+## GB28181 RTP/PS 接收接线（2026-12-09）
+
+- `run_media` 之前未绑定，新增启动时监听 `0.0.0.0:{media_port}`；
+- 外部设备发送 RTP/PS 包到 30000；
+- `/api/streams` 出现 `gb/127.0.0.1`；
+- `/api/gb28181/stats`：
+
+```json
+{"rtp_packets":1,"ps_packets":1,"bytes":12}
+```
+
+- 日志：`GB28181 RTP listening on 0.0.0.0:30000`。
+
+GB28181 RTP/PS 媒体接收链路已接线；真实 PS 音视频解复用待实机验证。

@@ -37,7 +37,7 @@
 |---|---|---|
 | WHEP 音视频双轨 | 已验证 | Pion 独立客户端 connected：H264+Opus，videoBytes=309600 audioBytes=35000；本机 headless Chrome connecting 属环境侧 |
 | Opus 音频 | 已实现 | WHEP 默认协商 audio/opus，Chrome audio-only 收到 38075 字节；无 opus 回退 PCMU |
-| GB28181 真实设备 | 外部 REGISTER/Catalog/PTZ/回放 INVITE 已验证 | Go 设备全部通过；RTP/PS 实机媒体待做 |
+| GB28181 真实设备 | 外部 REGISTER/Catalog/PTZ/INVITE/RTP 已验证 | RTP/PS 接收已接线，stats ps_packets 计数；真实媒体解复用待实机 |
 | ONVIF 真实设备 | 外部仿真已验证 | add/profile/StreamUri/PTZ ContinuousMove 均通过；实机 RTSP 拉流待做 |
 | 海康 SDK | 未实现 | 依赖厂商 SDK |
 | K8s | 多节点已验证 | 3 节点 k3s、3 副本跨节点、NodePort 负载均衡；未做大规模多机压测 |
@@ -373,3 +373,17 @@ H265 录制 + VOD 回放链路通过。
 ```
 
 别名跨重启保留。
+## GB28181 RTP/PS 接收接线（2026-12-09）
+
+- `run_media` 之前未绑定，新增启动时监听 `0.0.0.0:{media_port}`；
+- 外部设备发送 RTP/PS 包到 30000；
+- `/api/streams` 出现 `gb/127.0.0.1`；
+- `/api/gb28181/stats`：
+
+```json
+{"rtp_packets":1,"ps_packets":1,"bytes":12}
+```
+
+- 日志：`GB28181 RTP listening on 0.0.0.0:30000`。
+
+GB28181 RTP/PS 媒体接收链路已接线；真实 PS 音视频解复用待实机验证。
