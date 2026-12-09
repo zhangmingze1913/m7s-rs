@@ -3542,3 +3542,14 @@ GET /snap/live/src
 ```
 
 JPEG 截图接口验证通过。
+## /download 录制下载验证（2026-12-09）
+
+录制 `live/src` MP4 后：
+
+```text
+GET /download/live/src.mp4
+-> 97300 bytes
+-> Video h264 (avc1) + Audio aac
+```
+
+按流路径下载最新录制文件的 v5 兼容接口验证通过。
