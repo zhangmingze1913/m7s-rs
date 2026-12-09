@@ -458,3 +458,20 @@ ONVIF StreamUri -> RTSP pull -> 重新入流闭环验证通过。
 两次 20K 观众失败集中在客户端连接建立阶段；服务端 streams=20000、
 subscribers=0。此前同环境曾出现 20000/20000 全通过，说明波动来自
 Windows 临时端口/负载生成器，而非服务端泄漏。
+## MCP SSE 传输实测（2026-12-09）
+
+- `GET /mcp/sse` 返回：
+
+```text
+event: endpoint
+data: /mcp/message?sessionId=...
+```
+
+- POST initialize 到该 endpoint；
+- SSE 流收到响应：
+
+```json
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{}},"protocolVersion":"2024-11-05","serverInfo":{"name":"m7s-rs","version":"0.1.0"}}}
+```
+
+MCP SSE 传输与 JSON-RPC initialize 验证通过。
