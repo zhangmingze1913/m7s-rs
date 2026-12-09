@@ -164,3 +164,15 @@ subscribers=0
 ```
 
 说明连接期内存随 10K 会话增长，全部断开后回落到约 13.6MiB，无订阅/连接泄漏。
+## 最终 release 20K 流+20K 观众全通过（2026-12-09）
+
+```text
+streams=20000 created_ms=623
+viewers=20000 ok=20000 failed=0
+elapsed=10.27s
+rss=1113.8MiB
+cpu=8.16s
+subscribers=0
+```
+
+最终 release 下 20K 流与 20K 观众同时在线全通过。

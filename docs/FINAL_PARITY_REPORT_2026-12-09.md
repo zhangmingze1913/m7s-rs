@@ -692,3 +692,15 @@ VP9  mp4: Video vp9 (vp09)  + Audio aac, size 124629
 | rtp | 部分 | SRT/GB28181 RTP 已覆盖，未做独立 RTP 推流插件 |
 
 这些属于非核心或厂商/外部依赖项，已在差距文档中明确。
+## 最终 release 20K 流+20K 观众全通过（2026-12-09）
+
+```text
+streams=20000 created_ms=623
+viewers=20000 ok=20000 failed=0
+elapsed=10.27s
+rss=1113.8MiB
+cpu=8.16s
+subscribers=0
+```
+
+最终 release 下 20K 流与 20K 观众同时在线全通过。
