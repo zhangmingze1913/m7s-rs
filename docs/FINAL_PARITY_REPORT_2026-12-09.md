@@ -727,3 +727,10 @@ GET  /api/plugins                 -> hls=enabled
 - 最终 release 20K 流+20K 观众全通过。
 
 标签：https://github.com/zhangmingze1913/m7s-rs/releases/tag/v0.2.0
+## perf_gate 10K（2026-12-09）
+
+```json
+{"viewers":10000,"ok":10000,"cpu_pct":18.11,"p99_ms":0,"mem_mb":15.3,"gate":"PASS"}
+```
+
+验收矩阵命令已改为现有脚本（perf_gate/bench/loadgen）。

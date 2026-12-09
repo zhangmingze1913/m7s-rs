@@ -28,7 +28,7 @@
 | SEI 原生 / Mix RGB / RGB scale | PASS | SEI/Mix/Transcode tests | H.264/AAC 原生编码 |
 | 监控 / 告警 / 流事件 / 连接指标 | PASS | `tests/alerts_http.rs`、`tests/events.rs`、`tests/metrics_http.rs` | pprof/tracing/RSS/CPU |
 | Edition/授权 | PASS（离线+远程+吊销+激活/连接上限） | `tests/license_*.rs`、`tests/connection_limit.rs`、`tests/protocol_connection_limit.rs` | 计费 |
-| 10K viewers（broadcast） | PASS（本机） | `scripts/accept_10k.ps1`、`scripts/accept_viewers.ps1`、`scripts/bench.ps1` | 20K 单客户端受限；100K 需多主机 |
+| 10K viewers（broadcast） | PASS（本机） | `scripts/perf_gate.ps1 -Viewers 10000`、`scripts/bench.ps1` | 20K 观众/流已验证；100K 需多主机 |
 | SVC | BLOCKED | `/api/webrtc/capabilities` 明确 `svc:false` | 需外部 SVC 编码器 |
 
 ## 一键验证
@@ -46,8 +46,8 @@ node web/admin/test.cjs
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/accept_rtsp_av.ps1 -Url rtsp://127.0.0.1:8554/live/ff
-powershell -ExecutionPolicy Bypass -File scripts/accept_10k.ps1
-powershell -ExecutionPolicy Bypass -File scripts/accept_viewers.ps1
+powershell -ExecutionPolicy Bypass -File scripts/perf_gate.ps1 -Viewers 10000
+go run scripts/loadgen.go -n 20000 -seconds 10 -target 127.0.0.1:8180/live -name test -ramp 20000
 ```
 
 ## 明确未完成
@@ -59,3 +59,11 @@ powershell -ExecutionPolicy Bypass -File scripts/accept_viewers.ps1
 5. RTSP backchannel（multicast 已协商）；
 6. 原生 H.264/AAC 编码；
 7. 在线计费（多租户 token/配额已实现）。
+
+## perf_gate 10K（2026-12-09）
+
+```json
+{"viewers":10000,"ok":10000,"cpu_pct":18.11,"p99_ms":0,"mem_mb":15.3,"gate":"PASS"}
+```
+
+验收矩阵命令已改为现有脚本（perf_gate/bench/loadgen）。
