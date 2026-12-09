@@ -2589,3 +2589,18 @@ offer(video H264 + audio opus)
 
 有 PCMU 的 offer 仍走 PCMU 转码路径。
 音频+视频同时连接在本机 Chrome 仍为 `connecting`，待查。
+### WHEP 单/双轨验证
+
+Chrome CDP 分别验证：
+
+```text
+仅 video (H264): connected, videoBytes=47201
+仅 audio (PCMU): connected, audioBytes=66400, codec=audio/PCMU
+video+audio:     connecting
+```
+
+结论：
+
+- 单视频、单音频均可连通并收到媒体；
+- 双轨同时连接仍失败，已尝试 `bundle_policy=MaxBundle`，未解决；
+- 下一步需看 webrtc-rs 双 transceiver BUNDLE/ICE 细节。

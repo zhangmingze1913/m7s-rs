@@ -5,6 +5,7 @@ pub mod whip;
 
 use webrtc::ice_transport::ice_server::RTCIceServer;
 use webrtc::peer_connection::configuration::RTCConfiguration;
+use webrtc::peer_connection::policy::bundle_policy::RTCBundlePolicy;
 
 pub fn ice_servers(urls: &str, username: &str, credential: &str) -> Vec<RTCIceServer> {
     urls.split(',')
@@ -25,6 +26,7 @@ pub fn rtc_config() -> RTCConfiguration {
     let pass = std::env::var("M7S_TURN_PASS").unwrap_or_default();
     RTCConfiguration {
         ice_servers: ice_servers(&urls, &user, &pass),
+        bundle_policy: RTCBundlePolicy::MaxBundle,
         ..Default::default()
     }
 }
