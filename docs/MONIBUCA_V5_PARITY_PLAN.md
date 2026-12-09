@@ -3523,3 +3523,14 @@ subscribers=0
 ```
 
 最终 release 下 20K 流与 20K 观众同时在线全通过。
+## 插件动态开关验证（2026-12-09）
+
+```text
+GET  /api/plugins                 -> count=26, hls=enabled
+POST /api/plugins/toggle?name=hls&enabled=false
+GET  /api/plugins                 -> hls=disabled
+POST /api/plugins/toggle?name=hls&enabled=true
+GET  /api/plugins                 -> hls=enabled
+```
+
+插件启停持久化到 data/plugins.json，HLS 路由即时生效。
