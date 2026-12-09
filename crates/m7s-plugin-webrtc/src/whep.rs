@@ -74,6 +74,12 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     let mut parts = first.split_whitespace();
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("/");
+    if method == "OPTIONS" {
+        let out = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        socket.write_all(out.as_bytes()).await?;
+        socket.flush().await?;
+        return Ok(());
+    }
     if method != "POST" {
         return respond(&mut socket, 405, "method not allowed").await;
     }
@@ -332,7 +338,7 @@ async fn feed_tag(
 async fn respond(socket: &mut TcpStream, status: u16, body: &str) -> Result<()> {
     let reason = if status == 201 { "Created" } else { "OK" };
     let out = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/sdp\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     socket.write_all(out.as_bytes()).await?;

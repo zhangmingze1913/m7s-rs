@@ -2545,3 +2545,26 @@ channel     = (asc[1]>>3)&0x0f
 新增 `adts_header_matches_asc` 单元测试，验证 44100 stereo。
 
 `m7s-plugin-webrtc` 12 passed。
+### WHEP CORS + 浏览器媒体验证
+
+- WHEP HTTP 响应增加 `Access-Control-Allow-Origin: *`；
+- 新增 `OPTIONS` 预检 204 响应；
+- 之前浏览器跨域 fetch 报 `Failed to fetch`，加 CORS 后通过。
+
+验证方式（Chrome CDP，绕过 puppeteer 启动崩溃）：
+
+```text
+chrome --headless=new --no-sandbox --disable-crashpad --remote-debugging-port=9222
+puppeteer.connect(browserURL)
+RTCPeerConnection -> WHEP /whep/live/vp9
+```
+
+结果：
+
+```json
+{"state":"connected","bytes":65458,"frames":122,"codec":"video/VP9"}
+```
+
+WHEP VP9 浏览器端媒体面验证通过。
+
+音频 Track 测试本次返回 connecting，原因待查。
