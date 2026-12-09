@@ -3434,3 +3434,14 @@ cargo clippy --workspace --all-targets   0 warning
 ```
 
 RTSP 文档已更正为 H264 视频 + AAC；H265/AV1/VP9 RTSP 视频为已知缺口。
+## 最终 release 20K 观众全通过（2026-12-09）
+
+```text
+viewers=20000 ok=20000 failed=0
+elapsed=30.13s
+rss=19.9MiB
+cpu=3.22s
+subscribers=0
+```
+
+共享 Hub 下 20K 同时在线观众、单机 RSS 约 20MiB、CPU 3.22s。

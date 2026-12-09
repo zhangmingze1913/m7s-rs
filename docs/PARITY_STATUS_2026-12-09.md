@@ -141,3 +141,15 @@ m7s-plugin-gb28181: 33 passed
 10K 路: published 10000/10000, RSS 794MiB, CPU 19.5s
 5K 路:  published 5000/5000,  RSS 396MiB,  CPU 9.8s
 ```
+
+## 最终 release 20K 观众全通过（2026-12-09）
+
+```text
+viewers=20000 ok=20000 failed=0
+elapsed=30.13s
+rss=19.9MiB
+cpu=3.22s
+subscribers=0
+```
+
+共享 Hub 下 20K 同时在线观众、单机 RSS 约 20MiB、CPU 3.22s。
