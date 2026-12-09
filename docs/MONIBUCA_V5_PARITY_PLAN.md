@@ -3278,3 +3278,10 @@ MCP SSE 传输与 JSON-RPC initialize 验证通过。
 ```
 
 H264/HEVC 实时 GOP/压缩片提取为 MP4 均可解码。
+## /jessica WebSocket-FLV 实测（2026-12-09）
+
+- WebSocket 连接 `ws://127.0.0.1:8180/jessica/live/src` 成功；
+- 首帧 `46 4c 56 01 05 00 00 00 09` = `FLV\x01` + header 长度；
+- 累计收到 3197 字节 FLV 数据。
+
+`/jessica` WebSocket-FLV 通道验证通过。
