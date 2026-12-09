@@ -16,7 +16,7 @@ fn avc_config() -> Vec<u8> {
     v
 }
 
-fn frame(key: bool, ts: u32) -> Vec<u8> {
+fn frame(key: bool, _ts: u32) -> Vec<u8> {
     let mut v = vec![if key { 0x17 } else { 0x27 }, 0x01, 0x00, 0x00, 0x00];
     v.extend_from_slice(&4u32.to_be_bytes());
     v.extend_from_slice(&[0x65, 1, 2, 3]);
