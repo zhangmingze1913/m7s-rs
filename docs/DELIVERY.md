@@ -197,8 +197,8 @@ Copy-Item backups\data data -Recurse -Force
 - [x] clippy `-D warnings`
 - [x] workspace tests（277 passed）
 - [x] release 构建
-- [ ] Web SDK/Admin Node 测试
-- [ ] `perf_gate.ps1` PASS
+- [x] Web SDK/Admin Node 测试（sdk_ok / react_admin_ok）
+- [x] `perf_gate.ps1` PASS（5K: cpu 12.96%, mem 12.75MB）
 - [x] `/health`、`/metrics` 正常
 - [ ] 配置密钥已替换
 - [ ] 备份 `config/data/record`

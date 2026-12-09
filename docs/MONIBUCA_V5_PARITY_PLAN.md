@@ -3292,3 +3292,13 @@ cargo test --workspace: 141 个测试套件，277 passed, 0 failed
 ```
 
 schema v11 迁移测试同步更新。
+## Web SDK / Admin / perf_gate（2026-12-09）
+
+```text
+node web/sdk_test.cjs        -> sdk_ok
+node web/admin/test.cjs      -> react_admin_ok
+npm run build (web/admin)    -> exit 0
+
+perf_gate.ps1 -Viewers 5000:
+{"viewers":5000,"ok":5000,"cpu_pct":12.96,"p99_ms":0,"mem_mb":12.75,"gate":"PASS"}
+```
