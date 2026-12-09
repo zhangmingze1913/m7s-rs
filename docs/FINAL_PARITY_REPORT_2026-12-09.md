@@ -805,3 +805,11 @@ ffmpeg -f rtsp rtsp://127.0.0.1:8554/live/rtsphevc (h265 copy)
 ```
 
 RTSP 推流（ANNOUNCE/RECORD）目前只支持 H264 视频；H265 视频推流为已知缺口。
+## RTSP H264 推流复验（2026-12-09）
+
+```text
+ffmpeg -f rtsp rtsp://127.0.0.1:8554/live/rtspav (h264+aac)
+-> live/rtspav: video_codec=h264, audio_codec=aac, bytes=81933
+```
+
+RTSP ANNOUNCE/RECORD H264+AAC 推流保持正常。
