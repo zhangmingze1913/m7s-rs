@@ -327,3 +327,21 @@ POST /api/gb28181/catalog?device=34020000001320000001&sn=1
 ```
 
 结论：GB28181 Catalog 查询/响应/频道解析外部设备链路验证通过。
+
+## RTSP Pull 代理验证（2026-12-09）
+
+- RTMP 推流 `live/src`（h264+aac）；
+- 启动 RTSP pull：
+
+```text
+POST /api/proxy/pull/start?stream=live/copy&url=rtsp://127.0.0.1:8554/live/src
+-> {"code":0,"id":1}
+```
+
+- 结果：
+
+```json
+{"key":"live/copy","video_codec":"h264","audio_codec":"aac","bytes":79994}
+```
+
+说明 RTSP 拉流 + 重新入流链路正常，可直接用于 ONVIF StreamUri 返回的 RTSP 地址。
