@@ -269,3 +269,13 @@ VP9  mp4: Video vp9 (vp09)  + Audio aac, size 124629
 ```
 
 三种编码的传统 MP4 已含 AAC 音轨。
+## RTSP VP9 尝试（2026-12-09）
+
+实现了 SDP VP9/90000 与 RFC 7741 简单封装，但：
+
+```text
+ffmpeg: RTP/VP9 support is still experimental（未解析到流）
+VLC:    输出 0 字节
+```
+
+未能获得可信客户端验证，已回退该改动；RTSP VP9 继续列为未支持。
