@@ -345,3 +345,16 @@ POST /api/proxy/pull/start?stream=live/copy&url=rtsp://127.0.0.1:8554/live/src
 ```
 
 说明 RTSP 拉流 + 重新入流链路正常，可直接用于 ONVIF StreamUri 返回的 RTSP 地址。
+## H265 HLS VOD 验证（2026-12-09）
+
+- 推流 `live/hevca`（H265+AAC）；
+- 录制 `type=hls`；
+- `/vod/{id}/index.m3u8` 返回 playlist；
+- 下载片段 ffmpeg：
+
+```text
+Video: hevc (Main) ([36])
+Audio: aac (LC), 44100 Hz, mono
+```
+
+H265 录制 + VOD 回放链路通过。
