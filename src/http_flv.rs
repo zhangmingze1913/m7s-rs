@@ -238,6 +238,17 @@ type HubMsg = (
 );
 static FLV_HUBS: OnceLock<Mutex<HashMap<String, mpsc::Sender<HubMsg>>>> = OnceLock::new();
 
+fn hub_batch_ms() -> u64 {
+    static MS: OnceLock<u64> = OnceLock::new();
+    *MS.get_or_init(|| {
+        std::env::var("M7S_FLV_HUB_BATCH_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1)
+            .min(10)
+    })
+}
+
 fn hub_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
@@ -276,6 +287,7 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
     let mut reader = stream.dispatch_reader_uncounted();
     let mut clients: Vec<HubClient> = Vec::new();
     let mut pending: Vec<u8> = Vec::new();
+    let mut batch: Vec<u8> = Vec::with_capacity(64 * 1024);
     let mut sweeper = tokio::time::interval_at(
         tokio::time::Instant::now() + std::time::Duration::from_secs(2),
         std::time::Duration::from_secs(2),
@@ -318,12 +330,25 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
             }
             tag = reader.recv() => {
                 let Some(tag) = tag else { break };
-                let mut buf = tag.bytes().to_vec();
+                // Reuse one batch buffer for all tags that are ready now. This
+                // turns a wakeup per tag into one write burst per client.
+                batch.clear();
+                batch.extend_from_slice(tag.bytes());
                 while let Some(t) = reader.try_next() {
-                    buf.extend_from_slice(t.bytes());
+                    batch.extend_from_slice(t.bytes());
+                }
+                let batch_ms = hub_batch_ms();
+                if batch_ms > 0 && clients.len() >= 128 && batch.len() < 1 << 20 {
+                    tokio::time::sleep(std::time::Duration::from_millis(batch_ms)).await;
+                    while let Some(t) = reader.try_next() {
+                        batch.extend_from_slice(t.bytes());
+                        if batch.len() >= 1 << 20 {
+                            break;
+                        }
+                    }
                 }
                 if clients.is_empty() {
-                    pending.extend_from_slice(&buf);
+                    pending.extend_from_slice(&batch);
                     if pending.len() > 1 << 20 {
                         let cut = pending.len() - (1 << 20);
                         pending.drain(..cut);
@@ -333,7 +358,7 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                 let mut i = 0;
                 while i < clients.len() {
                     let c = &mut clients[i];
-                    if c.out.len() + buf.len() > HUB_MAX_BUFFER {
+                    if c.out.len() + batch.len() > HUB_MAX_BUFFER {
                         let sid = c.session;
                         if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
                         clients.swap_remove(i);
@@ -341,16 +366,38 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                         stream.unregister_session(sid);
                         continue;
                     }
-                    c.out.extend_from_slice(&buf);
+                    let w = &mut c.w;
+                    let out = &mut c.out;
                     let mut dead = false;
-                    while !c.out.is_empty() {
-                        let waker = Waker::noop();
-                        let mut cx = Context::from_waker(waker);
-                        match Pin::new(&mut *c.w).poll_write(&mut cx, &c.out) {
-                            Poll::Ready(Ok(0)) => { dead = true; break; }
-                            Poll::Ready(Ok(n)) => { c.out.drain(..n); }
-                            Poll::Ready(Err(_)) => { dead = true; break; }
-                            Poll::Pending => break,
+                    if out.is_empty() {
+                        // Fast path: a writable socket writes straight from the
+                        // shared batch, avoiding a copy into the per-client
+                        // buffer. Only a partial/Pending write retains bytes.
+                        let mut off = 0usize;
+                        while off < batch.len() {
+                            let waker = Waker::noop();
+                            let mut cx = Context::from_waker(waker);
+                            match Pin::new(&mut **w).poll_write(&mut cx, &batch[off..]) {
+                                Poll::Ready(Ok(0)) => { dead = true; break; }
+                                Poll::Ready(Ok(n)) => { off += n; }
+                                Poll::Ready(Err(_)) => { dead = true; break; }
+                                Poll::Pending => {
+                                    out.extend_from_slice(&batch[off..]);
+                                    break;
+                                }
+                            }
+                        }
+                    } else {
+                        out.extend_from_slice(&batch);
+                        while !out.is_empty() {
+                            let waker = Waker::noop();
+                            let mut cx = Context::from_waker(waker);
+                            match Pin::new(&mut **w).poll_write(&mut cx, out) {
+                                Poll::Ready(Ok(0)) => { dead = true; break; }
+                                Poll::Ready(Ok(n)) => { out.drain(..n); }
+                                Poll::Ready(Err(_)) => { dead = true; break; }
+                                Poll::Pending => break,
+                            }
                         }
                     }
                     if dead {

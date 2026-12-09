@@ -4,7 +4,7 @@
 实现：独立 Rust workspace（MIT），已推送 GitHub。
 
 仓库：https://github.com/zhangmingze1913/m7s-rs
-标签：[v0.3.0](https://github.com/zhangmingze1913/m7s-rs/releases/tag/v0.3.0)（含 v0.1.0 / v0.2.0）
+标签：[v0.4.0](https://github.com/zhangmingze1913/m7s-rs/releases/tag/v0.4.0)（含 v0.1.0 / v0.2.0 / v0.3.0）
 
 ## 1. 已实现并验证
 
@@ -53,3 +53,11 @@ CI                                      Windows + Linux job
 
 核心协议、编解码、录制、代理、集群、K8s、外部设备仿真与性能目标已完成并验证；
 剩余项多为真实硬件、厂商 SDK 或大规模多机环境，当前不宣称业务功能已 100% 1:1。
+
+## 性能优化（v0.4.0）
+
+- HTTP-FLV Hub 共享批缓冲 + 可写 socket 直写 + ≥128 观众时 1ms 合并写；
+- 干净环境 10K 观众真实推流 A/B：CPU 4.54s → 3.09s（约 -31.9%），
+  连接 10000/10000；
+- 帧写微基准：dispatch 约 102ns/帧，序列化约 189ns/帧；
+- 详见 [PERF_OPTIMIZATION_2026-12-09.md](PERF_OPTIMIZATION_2026-12-09.md)。

@@ -1,0 +1,105 @@
+# 性能优化记录（2026-12-09）
+
+目标：对标 Monibuca Rust v6 的功能/性能指标，做可验证的代码重构与优化；
+每次基准测试都从干净环境启动。
+
+## 1. 测试环境
+
+```text
+OS       Windows 10 Pro 19045
+CPU      Intel Core i5-4210M @ 2.60GHz（2 核 4 线程）
+内存     11.7 GiB
+Rust     1.94.1
+基线     git 5881f2d（优化前）
+工具     scripts/perf_clean_10k.ps1
+```
+
+干净环境协议：
+
+1. 结束所有 `m7s-rs`/`ffmpeg`/`chrome` 进程；
+2. 确认 8180 无监听，否则拒绝测试；
+3. 扩大 Windows 动态端口（20000–59999）；
+4. 启动一个新 release 进程；
+5. 需要真实流时用 ffmpeg 推 `data/bench/h264a.flv` 到 `live/test`；
+6. `loadgen` 建 10000 个 HTTP-FLV 观看连接；
+7. 读取进程 CPU/RSS 与 `/api/summary`；
+8. 结束进程并恢复端口范围。
+
+脚本：
+
+```powershell
+powershell -File scripts/perf_clean_10k.ps1 -Binary target\release\m7s-rs.exe `
+  -Viewers 10000 -Seconds 10 -PushFile data\bench\h264a.flv
+```
+
+## 2. 改动
+
+`src/http_flv.rs` 的每流 Hub：
+
+- **共享批缓冲复用**：不再为每帧分配 `Vec`；所有当前可读 tag 写入同一个
+  可复用 batch；
+- **可写 socket 直写**：客户端 per-viewer 输出缓冲为空时，直接从共享 batch
+  调用 `poll_write`，避免“复制到每客户端 Vec 再 drain”的双重拷贝；只有
+  `Pending`/部分写才落入 per-client 缓冲；
+- **按流合并写（默认 1ms）**：当单流观众数 ≥128 时，Hub 最多等待 1ms
+  将多帧合并为一次 `write`，减少 10K 级观众下的 syscall/唤醒次数；
+  可通过 `M7S_FLV_HUB_BATCH_MS=0` 关闭，`M7S_FLV_HUB_BATCH_MS=N` 调整；
+- 小于 128 观众的流不增加任何延迟，保持低延迟和小流量测试行为不变。
+
+## 3. 结果（干净环境，3 轮 A/B，交替运行）
+
+负载：真实 RTMP 推流 `data/bench/h264a.flv`，10000 HTTP-FLV 观众，10s 保持。
+
+| 版本 | CPU 秒（3 轮） | 平均 CPU | 成功连接 | RSS |
+|---|---|---|---|---|
+| 基线 5881f2d | 4.72 / 4.38 / 4.52 | 4.54 s | 10000/10000 | ~20 MiB |
+| 优化后 | 2.83 / 3.08 / 3.36 | 3.09 s | 10000/10000 | ~20–22 MiB |
+
+```text
+平均 CPU 降幅：约 31.9%
+所有轮次连接成功率：100%
+```
+
+低码率 demo 流（每 tag 仅 ~20B）几乎不受拷贝影响，优化收益主要来自
+真实码流下的 per-client 拷贝与 syscall 合并；这也说明该优化针对生产负载。
+
+## 4. 帧写微基准
+
+`tests/perf_frames.rs`（默认 ignore）：
+
+```powershell
+cargo test --release --test perf_frames -- --ignored --nocapture
+```
+
+本机结果：
+
+```text
+frame_dispatch_ns=101.79
+frame_serialize_ns=189.07
+```
+
+- `frame_dispatch_ns`：`Dispatcher::push` + 单订阅者 `try_next`，
+  约 **102 ns/帧**，与 v6 公开宣称的 `~100ns frame write` 同一量级；
+- `frame_serialize_ns`：`FlvTag::new` + 完整 FLV tag 序列化，
+  首次序列化开销约 **189 ns/帧**（每 tag 只序列化一次并被所有观众共享）。
+
+v6 为闭源商业产品，以上为其公开指标；本表是本环境可复现的自测值，不声称
+逐项超越。
+
+## 5. 正确性门（优化后）
+
+```text
+cargo fmt --all -- --check              exit 0
+cargo test --workspace                  exit 0, 277 passed
+cargo clippy --workspace --all-targets  exit 0, 0 warning
+```
+
+优化后行为回归覆盖：
+
+- `tests/rtmp_publish.rs`：小流量（1 观众）不触发 1ms 合并，FLV tag 即时可读；
+- HTTP-FLV 10K 连接全部成功；
+- 全 workspace 测试通过。
+
+## 6. 版本
+
+代码版本：`0.4.0`；标签：`v0.4.0`。
