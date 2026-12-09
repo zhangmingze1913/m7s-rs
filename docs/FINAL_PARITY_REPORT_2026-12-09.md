@@ -399,3 +399,15 @@ GB28181 RTP/PS 媒体接收链路已接线；真实 PS 音视频解复用待实�
 ```
 
 GB28181 RTP/PS 媒体接收 → PS/PES → FLV H264 tag 全链路验证通过。
+
+## H265/AV1/VP9 HTTP-FLV 播放验证（2026-12-09）
+
+推流后拉 HTTP-FLV，ffmpeg 解码：
+
+```text
+H265: Video hevc (Main) + Audio aac
+AV1:  Video av1 (High) + Audio aac
+VP9:  Video vp9 (Profile 1) + Audio aac
+```
+
+三种编码的 HTTP-FLV 播放链路均通过。
