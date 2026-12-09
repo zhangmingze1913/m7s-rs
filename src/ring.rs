@@ -6,8 +6,8 @@
 //! Each slot uses `ArcSwapOption` for safe concurrent Arc replacement and an
 //! `AtomicU64` sequence for publication/order.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use arc_swap::ArcSwapOption;
 
@@ -17,7 +17,7 @@ struct Slot<T> {
 }
 
 pub struct RingBuffer<T> {
-    slots: Box<[Slot<T>]>,
+    slots: OnceLock<Box<[Slot<T>]>>,
     mask: usize,
     write: AtomicU64,
     dropped: AtomicU64,
@@ -31,18 +31,25 @@ pub struct RingReader<T> {
 impl<T: Send + Sync + 'static> RingBuffer<T> {
     pub fn new(capacity: usize) -> Arc<Self> {
         let capacity = capacity.max(2).next_power_of_two();
-        let slots = (0..capacity)
-            .map(|_| Slot {
-                seq: AtomicU64::new(0),
-                data: ArcSwapOption::empty(),
-            })
-            .collect::<Vec<_>>()
-            .into_boxed_slice();
+        // Slots are allocated on the first push. Idle/never-published streams
+        // (common in directories and debug endpoints) keep only this header.
         Arc::new(Self {
-            slots,
+            slots: OnceLock::new(),
             mask: capacity - 1,
             write: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
+        })
+    }
+
+    fn ensure_slots(&self) -> &[Slot<T>] {
+        self.slots.get_or_init(|| {
+            (0..self.mask + 1)
+                .map(|_| Slot {
+                    seq: AtomicU64::new(0),
+                    data: ArcSwapOption::empty(),
+                })
+                .collect::<Vec<_>>()
+                .into_boxed_slice()
         })
     }
 
@@ -60,6 +67,9 @@ impl<T: Send + Sync + 'static> RingBuffer<T> {
 
     /// Number of frames currently retained (bounded by capacity).
     pub fn len(&self) -> usize {
+        if self.slots.get().is_none() {
+            return 0;
+        }
         self.write
             .load(Ordering::Acquire)
             .min(self.capacity() as u64) as usize
@@ -72,6 +82,9 @@ impl<T: Send + Sync + 'static> RingBuffer<T> {
     /// reader. Slots that are overwritten concurrently are skipped, so the
     /// result may be slightly shorter than `limit` while the writer is active.
     pub fn snapshot(&self, limit: usize) -> Vec<Arc<T>> {
+        let Some(slots) = self.slots.get() else {
+            return Vec::new();
+        };
         let write = self.write.load(Ordering::Acquire);
         let cap = self.capacity() as u64;
         let want = (limit as u64).min(cap);
@@ -85,7 +98,7 @@ impl<T: Send + Sync + 'static> RingBuffer<T> {
             if pos <= oldest {
                 continue;
             }
-            let slot = &self.slots[(pos as usize) & self.mask];
+            let slot = &slots[(pos as usize) & self.mask];
             if slot.seq.load(Ordering::Acquire) != pos {
                 continue;
             }
@@ -98,8 +111,9 @@ impl<T: Send + Sync + 'static> RingBuffer<T> {
 
     /// Append one frame. Never blocks readers; overwrites the oldest slot.
     pub fn push(&self, frame: Arc<T>) {
+        let slots = self.ensure_slots();
         let pos = self.write.fetch_add(1, Ordering::AcqRel) + 1;
-        let slot = &self.slots[(pos as usize) & self.mask];
+        let slot = &slots[(pos as usize) & self.mask];
         slot.data.store(Some(frame));
         slot.seq.store(pos, Ordering::Release);
         if pos > self.capacity() as u64 {
@@ -135,7 +149,8 @@ impl<T: Send + Sync + 'static> RingBuffer<T> {
             *cursor = write - cap;
         }
         let pos = *cursor + 1;
-        let slot = &self.slots[(pos as usize) & self.mask];
+        let slots = self.slots.get()?;
+        let slot = &slots[(pos as usize) & self.mask];
         if slot.seq.load(Ordering::Acquire) != pos {
             return None;
         }
