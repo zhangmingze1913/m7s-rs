@@ -2623,3 +2623,9 @@ video+audio:     connecting
 
 结果仍为 `connecting`；单视频/单音频均正常。
 后续需检查 webrtc-rs 双 transceiver 的 BUNDLE/ICE 生成。
+### WHEP 双轨：stop audio 试验
+
+- 视频存在时调用 `transceiver.stop()` 停止 audio m-line；
+- 浏览器仍 `connecting`；
+- 说明问题不在音频 track 本身，而在 webrtc-rs 双 m-line 的 BUNDLE/ICE 处理；
+- 已回退该改动，保留 inactive 逻辑。
