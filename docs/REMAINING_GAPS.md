@@ -201,3 +201,14 @@ GB PES code=0xe2 len=2015/2030/1029
 
 - 但 `stream.push_tag` 后 `cached_tags` 仍为 0，待查 TagStream 写入路径。
 - `m7s-plugin-gb28181` 33 passed。
+## GB28181 PS/RTP 媒体解码验证成功（2026-12-09）
+
+- PS/PES 解析修复后，使用 AnnexB H264 生成 MPEG-PS；
+- RTP 发送到 30000；
+- 结果：
+
+```json
+{"key":"gb/127.0.0.1","video_codec":"h264","cached_tags":28,"bytes":5515}
+```
+
+GB28181 RTP/PS 媒体接收 → PS/PES → FLV H264 tag 全链路验证通过。

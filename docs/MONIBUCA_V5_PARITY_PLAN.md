@@ -3184,3 +3184,14 @@ H265 录制 + VOD 回放链路通过。
 - 日志：`GB28181 RTP listening on 0.0.0.0:30000`。
 
 GB28181 RTP/PS 媒体接收链路已接线；真实 PS 音视频解复用待实机验证。
+## GB28181 PS/RTP 媒体解码验证成功（2026-12-09）
+
+- PS/PES 解析修复后，使用 AnnexB H264 生成 MPEG-PS；
+- RTP 发送到 30000；
+- 结果：
+
+```json
+{"key":"gb/127.0.0.1","video_codec":"h264","cached_tags":28,"bytes":5515}
+```
+
+GB28181 RTP/PS 媒体接收 → PS/PES → FLV H264 tag 全链路验证通过。
