@@ -244,14 +244,18 @@ type HubMsg = (
 );
 static FLV_HUBS: OnceLock<Mutex<HashMap<String, mpsc::Sender<HubMsg>>>> = OnceLock::new();
 
-fn hub_batch_ms() -> u64 {
-    static MS: OnceLock<u64> = OnceLock::new();
-    *MS.get_or_init(|| {
+fn hub_batch_us() -> u64 {
+    static US: OnceLock<u64> = OnceLock::new();
+    *US.get_or_init(|| {
+        if let Ok(v) = std::env::var("M7S_FLV_HUB_BATCH_US") {
+            return v.parse().unwrap_or(1000).min(10_000);
+        }
         std::env::var("M7S_FLV_HUB_BATCH_MS")
             .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(1)
-            .min(10)
+            .and_then(|v| v.parse::<u64>().ok())
+            .map(|ms| ms * 1000)
+            .unwrap_or(1000)
+            .min(10_000)
     })
 }
 
@@ -344,9 +348,9 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                 while let Some(t) = reader.try_next() {
                     t.write_to(&mut batch);
                 }
-                let batch_ms = hub_batch_ms();
-                if batch_ms > 0 && clients.len() >= 128 && batch.len() < 1 << 20 {
-                    tokio::time::sleep(std::time::Duration::from_millis(batch_ms)).await;
+                let batch_us = hub_batch_us();
+                if batch_us > 0 && clients.len() >= 128 && batch.len() < 1 << 20 {
+                    tokio::time::sleep(std::time::Duration::from_micros(batch_us)).await;
                     while let Some(t) = reader.try_next() {
                         t.write_to(&mut batch);
                         if batch.len() >= 1 << 20 {
