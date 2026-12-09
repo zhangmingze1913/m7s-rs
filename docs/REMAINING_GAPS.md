@@ -247,3 +247,9 @@ out.ts: Video hevc (Main) + Audio aac
 ```
 
 RTSP H265 视频 + AAC 播放验证通过。
+## 传统 MP4 音轨说明（2026-12-09）
+
+H265/AV1/VP9 的原生传统 MP4（moov/mdat）当前只写视频轨，
+AAC 音频轨待补；fMP4/HLS 的 av 轨已包含音频。
+
+已更新 FINAL/REMAINING_GAPS，避免把“传统 MP4”误读为含音频。
