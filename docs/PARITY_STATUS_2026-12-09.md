@@ -153,3 +153,14 @@ subscribers=0
 ```
 
 共享 Hub 下 20K 同时在线观众、单机 RSS 约 20MiB、CPU 3.22s。
+## 10K 观众 60s 稳定性（2026-12-09）
+
+```text
+rss_start=7.2MiB
+rss_mid=268.3MiB   （10K 连接持有 60s 期间）
+viewers=10000 ok=10000 failed=0
+rss_end=13.6MiB    （连接关闭后）
+subscribers=0
+```
+
+说明连接期内存随 10K 会话增长，全部断开后回落到约 13.6MiB，无订阅/连接泄漏。
