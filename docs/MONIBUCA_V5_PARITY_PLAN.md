@@ -2899,3 +2899,10 @@ BUNDLE 0 + 部分属性: a=mid:1 Invalid SDP line
 ```
 
 已全部回退；单视频/单音频（Opus/PCMU）保持通过。
+## 最新 release 复测（2026-12-09）
+
+```text
+10K 观众:        10000/10000, RSS 15.7MiB, CPU 1.39s
+10K 流+10K 观众: 10000/10000, RSS 571.6MiB, CPU 4.69s
+subscribers: 0
+```

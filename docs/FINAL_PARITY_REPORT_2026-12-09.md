@@ -91,3 +91,11 @@ cargo clippy --workspace --lib  0 warning
 - Monibuca v5：AGPL；
 - m7s-rs：MIT；
 - 本仓库为行为对齐/净室实现，未复制 AGPL 源码。
+
+## 最新 release 复测（2026-12-09）
+
+```text
+10K 观众:        10000/10000, RSS 15.7MiB, CPU 1.39s
+10K 流+10K 观众: 10000/10000, RSS 571.6MiB, CPU 4.69s
+subscribers: 0
+```
