@@ -83,6 +83,53 @@ pub async fn run_tls(listener: TcpListener, state: AppState, acceptor: TlsAccept
     }
 }
 
+async fn serve_track_sse<S>(socket: &mut S, state: &AppState, path: &str, video: bool) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    let (app, name) = path.split_once('/').unwrap_or(("live", path));
+    let Some(stream) = state.streams.get(app, name) else {
+        socket
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await?;
+        return Ok(());
+    };
+    socket
+        .write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+        )
+        .await?;
+    let (_snapshot, mut rx) = stream.subscribe();
+    let mut sequence = 0u64;
+    loop {
+        let tag = match rx.recv().await {
+            Ok(tag) => tag,
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(_) => break,
+        };
+        let want = if video { 9 } else { 8 };
+        if tag.tag_type != want || tag.data.is_empty() {
+            continue;
+        }
+        sequence += 1;
+        let hex: String = tag.data.iter().map(|b| format!("{b:02x}")).collect();
+        let payload = json!({
+            "sequence": sequence,
+            "timestamp": tag.timestamp,
+            "keyFrame": video && tag.data[0] >> 4 == 1,
+            "wrap": [{"timestamp": tag.timestamp, "size": tag.data.len(), "data": hex}],
+        });
+        let frame = format!("data: {payload}\n\n");
+        if socket.write_all(frame.as_bytes()).await.is_err() {
+            break;
+        }
+        if socket.flush().await.is_err() {
+            break;
+        }
+    }
+    Ok(())
+}
+
 async fn handle<S>(mut socket: S, state: AppState) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -136,6 +183,12 @@ where
         return Ok(());
     }
     let path = target.split('?').next().unwrap_or(&target).to_string();
+    if let Some(rest) = path.strip_prefix("/api/videotrack/sse/") {
+        return serve_track_sse(&mut socket, &state, rest, true).await;
+    }
+    if let Some(rest) = path.strip_prefix("/api/audiotrack/sse/") {
+        return serve_track_sse(&mut socket, &state, rest, false).await;
+    }
     let range = head.lines().find_map(|l| l.strip_prefix("Range: bytes=")).and_then(parse_range);
     // Accept v5-style form bodies and the JSON login body without a full body
     // buffering layer. Larger JSON APIs get their own parser as they are added.

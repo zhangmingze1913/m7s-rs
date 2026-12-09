@@ -2671,3 +2671,26 @@ MediaMTX WHEP video-only: connecting
 
 MediaMTX 的 ICE 候选在 Docker 容器网络内，宿主 Chrome 无法连通，
 因此不能作为可靠对照。WHEP 双轨问题仍需在非容器环境复现。
+### Track SSE API
+
+新增 v5 对齐接口：
+
+```text
+GET /api/videotrack/sse/{app}/{name}
+GET /api/audiotrack/sse/{app}/{name}
+```
+
+行为：
+
+- `Content-Type: text/event-stream`；
+- 每个 FLV tag 一条 `data: {sequence,timestamp,keyFrame,wrap[]}`；
+- `wrap.data` 为十六进制。
+
+实测：
+
+```text
+data: {"keyFrame":false,"sequence":1,"timestamp":2560,"wrap":[{"data":"2701...","size":13,...}]}
+data: {"sequence":1,"timestamp":3840,"wrap":[{"data":"af01010203","size":5,...}]}
+```
+
+lib 68 passed。
