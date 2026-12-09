@@ -461,7 +461,7 @@ fn adts_header(asc: &[u8], frame_len: usize) -> [u8; 7] {
         .first()
         .map(|b| ((b & 0x07) << 1) | (asc.get(1).copied().unwrap_or(0) >> 7))
         .unwrap_or(4);
-    let chan = asc.get(1).map(|b| (b >> 3) & 0x0f).unwrap_or(2).max(1) as u8;
+    let chan = asc.get(1).map(|b| (b >> 3) & 0x0f).unwrap_or(2).max(1);
     let len = frame_len + 7;
     [
         0xff,

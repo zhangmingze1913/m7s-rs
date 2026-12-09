@@ -2629,3 +2629,17 @@ video+audio:     connecting
 - 浏览器仍 `connecting`；
 - 说明问题不在音频 track 本身，而在 webrtc-rs 双 m-line 的 BUNDLE/ICE 处理；
 - 已回退该改动，保留 inactive 逻辑。
+### WHEP 双轨 SDP 分析
+
+抓取实际 answer：
+
+```text
+a=group:BUNDLE 0 1
+m=video ... a=mid:0 a=sendonly
+m=audio ... a=mid:1 a=inactive
+ICE ufrag/pwd 共享，候选 127.0.0.1:63911-63913
+```
+
+SDP 结构正常，但浏览器仍 connecting；去掉 nat_1to1 后候选变为
+198.18.0.1/192.168.0.103/172.30.144.1，仍未验证通过。
+已恢复 nat_1to1 设置。
