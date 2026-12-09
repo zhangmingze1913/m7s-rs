@@ -40,7 +40,7 @@
 | GB28181 真实设备 | 未验证 | ProtoForge 仿真器不支持向上级平台注册 |
 | ONVIF 真实设备 | 未验证 | 尝试的 mock 未提供可用 ONVIF 服务 |
 | 海康 SDK | 未实现 | 依赖厂商 SDK |
-| K8s | 单节点已验证 | k3s 单节点部署 + NodePort /api/summary 通过；多机压测待做 |
+| K8s | 单节点多副本已验证 | 3 Pod Running、NodePort 负载均衡、删除 Pod 自愈；多机压测待做 |
 | /extract/gop、/extract/compressed | 未实现 | 需要按时间范围重封装 MP4 |
 | /jessica WebSocket-FLV | 未实现 | 需要 WebSocket 升级链路 |
 | MCP SSE 传输 | 未实现 | 当前仅 HTTP POST JSON-RPC |
@@ -145,3 +145,26 @@ m7s-rs-... 1/1 Running
 ```
 
 结论：单节点 K8s 部署/探针/NodePort 通过；多机压测仍待做。
+
+## K8s 多副本与自愈（2026-12-09）
+
+单节点 k3s 上部署并扩容：
+
+```text
+kubectl scale deployment m7s-rs --replicas=3
+m7s-rs-... 1/1 Running x3
+```
+
+NodePort 连续请求 `/api/summary`，bytes 在 8250/9010/9050 等值间变化，
+证明 Service 在 3 个 Pod 间负载均衡。
+
+删除 1 个 Pod：
+
+```text
+pod deleted
+-> 新 Pod 自动创建并 Running
+-> /api/summary 继续正常
+```
+
+结论：K8s 多副本调度、Service 负载均衡、Pod 自愈验证通过；
+多机（多 Node）压测仍待做。

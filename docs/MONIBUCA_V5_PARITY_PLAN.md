@@ -2951,3 +2951,25 @@ m7s-rs-... 1/1 Running
 ```
 
 结论：单节点 K8s 部署/探针/NodePort 通过；多机压测仍待做。
+## K8s 多副本与自愈（2026-12-09）
+
+单节点 k3s 上部署并扩容：
+
+```text
+kubectl scale deployment m7s-rs --replicas=3
+m7s-rs-... 1/1 Running x3
+```
+
+NodePort 连续请求 `/api/summary`，bytes 在 8250/9010/9050 等值间变化，
+证明 Service 在 3 个 Pod 间负载均衡。
+
+删除 1 个 Pod：
+
+```text
+pod deleted
+-> 新 Pod 自动创建并 Running
+-> /api/summary 继续正常
+```
+
+结论：K8s 多副本调度、Service 负载均衡、Pod 自愈验证通过；
+多机（多 Node）压测仍待做。
