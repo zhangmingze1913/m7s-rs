@@ -2742,3 +2742,23 @@ GET /download/{app}/{name}.mp4
 record flv -> /download/live/test.flv
 code=200 size=3555
 ```
+### v5 路径式录制 API + /mp4/download
+
+新增：
+
+```text
+POST /api/record/start/{app}/{name}?secs=&type=
+POST /api/record/stop/{id}
+GET  /mp4/download/{app}/{name}.mp4|.fmp4
+```
+
+内部重写到查询式 API，行为一致。
+
+实测：
+
+```text
+POST /api/record/start/live/test?secs=2&type=flv
+-> {"code":0,"id":1,"mode":"segment","type":"flv"}
+POST /api/record/stop/1
+-> {"code":0,"stopped":true}
+```

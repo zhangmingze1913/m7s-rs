@@ -96,7 +96,7 @@ where
         "flv" => "flv",
         "ts" => "ts",
         "mp4" => "mp4",
-        "m4s" => "fmp4",
+        "m4s" | "fmp4" => "fmp4",
         _ => "",
     };
     if kind.is_empty() {
@@ -253,8 +253,26 @@ where
             .await?;
         return Ok(());
     }
-    let path = target.split('?').next().unwrap_or(&target).to_string();
+    let mut path = target.split('?').next().unwrap_or(&target).to_string();
+    if let Some(rest) = path.strip_prefix("/api/record/start/") {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        target = format!(
+            "/api/record/start?stream={rest}{}",
+            if q.is_empty() { String::new() } else { format!("&{q}") }
+        );
+    }
+    if let Some(rest) = path.strip_prefix("/api/record/stop/") {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        target = format!(
+            "/api/record/stop?id={rest}{}",
+            if q.is_empty() { String::new() } else { format!("&{q}") }
+        );
+    }
+    path = target.split('?').next().unwrap_or(&target).to_string();
     if let Some(rest) = path.strip_prefix("/download/") {
+        return serve_download(&mut socket, rest).await;
+    }
+    if let Some(rest) = path.strip_prefix("/mp4/download/") {
         return serve_download(&mut socket, rest).await;
     }
     if let Some(rest) = path.strip_prefix("/snap/") {
