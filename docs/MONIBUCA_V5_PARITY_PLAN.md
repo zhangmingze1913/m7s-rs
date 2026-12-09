@@ -3497,3 +3497,17 @@ VP9  mp4: Video vp9 (vp09)  + Audio aac, size 124629
 ```
 
 三种编码的传统 MP4 已含 AAC 音轨。
+## Monibuca v5 插件差异补充（2026-12-09）
+
+对照 `../monibuca/plugin`：
+
+| v5 插件 | m7s-rs | 说明 |
+|---|---|---|
+| preview | 无独立插件 | 已有 `/snap` 截图与 Web 页面，未做 v5 preview 协议 |
+| cascade | 无 protobuf cascade | 已有 QUIC/HTTP origin-edge、RTSP/RTMP/SRT pull，未实现 v5 protobuf 级联 |
+| vmlog | 无 | 依赖 VictoriaMetrics 日志链路 |
+| hiksdk | 无 | 依赖海康 SDK |
+| room | live/meeting | 房间/会议能力由自有插件覆盖 |
+| rtp | 部分 | SRT/GB28181 RTP 已覆盖，未做独立 RTP 推流插件 |
+
+这些属于非核心或厂商/外部依赖项，已在差距文档中明确。
