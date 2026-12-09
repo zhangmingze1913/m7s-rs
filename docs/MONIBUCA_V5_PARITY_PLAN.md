@@ -2604,3 +2604,12 @@ video+audio:     connecting
 - 单视频、单音频均可连通并收到媒体；
 - 双轨同时连接仍失败，已尝试 `bundle_policy=MaxBundle`，未解决；
 - 下一步需看 webrtc-rs 双 transceiver BUNDLE/ICE 细节。
+### SRT push 详情
+
+`/api/proxy/srt/list` 返回：
+
+```json
+{"list":[{"id":1,"stream":"live/test","url":"srt://127.0.0.1:9000","stream_id":"live/srtdet","started_ms":...}],"ids":[1]}
+```
+
+便于运维查看推流目标。

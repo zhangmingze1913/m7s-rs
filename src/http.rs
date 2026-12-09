@@ -724,7 +724,7 @@ where
         return respond_json(&mut socket, 200, &json!({"code":0,"stopped":crate::srt_proxy::stop(id)})).await;
     }
     if path == "/api/proxy/srt/list" {
-        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::srt_proxy::list()}})).await;
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::srt_proxy::list_json(),"ids":crate::srt_proxy::list()}})).await;
     }
     if path == "/api/proxy/push/list" {
         let stats = crate::push_proxy::sample(&state.streams);
