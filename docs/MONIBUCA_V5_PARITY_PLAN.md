@@ -3217,3 +3217,27 @@ VP9:  size=63012, Video vp9  + Audio aac
 ```
 
 三种编码的 RTMP 播放通道均通过（VP9 起播在非关键帧会有参考帧告警，属正常）。
+## ONVIF StreamUri -> RTSP 拉流闭环（2026-12-09）
+
+- 外部 Go ONVIF 设备返回 `rtsp://127.0.0.1:8554/live/src`；
+- m7s-rs 获取 URI：
+
+```text
+GET /api/onvif/stream?endpoint=...&profile=profile1
+-> {"uri":"rtsp://127.0.0.1:8554/live/src"}
+```
+
+- 用该 URI 启动 RTSP 拉流：
+
+```text
+POST /api/proxy/pull/start?stream=live/onvifcopy&url=...
+-> {"code":0,"id":1}
+```
+
+- 结果：
+
+```json
+{"key":"live/onvifcopy","video_codec":"h264","audio_codec":"aac","bytes":84436}
+```
+
+ONVIF StreamUri -> RTSP pull -> 重新入流闭环验证通过。
