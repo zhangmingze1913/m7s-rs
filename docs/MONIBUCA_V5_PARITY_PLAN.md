@@ -2720,3 +2720,25 @@ code=200 size=5577 type=FF D8
 ```
 
 lib 68 passed。
+### /download/{app}/{name}.flv|.ts|.mp4
+
+新增 v5 对齐录制下载：
+
+```text
+GET /download/{app}/{name}.flv
+GET /download/{app}/{name}.ts
+GET /download/{app}/{name}.mp4
+```
+
+行为：
+
+- 查询 SQLite 录制目录；
+- 取该流对应类型最新一条记录；
+- 返回文件字节与 Content-Disposition。
+
+实测：
+
+```text
+record flv -> /download/live/test.flv
+code=200 size=3555
+```

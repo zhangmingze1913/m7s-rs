@@ -83,6 +83,55 @@ pub async fn run_tls(listener: TcpListener, state: AppState, acceptor: TlsAccept
     }
 }
 
+async fn serve_download<S>(socket: &mut S, path: &str) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    let path = path.split('?').next().unwrap_or(path);
+    let (stem, ext) = match path.rsplit_once('.') {
+        Some((stem, ext)) => (stem, ext.to_ascii_lowercase()),
+        None => (path, String::new()),
+    };
+    let kind = match ext.as_str() {
+        "flv" => "flv",
+        "ts" => "ts",
+        "mp4" => "mp4",
+        "m4s" => "fmp4",
+        _ => "",
+    };
+    if kind.is_empty() {
+        return respond_text(socket, 400, "text/plain", "unsupported download type").await;
+    }
+    let Some(db) = crate::meta_db::global() else {
+        return respond_text(socket, 404, "text/plain", "no database").await;
+    };
+    let records = db.list_records().unwrap_or_default();
+    let row = records
+        .into_iter()
+        .filter(|r| r.1 == stem && r.3 == kind)
+        .max_by_key(|r| r.4);
+    let Some(row) = row else {
+        return respond_text(socket, 404, "text/plain", "no recording").await;
+    };
+    let data = match tokio::fs::read(&row.2).await {
+        Ok(data) => data,
+        Err(_) => return respond_text(socket, 404, "text/plain", "file missing").await,
+    };
+    let ctype = match kind {
+        "flv" => "video/x-flv",
+        "ts" => "video/mp2t",
+        _ => "video/mp4",
+    };
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nContent-Disposition: attachment; filename=\"{}\"\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+        data.len(),
+        row.2.rsplit(['/', '\\']).next().unwrap_or("record")
+    );
+    socket.write_all(header.as_bytes()).await?;
+    socket.write_all(&data).await?;
+    Ok(())
+}
+
 async fn serve_snap<S>(socket: &mut S, path: &str) -> Result<()>
 where
     S: AsyncWrite + Unpin,
@@ -205,6 +254,9 @@ where
         return Ok(());
     }
     let path = target.split('?').next().unwrap_or(&target).to_string();
+    if let Some(rest) = path.strip_prefix("/download/") {
+        return serve_download(&mut socket, rest).await;
+    }
     if let Some(rest) = path.strip_prefix("/snap/") {
         return serve_snap(&mut socket, rest).await;
     }
