@@ -171,3 +171,18 @@ Audio: aac (LC), 44100 Hz, mono, fltp, 71 kb/s
 - 从 cache_snapshot_all 取 config + 最新关键帧，再 fmp4::pack_all；
 - ffmpeg 验证 h264 160x120 可解码；
 - 新增 /api/debug/tags 便于排查 tag/config 保留。
+
+## GB28181 真实 PS 解复用试验（2026-12-09）
+
+用 ffmpeg 生成 MPEG-PS（H264），切成 RTP 包发送到 30000：
+
+```text
+ps_size=12288
+rtp_packets=9
+ps_packets=5
+bytes=12288
+streams: gb/127.0.0.1
+```
+
+RTP/PS 包与统计正常，但 `cached_tags=0`、`video_codec` 为空，
+说明 PS demux 未产出 FLV tag；下一步需检查 PS/PES 解析与序列处理。
