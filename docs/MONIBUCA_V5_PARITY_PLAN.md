@@ -2643,3 +2643,20 @@ ICE ufrag/pwd 共享，候选 127.0.0.1:63911-63913
 SDP 结构正常，但浏览器仍 connecting；去掉 nat_1to1 后候选变为
 198.18.0.1/192.168.0.103/172.30.144.1，仍未验证通过。
 已恢复 nat_1to1 设置。
+### WHEP 双轨：add_track / 手工拒绝音频
+
+继续尝试：
+
+1. `add_track` 在 `set_remote_description` 之前，不手动设置方向；
+2. 手工把 answer 的 `m=audio` 端口改为 0 并尝试移除音频属性。
+
+结果：
+
+```text
+video-only: connected
+audio-only: connected
+video+audio: connecting（两种方案均无效）
+```
+
+修正了手工 SDP 的 `m=audio 0 <rest>` 格式问题后浏览器可解析，
+但 ICE 仍不连通。已全部回退，仓库保持原 WHEP 实现。
