@@ -594,3 +594,10 @@ sent 55 NAL units
 ```
 
 WHIP H264 推流/解包/入流链路验证通过。
+## 发布标签
+
+```text
+v0.1.0  ->  https://github.com/zhangmingze1913/m7s-rs/releases/tag/v0.1.0
+```
+
+标签包含当前全部实现与验证记录。
