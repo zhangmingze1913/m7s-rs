@@ -2762,3 +2762,22 @@ POST /api/record/start/live/test?secs=2&type=flv
 POST /api/record/stop/1
 -> {"code":0,"stopped":true}
 ```
+### /extract/gop 实现
+
+新增：
+
+```text
+GET /extract/gop/{app}/{name}
+GET /extract/compressed/{app}/{name}
+GET /api/debug/tags?stream=app/name
+```
+
+实现：cache_snapshot_all 取 config + 最新关键帧，fmp4::pack_all 生成 MP4。
+
+实测：
+
+```text
+code=200 size=3433
+Stream #0:0 Video: h264 (High) (avc1), 160x120, 25 fps
+exit=0
+```

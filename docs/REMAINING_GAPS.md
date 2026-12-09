@@ -165,10 +165,9 @@ Audio: aac (LC), 44100 Hz, mono, fltp, 71 kb/s
 
 - ADTS 头：`ff f1 50 40 21 3f fc`，profile=LC、freq=44100、mono，正确；
 - 新增 `segmenter_emits_audio_pid` 单元测试，验证 TS 含音频 PID 0x101。
-## /extract 实验记录（2026-12-09）
+## /extract GOP（2026-12-09）
 
-- 尝试用流缓存最新 GOP + `fmp4::pack_all` 生成可下载 MP4；
-- 实测 `cache_snapshot_all()` 中未找到 AVC 配置 tag（`cfg=0`），
-  导致 pack_all 返回 None；
-- 说明 H264 配置在 ring/configs 中的保留路径需要进一步排查；
-- 已回退实验代码，`/extract/gop`、`/extract/compressed` 仍标记为未实现。
+- 已实现 `/extract/gop`、`/extract/compressed`；
+- 从 cache_snapshot_all 取 config + 最新关键帧，再 fmp4::pack_all；
+- ffmpeg 验证 h264 160x120 可解码；
+- 新增 /api/debug/tags 便于排查 tag/config 保留。

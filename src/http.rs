@@ -83,6 +83,54 @@ pub async fn run_tls(listener: TcpListener, state: AppState, acceptor: TlsAccept
     }
 }
 
+async fn serve_extract_gop<S>(socket: &mut S, state: &AppState, path: &str, name: &str) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    let raw = path.split('?').next().unwrap_or(path);
+    let raw = raw
+        .strip_suffix(".fmp4")
+        .or_else(|| raw.strip_suffix(".mp4"))
+        .unwrap_or(raw);
+    let (app, stream_name) = raw.split_once('/').unwrap_or(("live", raw));
+    let Some(stream) = state.streams.get(app, stream_name) else {
+        return respond_text(socket, 404, "text/plain", "stream not found").await;
+    };
+    let tags = stream.cache_snapshot_all();
+    let key = tags
+        .iter()
+        .rposition(|t| t.tag_type == 9 && t.data.first().is_some_and(|b| *b & 0x80 != 0 || *b >> 4 == 1))
+        .unwrap_or(0);
+    let mut slice: Vec<m7s_codec::FlvTag> = tags
+        .iter()
+        .filter(|t| {
+            (t.tag_type == 9 || t.tag_type == 8)
+                && t.data.len() > 1
+                && (t.data[1] == 0 || (t.data[0] & 0x80 != 0 && t.data[0] & 1 == 0))
+        })
+        .map(|t| m7s_codec::FlvTag::new(t.tag_type, t.timestamp, t.data.clone()))
+        .collect();
+    slice.extend(
+        tags[key..]
+            .iter()
+            .map(|t| m7s_codec::FlvTag::new(t.tag_type, t.timestamp, t.data.clone())),
+    );
+    let Some((init, segs)) = crate::fmp4::pack_all(&slice) else {
+        return respond_text(socket, 404, "text/plain", "no video").await;
+    };
+    let mut data = init;
+    for seg in segs {
+        data.extend_from_slice(&seg.data);
+    }
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nContent-Disposition: attachment; filename=\"{name}\"\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+        data.len()
+    );
+    socket.write_all(header.as_bytes()).await?;
+    socket.write_all(&data).await?;
+    Ok(())
+}
+
 async fn serve_download<S>(socket: &mut S, path: &str) -> Result<()>
 where
     S: AsyncWrite + Unpin,
@@ -269,6 +317,12 @@ where
         );
     }
     path = target.split('?').next().unwrap_or(&target).to_string();
+    if let Some(rest) = path.strip_prefix("/extract/gop/") {
+        return serve_extract_gop(&mut socket, &state, rest, "gop_video.mp4").await;
+    }
+    if let Some(rest) = path.strip_prefix("/extract/compressed/") {
+        return serve_extract_gop(&mut socket, &state, rest, "compressed_video.mp4").await;
+    }
     if let Some(rest) = path.strip_prefix("/download/") {
         return serve_download(&mut socket, rest).await;
     }
@@ -1706,6 +1760,26 @@ where
             "target_exists":exists,
             "closed":stopped
         })).await;
+    }
+    if path == "/api/debug/tags" {
+        let stream = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("stream=")))
+            .unwrap_or("live/test");
+        let (app, name) = stream.split_once('/').unwrap_or(("live", "test"));
+        let Some(s) = state.streams.get(app, name) else {
+            return respond_json(&mut socket, 404, &json!({"code":404})).await;
+        };
+        let tags = s.cache_snapshot_all();
+        let items: Vec<serde_json::Value> = tags
+            .iter()
+            .take(80)
+            .map(|t| {
+                let head: String = t.data.iter().take(6).map(|b| format!("{b:02x}")).collect();
+                json!({"type": t.tag_type, "ts": t.timestamp, "len": t.data.len(), "head": head})
+            })
+            .collect();
+        return respond_json(&mut socket, 200, &json!({"code":0,"total":tags.len(),"tags":items})).await;
     }
     if path == "/api/stream/list" {
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
