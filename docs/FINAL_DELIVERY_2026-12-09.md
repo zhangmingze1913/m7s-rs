@@ -58,6 +58,6 @@ CI                                      Windows + Linux job
 
 - HTTP-FLV Hub 共享批缓冲 + 可写 socket 直写 + ≥128 观众时 1ms 合并写；
 - 干净环境 10K 观众真实推流 A/B：CPU 4.54s → 3.09s（约 -31.9%），
-  连接 10000/10000；
+  连接 10000/10000；20K 观众 20000/20000（CPU 11.38s）；
 - 帧写微基准：dispatch 约 102ns/帧，序列化约 189ns/帧；
 - 详见 [PERF_OPTIMIZATION_2026-12-09.md](PERF_OPTIMIZATION_2026-12-09.md)。
