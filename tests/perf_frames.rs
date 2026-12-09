@@ -28,5 +28,17 @@ fn frame_write_ns() {
     }
     let serialize_ns = start.elapsed().as_nanos() as f64 / n as f64;
 
-    println!("frame_dispatch_ns={dispatch_ns:.2} frame_serialize_ns={serialize_ns:.2}");
+    let tag2 = FlvTag::new(9, 0, vec![0u8; 64]);
+    let mut reuse = Vec::with_capacity(4096);
+    let start = Instant::now();
+    for _ in 0..n {
+        reuse.clear();
+        tag2.write_to(&mut reuse);
+        std::hint::black_box(&reuse);
+    }
+    let write_to_ns = start.elapsed().as_nanos() as f64 / n as f64;
+
+    println!(
+        "frame_dispatch_ns={dispatch_ns:.2} frame_serialize_ns={serialize_ns:.2} frame_write_to_ns={write_to_ns:.2}"
+    );
 }

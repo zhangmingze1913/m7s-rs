@@ -340,15 +340,15 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                 // Reuse one batch buffer for all tags that are ready now. This
                 // turns a wakeup per tag into one write burst per client.
                 batch.clear();
-                batch.extend_from_slice(tag.bytes());
+                tag.write_to(&mut batch);
                 while let Some(t) = reader.try_next() {
-                    batch.extend_from_slice(t.bytes());
+                    t.write_to(&mut batch);
                 }
                 let batch_ms = hub_batch_ms();
                 if batch_ms > 0 && clients.len() >= 128 && batch.len() < 1 << 20 {
                     tokio::time::sleep(std::time::Duration::from_millis(batch_ms)).await;
                     while let Some(t) = reader.try_next() {
-                        batch.extend_from_slice(t.bytes());
+                        t.write_to(&mut batch);
                         if batch.len() >= 1 << 20 {
                             break;
                         }
