@@ -610,3 +610,12 @@ list_streams / get_stream / system_info / summary / ...
 ```
 
 MCP HTTP JSON-RPC 工具列表与 25 个工具一致。
+
+## 最终回归（2026-12-09）
+
+```text
+cargo test --workspace   277 passed, 0 failed
+cargo clippy --workspace --all-targets   0 warning
+```
+
+RTSP 文档已更正为 H264 视频 + AAC；H265/AV1/VP9 RTSP 视频为已知缺口。

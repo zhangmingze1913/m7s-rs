@@ -3426,3 +3426,11 @@ RTSP 服务端 SDP 目前只输出 H264。
 
 因此更正：RTSP 播放实际为 **H264 视频 + AAC 音频**；
 H265/AV1/VP9 视频 RTSP 暂不支持（VP9 还会挂起）。已同步 FINAL/REMAINING。
+## 最终回归（2026-12-09）
+
+```text
+cargo test --workspace   277 passed, 0 failed
+cargo clippy --workspace --all-targets   0 warning
+```
+
+RTSP 文档已更正为 H264 视频 + AAC；H265/AV1/VP9 RTSP 视频为已知缺口。
