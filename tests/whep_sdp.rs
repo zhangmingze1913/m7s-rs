@@ -1,24 +1,25 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use m7s_rs::stream::StreamManager;
 use m7s_plugin_webrtc::whep;
+use m7s_rs::stream::StreamManager;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use webrtc::api::APIBuilder;
 use webrtc::api::interceptor_registry::register_default_interceptors;
 use webrtc::api::media_engine::MediaEngine;
-use webrtc::ice_transport::ice_candidate_type::RTCIceCandidateType;
 use webrtc::api::setting_engine::SettingEngine;
+use webrtc::ice_transport::ice_candidate_type::RTCIceCandidateType;
 use webrtc::interceptor::registry::Registry;
 use webrtc::peer_connection::configuration::RTCConfiguration;
+use webrtc::rtp_transceiver::RTCRtpTransceiverInit;
 use webrtc::rtp_transceiver::rtp_codec::RTPCodecType;
 use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection;
-use webrtc::rtp_transceiver::RTCRtpTransceiverInit;
 
 #[test]
 fn whep_returns_sdp_answer() {
-    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).try_init();
+    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
+        .try_init();
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -26,8 +27,19 @@ fn whep_returns_sdp_answer() {
         .block_on(async {
             let streams = StreamManager::new(10);
             let stream = streams.get_or_create("live", "whep");
-            stream.push(Arc::new(m7s_rs::flv::FlvTag::new(9, 0, vec![0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4, 0x68, 1, 2, 3])));
-            stream.push(Arc::new(m7s_rs::flv::FlvTag::new(8, 0, vec![0xAF, 0x00, 0x12, 0x10])));
+            stream.push(Arc::new(m7s_rs::flv::FlvTag::new(
+                9,
+                0,
+                vec![
+                    0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1,
+                    0, 4, 0x68, 1, 2, 3,
+                ],
+            )));
+            stream.push(Arc::new(m7s_rs::flv::FlvTag::new(
+                8,
+                0,
+                vec![0xAF, 0x00, 0x12, 0x10],
+            )));
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
             tokio::spawn(whep::run(listener, streams));
@@ -79,8 +91,14 @@ fn whep_returns_sdp_answer() {
             assert!(answer.contains("m=video"), "{answer}");
             assert!(answer.contains("m=audio"), "{answer}");
             assert!(answer.contains("PCMU/8000"), "{answer}");
-            assert!(answer.contains("a=candidate"), "missing ICE candidate: {answer}");
-            assert!(answer.contains("a=ice-ufrag"), "missing ice-ufrag: {answer}");
+            assert!(
+                answer.contains("a=candidate"),
+                "missing ICE candidate: {answer}"
+            );
+            assert!(
+                answer.contains("a=ice-ufrag"),
+                "missing ice-ufrag: {answer}"
+            );
         });
 }
 

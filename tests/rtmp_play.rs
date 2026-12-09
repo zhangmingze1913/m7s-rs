@@ -36,40 +36,97 @@ fn rtmp_play_returns_cached_tag() {
             chunk::client_handshake(&mut pub_tcp).await.unwrap();
             let mut pub_out = ChunkWriter::new();
             pub_out.set_chunk_size(4096);
-            send(&mut pub_out, &mut pub_tcp, "connect", 1.0, vec![Amf0::Object(vec![
-                ("app".into(), Amf0::String("live".into())),
-                ("tcUrl".into(), Amf0::String("rtmp://localhost/live".into())),
-            ])]).await;
-            send(&mut pub_out, &mut pub_tcp, "createStream", 2.0, vec![Amf0::Null]).await;
-            send(&mut pub_out, &mut pub_tcp, "publish", 3.0, vec![Amf0::Null, Amf0::String("play".into())]).await;
+            send(
+                &mut pub_out,
+                &mut pub_tcp,
+                "connect",
+                1.0,
+                vec![Amf0::Object(vec![
+                    ("app".into(), Amf0::String("live".into())),
+                    ("tcUrl".into(), Amf0::String("rtmp://localhost/live".into())),
+                ])],
+            )
+            .await;
+            send(
+                &mut pub_out,
+                &mut pub_tcp,
+                "createStream",
+                2.0,
+                vec![Amf0::Null],
+            )
+            .await;
+            send(
+                &mut pub_out,
+                &mut pub_tcp,
+                "publish",
+                3.0,
+                vec![Amf0::Null, Amf0::String("play".into())],
+            )
+            .await;
             tokio::time::sleep(Duration::from_millis(200)).await;
-            pub_out.write_message(&mut pub_tcp, &RtmpMessage {
-                type_id: 9,
-                stream_id: 1,
-                timestamp: 0,
-                payload: vec![0x17, 1, 2, 3],
-            }).await.unwrap();
+            pub_out
+                .write_message(
+                    &mut pub_tcp,
+                    &RtmpMessage {
+                        type_id: 9,
+                        stream_id: 1,
+                        timestamp: 0,
+                        payload: vec![0x17, 1, 2, 3],
+                    },
+                )
+                .await
+                .unwrap();
             tokio::time::sleep(Duration::from_millis(200)).await;
 
             let cached = streams.get("live", "play").unwrap().cache_snapshot();
-            assert!(cached.iter().any(|t| t.tag_type == 9 && t.data == [0x17, 1, 2, 3]), "publisher cache: {cached:?}");
+            assert!(
+                cached
+                    .iter()
+                    .any(|t| t.tag_type == 9 && t.data == [0x17, 1, 2, 3]),
+                "publisher cache: {cached:?}"
+            );
             let mut play_tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             chunk::client_handshake(&mut play_tcp).await.unwrap();
             let mut play_out = ChunkWriter::new();
             play_out.set_chunk_size(4096);
-            send(&mut play_out, &mut play_tcp, "connect", 1.0, vec![Amf0::Object(vec![
-                ("app".into(), Amf0::String("live".into())),
-                ("tcUrl".into(), Amf0::String("rtmp://localhost/live".into())),
-            ])]).await;
-            send(&mut play_out, &mut play_tcp, "createStream", 2.0, vec![Amf0::Null]).await;
-            send(&mut play_out, &mut play_tcp, "play", 3.0, vec![Amf0::Null, Amf0::String("play".into())]).await;
+            send(
+                &mut play_out,
+                &mut play_tcp,
+                "connect",
+                1.0,
+                vec![Amf0::Object(vec![
+                    ("app".into(), Amf0::String("live".into())),
+                    ("tcUrl".into(), Amf0::String("rtmp://localhost/live".into())),
+                ])],
+            )
+            .await;
+            send(
+                &mut play_out,
+                &mut play_tcp,
+                "createStream",
+                2.0,
+                vec![Amf0::Null],
+            )
+            .await;
+            send(
+                &mut play_out,
+                &mut play_tcp,
+                "play",
+                3.0,
+                vec![Amf0::Null, Amf0::String("play".into())],
+            )
+            .await;
 
             let mut reader = ChunkReader::new();
             reader.set_chunk_size(4096);
             let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
             let mut got = false;
             while tokio::time::Instant::now() < deadline {
-                let msg = tokio::time::timeout(Duration::from_millis(500), reader.read_message(&mut play_tcp)).await;
+                let msg = tokio::time::timeout(
+                    Duration::from_millis(500),
+                    reader.read_message(&mut play_tcp),
+                )
+                .await;
                 if let Ok(Ok(msg)) = msg {
                     if msg.type_id == 9 && msg.payload == [0x17, 1, 2, 3] {
                         got = true;
@@ -89,10 +146,15 @@ async fn send(out: &mut ChunkWriter, tcp: &mut TcpStream, name: &str, tx: f64, a
     for v in values {
         payload.extend_from_slice(&amf0::encode(&v));
     }
-    out.write_message(tcp, &RtmpMessage {
-        type_id: 20,
-        stream_id: 0,
-        timestamp: 0,
-        payload,
-    }).await.unwrap();
+    out.write_message(
+        tcp,
+        &RtmpMessage {
+            type_id: 20,
+            stream_id: 0,
+            timestamp: 0,
+            payload,
+        },
+    )
+    .await
+    .unwrap();
 }

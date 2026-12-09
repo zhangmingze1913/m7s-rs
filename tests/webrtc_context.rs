@@ -15,7 +15,8 @@ fn whep_whip_accept_engine_context() {
 
             let whep = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let whep_port = whep.local_addr().unwrap().port();
-            let whep_task = tokio::spawn(m7s_plugin_webrtc::whep::run_with_context(whep, ctx.clone()));
+            let whep_task =
+                tokio::spawn(m7s_plugin_webrtc::whep::run_with_context(whep, ctx.clone()));
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             assert!(TcpStream::connect(("127.0.0.1", whep_port)).await.is_ok());
             whep_task.abort();

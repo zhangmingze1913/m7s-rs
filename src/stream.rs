@@ -147,7 +147,11 @@ impl Stream {
         // Append to the per-stream history ring used by debug/backlog paths.
         self.ring.push(tag.clone());
         if self.tap_tx.receiver_count() > 0 {
-            let _ = self.tap_tx.send(Arc::new(m7s_sdk::Tag { tag_type: tag.tag_type, timestamp: tag.timestamp, data: tag.data.clone() }));
+            let _ = self.tap_tx.send(Arc::new(m7s_sdk::Tag {
+                tag_type: tag.tag_type,
+                timestamp: tag.timestamp,
+                data: tag.data.clone(),
+            }));
         }
         self.bytes
             .fetch_add(tag.data.len() as u64 + 11, Ordering::Relaxed);
@@ -165,9 +169,7 @@ impl Stream {
         }
         // Fan-out is last: readers must be able to see the ring/config above.
         if let Some(pool) = crate::dispatcher::pool() {
-            let idx = *self
-                .worker_idx
-                .get_or_init(|| pool.worker_for(&self.key));
+            let idx = *self.worker_idx.get_or_init(|| pool.worker_for(&self.key));
             pool.push_at(idx, self.dispatcher.clone(), tag.clone());
         } else {
             self.dispatcher.push(tag.clone());
@@ -196,9 +198,10 @@ impl Stream {
         // Replay at most the latest keyframe GOP. Sending all 500 tags to
         // every new 10K viewer made join bursts write megabytes per client.
         let mut recent = self.ring.snapshot(self.gop_cache);
-        if let Some(pos) = recent.iter().rposition(|t| {
-            t.tag_type == 9 && t.data.first().is_some_and(|b| b >> 4 == 1)
-        }) {
+        if let Some(pos) = recent
+            .iter()
+            .rposition(|t| t.tag_type == 9 && t.data.first().is_some_and(|b| b >> 4 == 1))
+        {
             recent.drain(..pos);
         } else if recent.len() > 100 {
             let cut = recent.len() - 100;
@@ -243,7 +246,8 @@ impl Stream {
     pub fn tag_reader_all(&self) -> Box<dyn m7s_sdk::TagReader> {
         self.subscribers.fetch_add(1, Ordering::Relaxed);
         Box::new(StreamTagReaderAll(
-            self.dispatcher.subscribe(self.ring.snapshot(self.gop_cache)),
+            self.dispatcher
+                .subscribe(self.ring.snapshot(self.gop_cache)),
         ))
     }
 
@@ -533,7 +537,9 @@ impl StreamManager {
     }
 
     pub fn restore_aliases(&self) {
-        let Some(db) = crate::meta_db::global() else { return };
+        let Some(db) = crate::meta_db::global() else {
+            return;
+        };
         let Ok(rows) = db.list_aliases() else { return };
         let mut aliases = self.aliases.write().unwrap_or_else(|e| e.into_inner());
         for (stream_path, alias) in rows {
@@ -807,5 +813,3 @@ mod tests {
         stream.leave();
     }
 }
-
-

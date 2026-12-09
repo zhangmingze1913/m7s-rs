@@ -36,7 +36,11 @@ mod ice_tests {
     use super::*;
     #[test]
     fn parses_turn() {
-        let s = ice_servers("turn:1.2.3.4:3478?transport=udp,turns:5.6.7.8:5349", "u", "p");
+        let s = ice_servers(
+            "turn:1.2.3.4:3478?transport=udp,turns:5.6.7.8:5349",
+            "u",
+            "p",
+        );
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].urls[0], "turn:1.2.3.4:3478?transport=udp");
         assert_eq!(s[0].username, "u");
@@ -58,27 +62,49 @@ mod simulcast_tests {
     use super::*;
     #[test]
     fn picks_first_rid() {
-        assert_eq!(simulcast_rid("a=simulcast:send h;m;l").as_deref(), Some("h"));
+        assert_eq!(
+            simulcast_rid("a=simulcast:send h;m;l").as_deref(),
+            Some("h")
+        );
         assert_eq!(simulcast_rid("no simulcast"), None);
     }
 }
 
-static RID_OVERRIDE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::OnceLock::new();
+static RID_OVERRIDE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, String>>,
+> = std::sync::OnceLock::new();
 
 fn rid_map() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
     RID_OVERRIDE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
 pub fn twcc_rid(total: usize, lost: usize) -> &'static str {
-    if total == 0 { "m" } else if lost * 20 > total { "l" } else if lost == 0 { "h" } else { "m" }
+    if total == 0 {
+        "m"
+    } else if lost * 20 > total {
+        "l"
+    } else if lost == 0 {
+        "h"
+    } else {
+        "m"
+    }
 }
 
 pub fn auto_rid(nacks: u64, rtt_ms: f64, current: &str) -> String {
-    if nacks > 10 || rtt_ms > 300.0 { "l".to_string() } else if nacks == 0 && rtt_ms < 150.0 { "h".to_string() } else { current.to_string() }
+    if nacks > 10 || rtt_ms > 300.0 {
+        "l".to_string()
+    } else if nacks == 0 && rtt_ms < 150.0 {
+        "h".to_string()
+    } else {
+        current.to_string()
+    }
 }
 
 pub fn set_rid(stream: &str, rid: &str) {
-    rid_map().lock().unwrap_or_else(|e| e.into_inner()).insert(stream.to_string(), rid.to_string());
+    rid_map()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(stream.to_string(), rid.to_string());
 }
 
 pub fn rid_for(stream: &str, default: Option<&String>) -> Option<String> {
@@ -122,9 +148,8 @@ pub fn parse_remb(packet: &[u8]) -> Option<u64> {
         return None;
     }
     let exp = (packet[17] >> 2) as u64;
-    let mantissa = ((packet[17] as u64 & 0x03) << 16)
-        | ((packet[18] as u64) << 8)
-        | packet[19] as u64;
+    let mantissa =
+        ((packet[17] as u64 & 0x03) << 16) | ((packet[18] as u64) << 8) | packet[19] as u64;
     Some(mantissa << exp)
 }
 
@@ -144,7 +169,9 @@ mod remb_tests {
 use interceptor::stream_info::StreamInfo;
 use interceptor::{Attributes, Interceptor, RTCPReader, RTCPWriter, RTPReader, RTPWriter};
 use rtcp::payload_feedbacks::receiver_estimated_maximum_bitrate::ReceiverEstimatedMaximumBitrate;
-use rtcp::transport_feedbacks::transport_layer_cc::{PacketStatusChunk, SymbolTypeTcc, TransportLayerCc};
+use rtcp::transport_feedbacks::transport_layer_cc::{
+    PacketStatusChunk, SymbolTypeTcc, TransportLayerCc,
+};
 
 #[derive(Clone)]
 pub struct RembInterceptor {
@@ -153,7 +180,9 @@ pub struct RembInterceptor {
 
 impl RembInterceptor {
     pub fn new(key: &str) -> Self {
-        Self { key: key.to_string() }
+        Self {
+            key: key.to_string(),
+        }
     }
 }
 
@@ -168,23 +197,45 @@ impl RTCPReader for RembReader {
         &self,
         buf: &mut [u8],
         attributes: &Attributes,
-    ) -> std::result::Result<(Vec<Box<dyn rtcp::packet::Packet + Send + Sync>>, Attributes), interceptor::Error> {
+    ) -> std::result::Result<
+        (Vec<Box<dyn rtcp::packet::Packet + Send + Sync>>, Attributes),
+        interceptor::Error,
+    > {
         let (pkts, attrs) = self.inner.read(buf, attributes).await?;
         for p in &pkts {
             if let Some(r) = p.as_any().downcast_ref::<ReceiverEstimatedMaximumBitrate>() {
-                let rid = if r.bitrate < 300_000.0 { "l" } else if r.bitrate > 1_000_000.0 { "h" } else { "m" };
+                let rid = if r.bitrate < 300_000.0 {
+                    "l"
+                } else if r.bitrate > 1_000_000.0 {
+                    "h"
+                } else {
+                    "m"
+                };
                 set_rid(&self.key, rid);
             }
             if let Some(t) = p.as_any().downcast_ref::<TransportLayerCc>() {
-                let (total, lost) = t.packet_chunks.iter().fold((0usize, 0usize), |(tot, l), c| {
-                    if let PacketStatusChunk::StatusVectorChunk(v) = c {
-                        let n = v.symbol_list.len();
-                        let lost = v.symbol_list.iter().filter(|s| **s == SymbolTypeTcc::PacketNotReceived).count();
-                        (tot + n, l + lost)
-                    } else { (tot, l) }
-                });
-                if total > 0 { set_rid(&self.key, twcc_rid(total, lost)); }
-                if let Some(bps) = twcc_bps(&self.key, t) { set_rid(&self.key, rid_for_bps(bps)); }
+                let (total, lost) = t
+                    .packet_chunks
+                    .iter()
+                    .fold((0usize, 0usize), |(tot, l), c| {
+                        if let PacketStatusChunk::StatusVectorChunk(v) = c {
+                            let n = v.symbol_list.len();
+                            let lost = v
+                                .symbol_list
+                                .iter()
+                                .filter(|s| **s == SymbolTypeTcc::PacketNotReceived)
+                                .count();
+                            (tot + n, l + lost)
+                        } else {
+                            (tot, l)
+                        }
+                    });
+                if total > 0 {
+                    set_rid(&self.key, twcc_rid(total, lost));
+                }
+                if let Some(bps) = twcc_bps(&self.key, t) {
+                    set_rid(&self.key, rid_for_bps(bps));
+                }
             }
         }
         Ok((pkts, attrs))
@@ -215,7 +266,10 @@ impl Interceptor for RembInterceptor {
         &self,
         reader: std::sync::Arc<dyn RTCPReader + Send + Sync>,
     ) -> std::sync::Arc<dyn RTCPReader + Send + Sync> {
-        std::sync::Arc::new(RembReader { inner: reader, key: self.key.clone() })
+        std::sync::Arc::new(RembReader {
+            inner: reader,
+            key: self.key.clone(),
+        })
     }
 
     async fn bind_rtcp_writer(
@@ -230,7 +284,10 @@ impl Interceptor for RembInterceptor {
         _info: &StreamInfo,
         writer: std::sync::Arc<dyn RTPWriter + Send + Sync>,
     ) -> std::sync::Arc<dyn RTPWriter + Send + Sync> {
-        std::sync::Arc::new(RtpSendRecorder { inner: writer, key: self.key.clone() })
+        std::sync::Arc::new(RtpSendRecorder {
+            inner: writer,
+            key: self.key.clone(),
+        })
     }
 
     async fn unbind_local_stream(&self, _info: &StreamInfo) {}
@@ -250,22 +307,28 @@ impl Interceptor for RembInterceptor {
     }
 }
 
-use interceptor::registry::Registry;
 use interceptor::InterceptorBuilder;
+use interceptor::registry::Registry;
 
 struct RembBuilder {
     key: String,
 }
 
 impl InterceptorBuilder for RembBuilder {
-    fn build(&self, _id: &str) -> std::result::Result<std::sync::Arc<dyn Interceptor + Send + Sync>, interceptor::Error> {
+    fn build(
+        &self,
+        _id: &str,
+    ) -> std::result::Result<std::sync::Arc<dyn Interceptor + Send + Sync>, interceptor::Error>
+    {
         Ok(std::sync::Arc::new(RembInterceptor::new(&self.key)))
     }
 }
 
 pub fn registry(key: &str) -> Registry {
     let mut r = Registry::new();
-    r.add(Box::new(RembBuilder { key: key.to_string() }));
+    r.add(Box::new(RembBuilder {
+        key: key.to_string(),
+    }));
     r
 }
 
@@ -406,7 +469,10 @@ mod twcc_est_tests {
         let mut e = TwccEstimator::default();
         e.record_sent(10, 1000);
         e.record_sent(11, 2000);
-        assert_eq!(e.estimate(&[10, 11], 100_000), Some(3000 * 8 * 1_000_000 / 100_000));
+        assert_eq!(
+            e.estimate(&[10, 11], 100_000),
+            Some(3000 * 8 * 1_000_000 / 100_000)
+        );
     }
 
     #[test]
@@ -419,7 +485,10 @@ mod twcc_est_tests {
     #[test]
     fn missing_history_uses_1200() {
         let mut e = TwccEstimator::default();
-        assert_eq!(e.estimate(&[1, 2], 100_000), Some(2400 * 8 * 1_000_000 / 100_000));
+        assert_eq!(
+            e.estimate(&[1, 2], 100_000),
+            Some(2400 * 8 * 1_000_000 / 100_000)
+        );
     }
 
     #[test]
@@ -476,7 +545,9 @@ mod twcc_est_tests {
     }
 }
 
-static TWCC_EST: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, TwccEstimator>>> = std::sync::OnceLock::new();
+static TWCC_EST: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, TwccEstimator>>,
+> = std::sync::OnceLock::new();
 
 pub fn twcc_bps(key: &str, fb: &TransportLayerCc) -> Option<u64> {
     let m = TWCC_EST.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
@@ -488,9 +559,17 @@ pub fn twcc_bps(key: &str, fb: &TransportLayerCc) -> Option<u64> {
 pub fn twcc_record_sent(key: &str, seq: u16, bytes: usize) {
     let m = TWCC_EST.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     let mut map = m.lock().unwrap_or_else(|e| e.into_inner());
-    map.entry(key.to_string()).or_default().record_sent(seq, bytes);
+    map.entry(key.to_string())
+        .or_default()
+        .record_sent(seq, bytes);
 }
 
 pub fn rid_for_bps(bps: u64) -> &'static str {
-    if bps < 300_000 { "l" } else if bps > 1_000_000 { "h" } else { "m" }
+    if bps < 300_000 {
+        "l"
+    } else if bps > 1_000_000 {
+        "h"
+    } else {
+        "m"
+    }
 }

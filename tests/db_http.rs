@@ -27,7 +27,10 @@ fn db_streams_and_rooms() {
             let state = AppState {
                 streams: streams.clone(),
                 cluster: Cluster::new(
-                    ClusterConfig { enabled: false, ..ClusterConfig::default() },
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
                     StreamManager::new(10),
                 ),
                 hls: HlsManager::new(streams, HlsConfig::default()),

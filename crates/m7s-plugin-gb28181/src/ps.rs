@@ -38,11 +38,15 @@ fn pes(stream_id: u8, pts: u32, data: &[u8]) -> Vec<u8> {
 }
 
 impl PsMuxer {
-    pub fn pack(&self, video_pts: u32, video: &[u8], audio_pts: Option<u32>, audio: Option<&[u8]>) -> Vec<u8> {
+    pub fn pack(
+        &self,
+        video_pts: u32,
+        video: &[u8],
+        audio_pts: Option<u32>,
+        audio: Option<&[u8]>,
+    ) -> Vec<u8> {
         let mut out = Vec::new();
-        out.extend_from_slice(&[
-            0, 0, 1, 0xba, 0x44, 0, 4, 0, 4, 1, 0, 0, 2, 0, 0,
-        ]);
+        out.extend_from_slice(&[0, 0, 1, 0xba, 0x44, 0, 4, 0, 4, 1, 0, 0, 2, 0, 0]);
         out.extend_from_slice(&[0, 0, 1, 0xbb, 0, 9, 0x80, 0xc0, 0xa0, 5, 0x21, 0, 1, 0, 1]);
         out.extend_from_slice(&pes(0xe0, video_pts, video));
         if let (Some(apts), Some(audio)) = (audio_pts, audio) {
@@ -136,14 +140,21 @@ mod send_tests {
                 let recv = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
                 let target = recv.local_addr().unwrap();
                 let send = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-                let tags = vec![m7s_codec::FlvTag::new(9, 0, vec![0x17,1,0,0,0,0,0,0,0x65,1,2])];
+                let tags = vec![m7s_codec::FlvTag::new(
+                    9,
+                    0,
+                    vec![0x17, 1, 0, 0, 0, 0, 0, 0, 0x65, 1, 2],
+                )];
                 let n = send_tags(&send, target, &tags).await.unwrap();
                 assert!(n >= 1);
                 let mut buf = [0u8; 2048];
-                let (len, _) = tokio::time::timeout(std::time::Duration::from_secs(1), recv.recv_from(&mut buf))
-                    .await
-                    .unwrap()
-                    .unwrap();
+                let (len, _) = tokio::time::timeout(
+                    std::time::Duration::from_secs(1),
+                    recv.recv_from(&mut buf),
+                )
+                .await
+                .unwrap()
+                .unwrap();
                 assert!(len > 12);
                 assert_eq!(&buf[12..16], &[0, 0, 1, 0xba]);
             });
@@ -185,7 +196,11 @@ mod file_tests {
                 f.extend_from_slice(&[0, 0, 1]);
                 f.extend_from_slice(&data);
                 f.extend_from_slice(&((11 + data.len()) as u32).to_be_bytes());
-                let path = std::path::PathBuf::from(format!("{}/../../target/gb-{}.flv", env!("CARGO_MANIFEST_DIR"), std::process::id()));
+                let path = std::path::PathBuf::from(format!(
+                    "{}/../../target/gb-{}.flv",
+                    env!("CARGO_MANIFEST_DIR"),
+                    std::process::id()
+                ));
                 std::fs::write(&path, &f).unwrap();
                 let recv = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
                 let target = recv.local_addr().unwrap();
@@ -193,10 +208,13 @@ mod file_tests {
                 let n = play_flv_file(&path, &send, target).await.unwrap();
                 assert!(n >= 1);
                 let mut buf = [0u8; 2048];
-                let (len, _) = tokio::time::timeout(std::time::Duration::from_secs(1), recv.recv_from(&mut buf))
-                    .await
-                    .unwrap()
-                    .unwrap();
+                let (len, _) = tokio::time::timeout(
+                    std::time::Duration::from_secs(1),
+                    recv.recv_from(&mut buf),
+                )
+                .await
+                .unwrap()
+                .unwrap();
                 assert!(len > 12);
                 let _ = std::fs::remove_file(path);
             });
@@ -348,9 +366,12 @@ mod pause_tests {
                 });
                 let mut buf = [0u8; 2048];
                 assert!(
-                    tokio::time::timeout(std::time::Duration::from_millis(200), recv.recv_from(&mut buf))
-                        .await
-                        .is_err()
+                    tokio::time::timeout(
+                        std::time::Duration::from_millis(200),
+                        recv.recv_from(&mut buf)
+                    )
+                    .await
+                    .is_err()
                 );
                 paused.store(false, Ordering::Relaxed);
                 let n = tokio::time::timeout(std::time::Duration::from_secs(1), task)
@@ -383,15 +404,30 @@ impl Default for PlaybackControl {
 }
 
 impl PlaybackControl {
-    pub fn set_paused(&self, v: bool) { self.paused.store(v, std::sync::atomic::Ordering::Relaxed); }
-    pub fn paused(&self) -> bool { self.paused.load(std::sync::atomic::Ordering::Relaxed) }
-    pub fn seek(&self, ms: u32) { self.seek_ms.store(ms, std::sync::atomic::Ordering::Relaxed); }
-    pub fn set_speed(&self, speed: f32) {
-        self.speed_bits.store(if speed > 0.0 { speed } else { 1.0 }.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    pub fn set_paused(&self, v: bool) {
+        self.paused.store(v, std::sync::atomic::Ordering::Relaxed);
     }
-    pub fn speed(&self) -> f32 { f32::from_bits(self.speed_bits.load(std::sync::atomic::Ordering::Relaxed)) }
-    pub fn stop(&self) { self.stop.store(true, std::sync::atomic::Ordering::Relaxed); }
-    pub fn stopped(&self) -> bool { self.stop.load(std::sync::atomic::Ordering::Relaxed) }
+    pub fn paused(&self) -> bool {
+        self.paused.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    pub fn seek(&self, ms: u32) {
+        self.seek_ms.store(ms, std::sync::atomic::Ordering::Relaxed);
+    }
+    pub fn set_speed(&self, speed: f32) {
+        self.speed_bits.store(
+            if speed > 0.0 { speed } else { 1.0 }.to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+    pub fn speed(&self) -> f32 {
+        f32::from_bits(self.speed_bits.load(std::sync::atomic::Ordering::Relaxed))
+    }
+    pub fn stop(&self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    pub fn stopped(&self) -> bool {
+        self.stop.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 /// Playback with runtime pause/seek/speed/stop control.
@@ -431,7 +467,10 @@ pub async fn play_flv_bytes_live(
         let seek = control.seek_ms.load(std::sync::atomic::Ordering::Relaxed);
         if seek != applied_seek {
             applied_seek = seek;
-            idx = tags.iter().position(|t| t.timestamp >= seek).unwrap_or(tags.len());
+            idx = tags
+                .iter()
+                .position(|t| t.timestamp >= seek)
+                .unwrap_or(tags.len());
             prev = None;
         }
         if idx >= tags.len() {
@@ -472,25 +511,44 @@ mod live_tests {
 
     #[test]
     fn pause_then_resume() {
-        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-            let path = std::path::PathBuf::from(format!("{}/../../target/gb-live-{}.flv", env!("CARGO_MANIFEST_DIR"), std::process::id()));
-            std::fs::write(&path, flv(&[0])).unwrap();
-            let recv = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-            let target = recv.local_addr().unwrap();
-            let send = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-            let ctl = std::sync::Arc::new(PlaybackControl::default());
-            ctl.set_paused(true);
-            let c = ctl.clone();
-            let task = tokio::spawn(async move { play_flv_file_live(&path, &send, target, c).await });
-            let mut buf = [0u8; 2048];
-            let early = tokio::time::timeout(std::time::Duration::from_millis(100), recv.recv_from(&mut buf)).await;
-            assert!(early.is_err(), "paused playback should not send");
-            ctl.set_paused(false);
-            let got = tokio::time::timeout(std::time::Duration::from_secs(2), recv.recv_from(&mut buf)).await.unwrap().unwrap();
-            assert!(got.0 > 12);
-            let n = task.await.unwrap().unwrap();
-            assert!(n >= 1);
-        });
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let path = std::path::PathBuf::from(format!(
+                    "{}/../../target/gb-live-{}.flv",
+                    env!("CARGO_MANIFEST_DIR"),
+                    std::process::id()
+                ));
+                std::fs::write(&path, flv(&[0])).unwrap();
+                let recv = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+                let target = recv.local_addr().unwrap();
+                let send = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+                let ctl = std::sync::Arc::new(PlaybackControl::default());
+                ctl.set_paused(true);
+                let c = ctl.clone();
+                let task =
+                    tokio::spawn(async move { play_flv_file_live(&path, &send, target, c).await });
+                let mut buf = [0u8; 2048];
+                let early = tokio::time::timeout(
+                    std::time::Duration::from_millis(100),
+                    recv.recv_from(&mut buf),
+                )
+                .await;
+                assert!(early.is_err(), "paused playback should not send");
+                ctl.set_paused(false);
+                let got = tokio::time::timeout(
+                    std::time::Duration::from_secs(2),
+                    recv.recv_from(&mut buf),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+                assert!(got.0 > 12);
+                let n = task.await.unwrap().unwrap();
+                assert!(n >= 1);
+            });
     }
 }
 
@@ -521,38 +579,79 @@ pub async fn play_mp4_file_live(
     play_flv_bytes_live(out.stdout, socket, target, control).await
 }
 
-
 #[cfg(test)]
 mod mp4_tests {
     use super::*;
 
     #[test]
     fn mp4_remux_and_play() {
-        let ff = std::env::var("M7S_FFMPEG").unwrap_or_else(|_| "node_modules/ffmpeg-static/ffmpeg.exe".to_string());
-        if std::process::Command::new(&ff).arg("-version").output().is_err() {
+        let ff = std::env::var("M7S_FFMPEG")
+            .unwrap_or_else(|_| "node_modules/ffmpeg-static/ffmpeg.exe".to_string());
+        if std::process::Command::new(&ff)
+            .arg("-version")
+            .output()
+            .is_err()
+        {
             return;
         }
         let dir = std::env::temp_dir();
         let mp4 = dir.join(format!("gb-src-{}.mp4", std::process::id()));
         let out = std::process::Command::new(&ff)
-            .args(["-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10", "-t", "2", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-f", "mp4", "-movflags", "frag_keyframe+empty_moov", "pipe:1"])
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=160x120:rate=10",
+                "-t",
+                "2",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-f",
+                "mp4",
+                "-movflags",
+                "frag_keyframe+empty_moov",
+                "pipe:1",
+            ])
             .output()
             .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         std::fs::write(&mp4, &out.stdout).unwrap();
-        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-            let recv = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-            let target = recv.local_addr().unwrap();
-            let send = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-            let ctl = std::sync::Arc::new(PlaybackControl::default());
-            ctl.set_speed(10.0);
-            let path = mp4.clone();
-            let task = tokio::spawn(async move { play_mp4_file_live(&path, &send, target, ctl).await });
-            let mut buf = [0u8; 2048];
-            let got = tokio::time::timeout(std::time::Duration::from_secs(10), recv.recv_from(&mut buf)).await;
-            assert!(got.is_ok(), "no RTP from mp4 playback");
-            let _ = task.await;
-        });
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let recv = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+                let target = recv.local_addr().unwrap();
+                let send = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+                let ctl = std::sync::Arc::new(PlaybackControl::default());
+                ctl.set_speed(10.0);
+                let path = mp4.clone();
+                let task =
+                    tokio::spawn(
+                        async move { play_mp4_file_live(&path, &send, target, ctl).await },
+                    );
+                let mut buf = [0u8; 2048];
+                let got = tokio::time::timeout(
+                    std::time::Duration::from_secs(10),
+                    recv.recv_from(&mut buf),
+                )
+                .await;
+                assert!(got.is_ok(), "no RTP from mp4 playback");
+                let _ = task.await;
+            });
         let _ = std::fs::remove_file(&mp4);
     }
 }

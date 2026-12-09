@@ -36,14 +36,24 @@ fn cluster_allocate_shards_streams() {
             let mut local = false;
             let mut remote = false;
             for i in 0..200 {
-                let (status, body) = get(port, &format!("/cluster/api/allocate/play?app=live&stream=s{i}")).await;
+                let (status, body) = get(
+                    port,
+                    &format!("/cluster/api/allocate/play?app=live&stream=s{i}"),
+                )
+                .await;
                 assert_eq!(status, 200);
                 let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
                 let redirect = v["data"]["redirect"].as_bool().unwrap_or(false);
                 let server = v["data"]["server_id"].as_str().unwrap_or("");
                 assert!(server == "n1" || server.starts_with("10.0.0."), "{v}");
-                if redirect { remote = true } else { local = true }
-                if local && remote { break }
+                if redirect {
+                    remote = true
+                } else {
+                    local = true
+                }
+                if local && remote {
+                    break;
+                }
             }
             assert!(local && remote, "expected both local and remote shards");
         });
@@ -57,7 +67,11 @@ async fn get(port: u16, path: &str) -> (u16, Vec<u8>) {
     let mut buf = Vec::new();
     s.read_to_end(&mut buf).await.unwrap();
     let text = String::from_utf8_lossy(&buf);
-    let status = text.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let status = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     let body = buf
         .windows(4)
         .position(|w| w == b"\r\n\r\n")

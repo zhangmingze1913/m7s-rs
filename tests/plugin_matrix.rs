@@ -1,9 +1,9 @@
 use m7s_rs::cluster::Cluster;
 use m7s_rs::config::{ClusterConfig, HlsConfig};
+use m7s_rs::flv::FlvTag;
 use m7s_rs::hls::HlsManager;
 use m7s_rs::http::{AppState, run as http_run};
 use m7s_rs::stream::StreamManager;
-use m7s_rs::flv::FlvTag;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -21,16 +21,34 @@ fn plugin_matrix_26_and_toggle() {
             let port = listener.local_addr().unwrap().port();
             let streams = StreamManager::new(10);
             let stream = streams.get_or_create("live", "hls");
-            stream.push(Arc::new(FlvTag::new(9, 0, vec![0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4, 0x68, 1, 2, 3])));
-            stream.push(Arc::new(FlvTag::new(9, 0, vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, 0x65, 1, 2, 3])));
-            stream.push(Arc::new(FlvTag::new(9, 1500, vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, 0x65, 4, 5, 6])));
+            stream.push(Arc::new(FlvTag::new(
+                9,
+                0,
+                vec![
+                    0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1,
+                    0, 4, 0x68, 1, 2, 3,
+                ],
+            )));
+            stream.push(Arc::new(FlvTag::new(
+                9,
+                0,
+                vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, 0x65, 1, 2, 3],
+            )));
+            stream.push(Arc::new(FlvTag::new(
+                9,
+                1500,
+                vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, 0x65, 4, 5, 6],
+            )));
             let hls = HlsManager::new(streams.clone(), HlsConfig::default());
             hls.ensure("live", "hls");
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
             let state = AppState {
                 streams: streams.clone(),
                 cluster: Cluster::new(
-                    ClusterConfig { enabled: false, ..ClusterConfig::default() },
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
                     StreamManager::new(10),
                 ),
                 hls,
@@ -43,11 +61,18 @@ fn plugin_matrix_26_and_toggle() {
             let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
             let plugins = value["plugins"].as_array().unwrap();
             assert_eq!(plugins.len(), 26);
-            let mut names: Vec<&str> = plugins.iter().map(|p| p["name"].as_str().unwrap()).collect();
+            let mut names: Vec<&str> = plugins
+                .iter()
+                .map(|p| p["name"].as_str().unwrap())
+                .collect();
             names.sort();
             names.dedup();
             assert_eq!(names.len(), 26);
-            assert!(plugins.iter().all(|p| p["module"].as_str().is_some_and(|m| !m.is_empty())));
+            assert!(
+                plugins
+                    .iter()
+                    .all(|p| p["module"].as_str().is_some_and(|m| !m.is_empty()))
+            );
             assert!(plugins.iter().any(|p| p["name"] == "rtmp"));
             assert!(plugins.iter().any(|p| p["name"] == "hls"));
             assert!(plugins.iter().any(|p| p["name"] == "cluster"));

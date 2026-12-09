@@ -9,7 +9,10 @@ pub struct BytesPool {
 
 impl BytesPool {
     pub fn new(max: usize) -> Self {
-        Self { max: max.max(1), free: Mutex::new(Vec::new()) }
+        Self {
+            max: max.max(1),
+            free: Mutex::new(Vec::new()),
+        }
     }
 
     /// Get a buffer with at least `min` capacity.

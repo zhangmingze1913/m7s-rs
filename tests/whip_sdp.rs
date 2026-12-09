@@ -1,20 +1,20 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use m7s_rs::stream::StreamManager;
 use m7s_plugin_webrtc::whip;
+use m7s_rs::stream::StreamManager;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use webrtc::api::APIBuilder;
 use webrtc::api::interceptor_registry::register_default_interceptors;
 use webrtc::api::media_engine::MediaEngine;
-use webrtc::ice_transport::ice_candidate_type::RTCIceCandidateType;
 use webrtc::api::setting_engine::SettingEngine;
+use webrtc::ice_transport::ice_candidate_type::RTCIceCandidateType;
 use webrtc::interceptor::registry::Registry;
 use webrtc::peer_connection::configuration::RTCConfiguration;
+use webrtc::rtp_transceiver::RTCRtpTransceiverInit;
 use webrtc::rtp_transceiver::rtp_codec::RTPCodecType;
 use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection;
-use webrtc::rtp_transceiver::RTCRtpTransceiverInit;
 
 #[test]
 fn whip_returns_sdp_answer() {
@@ -25,7 +25,14 @@ fn whip_returns_sdp_answer() {
         .block_on(async {
             let streams = StreamManager::new(10);
             let stream = streams.get_or_create("live", "whep");
-            stream.push(Arc::new(m7s_rs::flv::FlvTag::new(9, 0, vec![0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4, 0x68, 1, 2, 3])));
+            stream.push(Arc::new(m7s_rs::flv::FlvTag::new(
+                9,
+                0,
+                vec![
+                    0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1,
+                    0, 4, 0x68, 1, 2, 3,
+                ],
+            )));
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
             tokio::spawn(whip::run(listener, streams));
@@ -58,7 +65,8 @@ fn whip_returns_sdp_answer() {
             let offer = pc.create_offer(None).await.unwrap();
             pc.set_local_description(offer.clone()).await.unwrap();
             let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-            while pc.ice_gathering_state() != webrtc::ice_transport::ice_gathering_state::RTCIceGatheringState::Complete
+            while pc.ice_gathering_state()
+                != webrtc::ice_transport::ice_gathering_state::RTCIceGatheringState::Complete
                 && tokio::time::Instant::now() < deadline
             {
                 tokio::time::sleep(Duration::from_millis(50)).await;

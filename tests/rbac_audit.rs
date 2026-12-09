@@ -28,7 +28,13 @@ fn rbac_and_audit() {
             let streams = StreamManager::new(10);
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(10),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "rbac".to_string(),
                 api_token: String::new(),
@@ -45,7 +51,9 @@ fn rbac_and_audit() {
             assert_eq!(get(port, "/api/audit", Some(&viewer)).await.0, 403);
 
             assert_eq!(
-                get(port, "/api/stream/delete?stream=live/missing", Some(&admin)).await.0,
+                get(port, "/api/stream/delete?stream=live/missing", Some(&admin))
+                    .await
+                    .0,
                 200
             );
             let (status, body) = get(port, "/api/audit?limit=10", Some(&admin)).await;
@@ -68,14 +76,20 @@ fn token_json(text: &str) -> String {
 
 async fn get(port: u16, path: &str, token: Option<&str>) -> (u16, Vec<u8>) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    let auth = token.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();
+    let auth = token
+        .map(|t| format!("Authorization: Bearer {t}\r\n"))
+        .unwrap_or_default();
     s.write_all(format!("GET {path} HTTP/1.1\r\nHost: t\r\n{auth}\r\n").as_bytes())
         .await
         .unwrap();
     let mut buf = Vec::new();
     s.read_to_end(&mut buf).await.unwrap();
     let text = String::from_utf8_lossy(&buf);
-    let status = text.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let status = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     let body = buf
         .windows(4)
         .position(|w| w == b"\r\n\r\n")

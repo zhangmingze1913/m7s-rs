@@ -19,9 +19,9 @@ use tokio_rustls::TlsAcceptor;
 
 use crate::cluster::Cluster;
 use crate::flv::FlvTag;
-use base64::Engine;
 use crate::hls::HlsManager;
 use crate::stream::StreamManager;
+use base64::Engine;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -107,7 +107,12 @@ fn flv_tag_packet(tag: &FlvTag) -> Vec<u8> {
     let mut out = Vec::with_capacity(size + 15);
     out.push(tag.tag_type);
     out.extend_from_slice(&[(size >> 16) as u8, (size >> 8) as u8, size as u8]);
-    out.extend_from_slice(&[(ts >> 16) as u8, (ts >> 8) as u8, ts as u8, (ts >> 24) as u8]);
+    out.extend_from_slice(&[
+        (ts >> 16) as u8,
+        (ts >> 8) as u8,
+        ts as u8,
+        (ts >> 24) as u8,
+    ]);
     out.extend_from_slice(&[0, 0, 0]);
     out.extend_from_slice(&tag.data);
     out.extend_from_slice(&((size + 11) as u32).to_be_bytes());
@@ -120,7 +125,10 @@ where
 {
     let key = head
         .lines()
-        .find_map(|l| l.strip_prefix("Sec-WebSocket-Key:").or_else(|| l.strip_prefix("sec-websocket-key:")))
+        .find_map(|l| {
+            l.strip_prefix("Sec-WebSocket-Key:")
+                .or_else(|| l.strip_prefix("sec-websocket-key:"))
+        })
         .unwrap_or("")
         .trim();
     let digest = ring::digest::digest(
@@ -138,7 +146,9 @@ where
     let Some(stream) = state.streams.get(app, name) else {
         return Ok(());
     };
-    socket.write_all(&ws_frame(b"FLV\x01\x05\x00\x00\x00\x09")).await?;
+    socket
+        .write_all(&ws_frame(b"FLV\x01\x05\x00\x00\x00\x09"))
+        .await?;
     for tag in stream.cache_snapshot_all() {
         socket.write_all(&ws_frame(&flv_tag_packet(&tag))).await?;
     }
@@ -153,7 +163,11 @@ where
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
             Err(_) => break,
         };
-        if socket.write_all(&ws_frame(&flv_tag_packet(&tag))).await.is_err() {
+        if socket
+            .write_all(&ws_frame(&flv_tag_packet(&tag)))
+            .await
+            .is_err()
+        {
             break;
         }
         if socket.flush().await.is_err() {
@@ -164,7 +178,12 @@ where
     Ok(())
 }
 
-async fn serve_extract_gop<S>(socket: &mut S, state: &AppState, path: &str, name: &str) -> Result<()>
+async fn serve_extract_gop<S>(
+    socket: &mut S,
+    state: &AppState,
+    path: &str,
+    name: &str,
+) -> Result<()>
 where
     S: AsyncWrite + Unpin,
 {
@@ -180,7 +199,12 @@ where
     let tags = stream.cache_snapshot_all();
     let key = tags
         .iter()
-        .rposition(|t| t.tag_type == 9 && t.data.first().is_some_and(|b| *b & 0x80 != 0 || *b >> 4 == 1))
+        .rposition(|t| {
+            t.tag_type == 9
+                && t.data
+                    .first()
+                    .is_some_and(|b| *b & 0x80 != 0 || *b >> 4 == 1)
+        })
         .unwrap_or(0);
     let mut slice: Vec<m7s_codec::FlvTag> = tags
         .iter()
@@ -345,14 +369,23 @@ async fn forward_mcp(body: &str) -> Result<String, String> {
         .await
         .map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
-    stream.read_to_end(&mut buf).await.map_err(|e| e.to_string())?;
+    stream
+        .read_to_end(&mut buf)
+        .await
+        .map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&buf);
-    let pos = text.find("\r\n\r\n").ok_or_else(|| "bad MCP response".to_string())?;
+    let pos = text
+        .find("\r\n\r\n")
+        .ok_or_else(|| "bad MCP response".to_string())?;
     Ok(text[pos + 4..].to_string())
 }
-static MCP_SSE: OnceLock<std::sync::Mutex<std::collections::HashMap<String, tokio::sync::mpsc::UnboundedSender<String>>>> = OnceLock::new();
+static MCP_SSE: OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, tokio::sync::mpsc::UnboundedSender<String>>>,
+> = OnceLock::new();
 
-fn mcp_sse_sessions() -> &'static std::sync::Mutex<std::collections::HashMap<String, tokio::sync::mpsc::UnboundedSender<String>>> {
+fn mcp_sse_sessions() -> &'static std::sync::Mutex<
+    std::collections::HashMap<String, tokio::sync::mpsc::UnboundedSender<String>>,
+> {
     MCP_SSE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
@@ -376,7 +409,9 @@ where
         match tokio::time::timeout(Duration::from_secs(15), rx.recv()).await {
             Ok(Some(msg)) => {
                 let frame = format!("event: message\ndata: {msg}\n\n");
-                if socket.write_all(frame.as_bytes()).await.is_err() || socket.flush().await.is_err() {
+                if socket.write_all(frame.as_bytes()).await.is_err()
+                    || socket.flush().await.is_err()
+                {
                     break;
                 }
             }
@@ -418,7 +453,10 @@ where
     let head_text = String::from_utf8_lossy(&buf[..header_end]);
     let content_len = head_text
         .lines()
-        .find_map(|l| l.strip_prefix("Content-Length: ").or_else(|| l.strip_prefix("content-length: ")))
+        .find_map(|l| {
+            l.strip_prefix("Content-Length: ")
+                .or_else(|| l.strip_prefix("content-length: "))
+        })
         .and_then(|v| v.trim().parse::<usize>().ok())
         .unwrap_or(0);
     let need = (header_end + content_len).min(buf.len());
@@ -451,14 +489,22 @@ where
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         target = format!(
             "/api/record/start?stream={rest}{}",
-            if q.is_empty() { String::new() } else { format!("&{q}") }
+            if q.is_empty() {
+                String::new()
+            } else {
+                format!("&{q}")
+            }
         );
     }
     if let Some(rest) = path.strip_prefix("/api/record/stop/") {
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         target = format!(
             "/api/record/stop?id={rest}{}",
-            if q.is_empty() { String::new() } else { format!("&{q}") }
+            if q.is_empty() {
+                String::new()
+            } else {
+                format!("&{q}")
+            }
         );
     }
     path = target.split('?').next().unwrap_or(&target).to_string();
@@ -511,7 +557,10 @@ where
     if let Some(rest) = path.strip_prefix("/api/audiotrack/sse/") {
         return serve_track_sse(&mut socket, &state, rest, false).await;
     }
-    let range = head.lines().find_map(|l| l.strip_prefix("Range: bytes=")).and_then(parse_range);
+    let range = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Range: bytes="))
+        .and_then(parse_range);
     // Accept v5-style form bodies and the JSON login body without a full body
     // buffering layer. Larger JSON APIs get their own parser as they are added.
     if method != "GET" && !request_body.is_empty() {
@@ -533,9 +582,17 @@ where
     let jwt_secret = std::env::var("M7S_JWT_SECRET").unwrap_or_default();
     let mut authorized = state.api_token.is_empty() && jwt_secret.is_empty();
     let mut caller = "anonymous".to_string();
-    let mut role = if authorized { "admin".to_string() } else { "viewer".to_string() };
+    let mut role = if authorized {
+        "admin".to_string()
+    } else {
+        "viewer".to_string()
+    };
     if !authorized {
-        if let Some(target) = request.lines().next().and_then(|l| l.split_whitespace().nth(1)) {
+        if let Some(target) = request
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+        {
             if let Some(q) = target.split_once('?').map(|(_, q)| q) {
                 if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("token=")) {
                     if v == state.api_token {
@@ -591,9 +648,7 @@ where
             }
         }
     }
-    if (path.starts_with("/api")
-        || path.starts_with("/v6/api")
-        || path.starts_with("/cluster/api"))
+    if (path.starts_with("/api") || path.starts_with("/v6/api") || path.starts_with("/cluster/api"))
         && !authorized
         && path != "/api/login"
         && path != "/v6/api/login"
@@ -615,12 +670,7 @@ where
         || path == "/api/config/reload"
         || path.starts_with("/api/tenants");
     if admin_only && role != "admin" {
-        return respond_json(
-            &mut socket,
-            403,
-            &json!({"code":403,"message":"forbidden"}),
-        )
-        .await;
+        return respond_json(&mut socket, 403, &json!({"code":403,"message":"forbidden"})).await;
     }
     // --- Streaming routes are handled before the JSON route match. ---
     if let Some(rest) = path.strip_prefix("/api/record/event/") {
@@ -632,10 +682,25 @@ where
             return respond_text(&mut socket, 400, "text/plain", "app/name required").await;
         };
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let pre = q.split('&').find_map(|kv| kv.strip_prefix("pre=")).and_then(|v| v.parse::<u32>().ok()).unwrap_or(5);
-        let post = q.split('&').find_map(|kv| kv.strip_prefix("post=")).and_then(|v| v.parse::<u32>().ok()).unwrap_or(5);
+        let pre = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("pre="))
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(5);
+        let post = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("post="))
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(5);
         return match crate::mp4::record_event(&state.streams, app, name, pre, post).await {
-            Ok(path) => respond_json(&mut socket, 200, &json!({"code":0,"path":path.display().to_string(),"pre":pre,"post":post})).await,
+            Ok(path) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"path":path.display().to_string(),"pre":pre,"post":post}),
+                )
+                .await
+            }
             Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
         };
     }
@@ -644,7 +709,10 @@ where
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let stream = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
+        let stream = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("stream="))
+            .unwrap_or("");
         let secs = q
             .split('&')
             .find_map(|kv| kv.strip_prefix("secs="))
@@ -653,17 +721,44 @@ where
         let Some((app, name)) = stream.split_once('/') else {
             return respond_text(&mut socket, 400, "text/plain", "stream=app/name required").await;
         };
-        let mode = q.split('&').find_map(|kv| kv.strip_prefix("mode=")).unwrap_or("segment");
-        let kind = q.split('&').find_map(|kv| kv.strip_prefix("type=")).unwrap_or("fmp4");
+        let mode = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("mode="))
+            .unwrap_or("segment");
+        let kind = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("type="))
+            .unwrap_or("fmp4");
         let segmented = mode != "append";
         let id = match kind {
-            "flv" => crate::mp4::start_flv(state.streams.clone(), app.to_string(), name.to_string(), secs),
-            "mp4" | "mp4box" => crate::mp4::start_mp4box(state.streams.clone(), app.to_string(), name.to_string(), secs),
+            "flv" => crate::mp4::start_flv(
+                state.streams.clone(),
+                app.to_string(),
+                name.to_string(),
+                secs,
+            ),
+            "mp4" | "mp4box" => crate::mp4::start_mp4box(
+                state.streams.clone(),
+                app.to_string(),
+                name.to_string(),
+                secs,
+            ),
             "hls" => crate::mp4::start_hls(state.hls.clone(), app.to_string(), name.to_string()),
-            _ => crate::mp4::start_fmp4(state.streams.clone(), app.to_string(), name.to_string(), secs, segmented),
+            _ => crate::mp4::start_fmp4(
+                state.streams.clone(),
+                app.to_string(),
+                name.to_string(),
+                secs,
+                segmented,
+            ),
         };
         crate::audit::log(&caller, &role, "record.start", stream, true);
-        return respond_json(&mut socket, 200, &json!({"code":0,"id":id,"mode":mode,"type":kind})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"id":id,"mode":mode,"type":kind}),
+        )
+        .await;
     }
     if path == "/api/record/stop" {
         if method != "POST" {
@@ -722,14 +817,22 @@ where
                 }
             }
         }
-        return respond_json(&mut socket, 200, &json!({"code":0,"removed":removed,"freed":freed,"days":days})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"removed":removed,"freed":freed,"days":days}),
+        )
+        .await;
     }
     if path == "/api/record/hls/start" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let stream = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
+        let stream = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("stream="))
+            .unwrap_or("");
         let Some((app, name)) = stream.split_once('/') else {
             return respond_text(&mut socket, 400, "text/plain", "stream=app/name required").await;
         };
@@ -745,7 +848,12 @@ where
             .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("id=")))
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0);
-        return respond_json(&mut socket, 200, &json!({"code":0,"stopped":crate::mp4::stop_hls(id)})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"stopped":crate::mp4::stop_hls(id)}),
+        )
+        .await;
     }
     if let Some(rest) = path.strip_prefix("/api/record/mp4box/") {
         if method != "POST" {
@@ -761,7 +869,14 @@ where
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(3);
         return match crate::mp4::record_mp4_box(&state.streams, app, name, secs).await {
-            Ok(path) => respond_json(&mut socket, 200, &json!({"code":0,"path":path.display().to_string()})).await,
+            Ok(path) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"path":path.display().to_string()}),
+                )
+                .await
+            }
             Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
         };
     }
@@ -779,7 +894,14 @@ where
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(8);
         return match crate::mp4::record_hls(&state.streams, &state.hls, app, name, secs).await {
-            Ok(path) => respond_json(&mut socket, 200, &json!({"code":0,"path":path.display().to_string()})).await,
+            Ok(path) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"path":path.display().to_string()}),
+                )
+                .await
+            }
             Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
         };
     }
@@ -797,7 +919,14 @@ where
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(3);
         return match crate::mp4::record_flv(&state.streams, app, name, secs).await {
-            Ok(path) => respond_json(&mut socket, 200, &json!({"code":0,"path":path.display().to_string()})).await,
+            Ok(path) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"path":path.display().to_string()}),
+                )
+                .await
+            }
             Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
         };
     }
@@ -815,7 +944,14 @@ where
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(3);
         return match crate::mp4::record_fmp4(&state.streams, app, name, secs).await {
-            Ok(path) => respond_json(&mut socket, 200, &json!({"code":0,"path":path.display().to_string()})).await,
+            Ok(path) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"path":path.display().to_string()}),
+                )
+                .await
+            }
             Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
         };
     }
@@ -832,7 +968,8 @@ where
                             json!({"id":id,"stream":stream,"path":file,"type":kind,"start":start,"end":end,"duration":end.saturating_sub(start),"size":size})
                         })
                         .collect();
-                    return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
+                    return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}}))
+                        .await;
                 }
             }
             return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":[]}})).await;
@@ -840,15 +977,28 @@ where
     }
     if path == "/api/record/list" {
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let page = q.split('&').find_map(|kv| kv.strip_prefix("page=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
-        let page_size = q.split('&').find_map(|kv| kv.strip_prefix("pageSize=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(20).clamp(1, 200);
+        let page = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("page="))
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(1)
+            .max(1);
+        let page_size = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("pageSize="))
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(20)
+            .clamp(1, 200);
         let stream_filter = q.split('&').find_map(|kv| kv.strip_prefix("stream="));
         let type_filter = q.split('&').find_map(|kv| kv.strip_prefix("type="));
         if let Some(db) = crate::meta_db::global() {
             if let Ok(rows) = db.list_records() {
                 let filtered: Vec<_> = rows
                     .into_iter()
-                    .filter(|r| stream_filter.is_none_or(|s| r.1 == s) && type_filter.is_none_or(|t| r.3 == t))
+                    .filter(|r| {
+                        stream_filter.is_none_or(|s| r.1 == s)
+                            && type_filter.is_none_or(|t| r.3 == t)
+                    })
                     .collect();
                 let total = filtered.len();
                 let start = (page - 1).saturating_mul(page_size);
@@ -871,7 +1021,10 @@ where
                 if p.extension().and_then(|v| v.to_str()) != Some("mp4") {
                     continue;
                 }
-                let meta = match e.metadata() { Ok(m) => m, Err(_) => continue };
+                let meta = match e.metadata() {
+                    Ok(m) => m,
+                    Err(_) => continue,
+                };
                 list.push(json!({
                     "path": p.display().to_string(),
                     "size": meta.len(),
@@ -885,7 +1038,10 @@ where
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         let id = q
             .split('&')
-            .find_map(|kv| kv.strip_prefix("downloadId=").or_else(|| kv.strip_prefix("id=")))
+            .find_map(|kv| {
+                kv.strip_prefix("downloadId=")
+                    .or_else(|| kv.strip_prefix("id="))
+            })
             .and_then(|v| v.parse::<i64>().ok());
         if let (Some(db), Some(id)) = (crate::meta_db::global(), id) {
             if let Ok(rows) = db.list_records() {
@@ -914,8 +1070,17 @@ where
             if let Some(db) = crate::meta_db::global() {
                 if let Ok(rows) = db.list_records() {
                     if let Some((_, _, file, _, _, _, _)) = rows.into_iter().find(|r| r.0 == id) {
-                        let data = match std::fs::read(&file) { Ok(d) => d, Err(_) => return respond_text(&mut socket, 404, "text/plain", "not found").await };
-                        let header = format!("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", data.len());
+                        let data = match std::fs::read(&file) {
+                            Ok(d) => d,
+                            Err(_) => {
+                                return respond_text(&mut socket, 404, "text/plain", "not found")
+                                    .await;
+                            }
+                        };
+                        let header = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            data.len()
+                        );
                         socket.write_all(header.as_bytes()).await?;
                         socket.write_all(&data).await?;
                         return Ok(());
@@ -924,12 +1089,21 @@ where
             }
             return respond_text(&mut socket, 404, "text/plain", "not found").await;
         }
-        let rel = q.split('&').find_map(|kv| kv.strip_prefix("path=")).unwrap_or("");
+        let rel = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("path="))
+            .unwrap_or("");
         let Some(p) = safe_record_path(rel) else {
             return respond_text(&mut socket, 404, "text/plain", "not found").await;
         };
-        let data = match std::fs::read(&p) { Ok(d) => d, Err(_) => return respond_text(&mut socket, 404, "text/plain", "not found").await };
-        let header = format!("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", data.len());
+        let data = match std::fs::read(&p) {
+            Ok(d) => d,
+            Err(_) => return respond_text(&mut socket, 404, "text/plain", "not found").await,
+        };
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            data.len()
+        );
         socket.write_all(header.as_bytes()).await?;
         socket.write_all(&data).await?;
         return Ok(());
@@ -950,22 +1124,43 @@ where
                     removed = remove_record_path(&file);
                 }
             }
-            return respond_json(&mut socket, 200, &json!({"code":0,"id":id,"removed":removed})).await;
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"id":id,"removed":removed}),
+            )
+            .await;
         }
-        let rel = q.split('&').find_map(|kv| kv.strip_prefix("path=")).unwrap_or("");
-        let ok = safe_record_path(rel).map(|p| std::fs::remove_file(p).is_ok()).unwrap_or(false);
+        let rel = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("path="))
+            .unwrap_or("");
+        let ok = safe_record_path(rel)
+            .map(|p| std::fs::remove_file(p).is_ok())
+            .unwrap_or(false);
         return respond_json(&mut socket, 200, &json!({"code":0,"removed":ok})).await;
     }
     if path == "/api/stream/alias/list" {
-        return respond_json(&mut socket, 200, &json!({"code":0,"data":state.streams.aliases()})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":state.streams.aliases()}),
+        )
+        .await;
     }
     if path == "/api/stream/alias" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let stream_path = q.split('&').find_map(|kv| kv.strip_prefix("streamPath=")).unwrap_or("");
-        let alias = q.split('&').find_map(|kv| kv.strip_prefix("alias=")).unwrap_or("");
+        let stream_path = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("streamPath="))
+            .unwrap_or("");
+        let alias = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("alias="))
+            .unwrap_or("");
         let ok = state.streams.set_alias(stream_path, alias);
         crate::audit::log(&caller, &role, "stream.alias", alias, ok);
         return respond_json(&mut socket, 200, &json!({"code":0,"success":ok})).await;
@@ -988,13 +1183,23 @@ where
         ]}})).await;
     }
     if path == "/api/alarm/list" {
-        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::alarms::list(),"armed":crate::alarms::armed()}})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"list":crate::alarms::list(),"armed":crate::alarms::armed()}}),
+        )
+        .await;
     }
     if path == "/api/alarm/clear" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
-        return respond_json(&mut socket, 200, &json!({"code":0,"cleared":crate::alarms::clear()})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"cleared":crate::alarms::clear()}),
+        )
+        .await;
     }
     if path == "/api/alarm/arming" {
         if method != "POST" {
@@ -1006,7 +1211,12 @@ where
             .map(|v| v == "true" || v == "1")
             .unwrap_or(true);
         crate::alarms::arm(enabled);
-        return respond_json(&mut socket, 200, &json!({"code":0,"armed":crate::alarms::armed()})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"armed":crate::alarms::armed()}),
+        )
+        .await;
     }
     if path == "/api/alarm/add" {
         if method != "POST" {
@@ -1014,11 +1224,21 @@ where
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         let val = |k: &str| q.split('&').find_map(|kv| kv.strip_prefix(k)).unwrap_or("");
-        let alarm = crate::alarms::add(val("code="), val("severity="), val("message="), val("stream="));
+        let alarm = crate::alarms::add(
+            val("code="),
+            val("severity="),
+            val("message="),
+            val("stream="),
+        );
         return respond_json(&mut socket, 200, &json!({"code":0,"alarm":alarm})).await;
     }
     if path == "/api/alarm/rules" {
-        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::alarms::list_rules()}})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"list":crate::alarms::list_rules()}}),
+        )
+        .await;
     }
     if path == "/api/alarm/rules/add" {
         if method != "POST" {
@@ -1028,7 +1248,13 @@ where
         let val = |k: &str| q.split('&').find_map(|kv| kv.strip_prefix(k)).unwrap_or("");
         let threshold = val("threshold=").parse::<f64>().unwrap_or(0.0);
         let duration = val("duration=").parse::<u64>().unwrap_or(5);
-        let rule = crate::alarms::add_rule(val("stream="), val("metric="), threshold, duration, val("severity="));
+        let rule = crate::alarms::add_rule(
+            val("stream="),
+            val("metric="),
+            threshold,
+            duration,
+            val("severity="),
+        );
         return respond_json(&mut socket, 200, &json!({"code":0,"rule":rule})).await;
     }
     if path == "/api/alarm/rules/delete" {
@@ -1040,7 +1266,12 @@ where
             .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("id=")))
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0);
-        return respond_json(&mut socket, 200, &json!({"code":0,"deleted":crate::alarms::delete_rule(id)})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"deleted":crate::alarms::delete_rule(id)}),
+        )
+        .await;
     }
     if let Some(rest) = path.strip_prefix("/api/secret/") {
         let (kind, stream_path) = rest.split_once('/').unwrap_or(("", ""));
@@ -1055,7 +1286,12 @@ where
             _ => None,
         };
         let Some(key) = key else {
-            return respond_json(&mut socket, 400, &json!({"code":400,"message":"signing key not configured"})).await;
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"signing key not configured"}),
+            )
+            .await;
         };
         return respond_json(&mut socket, 200, &json!({"code":0,"expire":format!("{expire:x}"),"secret":crate::signed_auth::sign(&key, stream_path, expire)})).await;
     }
@@ -1080,8 +1316,14 @@ where
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let stream = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
-        let url = q.split('&').find_map(|kv| kv.strip_prefix("url=")).unwrap_or("");
+        let stream = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("stream="))
+            .unwrap_or("");
+        let url = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("url="))
+            .unwrap_or("");
         let Some((app, name)) = stream.split_once('/') else {
             return respond_text(&mut socket, 400, "text/plain", "stream=app/name required").await;
         };
@@ -1124,12 +1366,28 @@ where
         let (app, name) = val("stream=").split_once('/').unwrap_or(("", ""));
         let url = val("url=");
         if app.is_empty() || url.is_empty() {
-            return respond_json(&mut socket, 400, &json!({"code":400,"message":"stream=app/name and url required"})).await;
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"stream=app/name and url required"}),
+            )
+            .await;
         }
-        let sid = if val("stream_id=").is_empty() { "live/test" } else { val("stream_id=") };
+        let sid = if val("stream_id=").is_empty() {
+            "live/test"
+        } else {
+            val("stream_id=")
+        };
         return match crate::srt_proxy::start(state.streams.clone(), app, name, url, sid) {
             Some(id) => respond_json(&mut socket, 200, &json!({"code":0,"id":id})).await,
-            None => respond_json(&mut socket, 404, &json!({"code":404,"message":"stream not found"})).await,
+            None => {
+                respond_json(
+                    &mut socket,
+                    404,
+                    &json!({"code":404,"message":"stream not found"}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/proxy/srt/stop" {
@@ -1141,7 +1399,12 @@ where
             .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("id=")))
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0);
-        return respond_json(&mut socket, 200, &json!({"code":0,"stopped":crate::srt_proxy::stop(id)})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"stopped":crate::srt_proxy::stop(id)}),
+        )
+        .await;
     }
     if path == "/api/proxy/srt/list" {
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::srt_proxy::list_json(),"ids":crate::srt_proxy::list()}})).await;
@@ -1167,8 +1430,14 @@ where
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let stream = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
-        let url = q.split('&').find_map(|kv| kv.strip_prefix("url=")).unwrap_or("");
+        let stream = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("stream="))
+            .unwrap_or("");
+        let url = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("url="))
+            .unwrap_or("");
         let Some((app, name)) = stream.split_once('/') else {
             return respond_text(&mut socket, 400, "text/plain", "stream=app/name required").await;
         };
@@ -1189,10 +1458,19 @@ where
             .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("id=")))
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0);
-        return respond_json(&mut socket, 200, &json!({"code":0,"stopped":crate::push_proxy::stop(id)})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"stopped":crate::push_proxy::stop(id)}),
+        )
+        .await;
     }
     if let Some(rest) = path.strip_prefix("/api/proxy/pull/info/") {
-        let id = rest.split('/').next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let id = rest
+            .split('/')
+            .next()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
         return match crate::pull_proxy::get(id) {
             Some(p) => {
                 let mut v = serde_json::to_value(&p).unwrap_or_default();
@@ -1210,7 +1488,11 @@ where
         };
     }
     if let Some(rest) = path.strip_prefix("/api/record/info/") {
-        let id = rest.split('/').next().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+        let id = rest
+            .split('/')
+            .next()
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0);
         let rec = crate::meta_db::global().and_then(|db| db.get_record(id).ok().flatten());
         return match rec {
             Some((id, stream, file, kind, start, end, size)) => respond_json(
@@ -1224,8 +1506,22 @@ where
     }
     if path == "/api/gb28181/list" || path == "/api/gb28181/devices" {
         return match crate::gb_state() {
-            Some(s) => respond_json(&mut socket, 200, &json!({"code":0,"data":s.devices_json(),"count":s.device_count()})).await,
-            None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"devices":[]},"count":0})).await,
+            Some(s) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":s.devices_json(),"count":s.device_count()}),
+                )
+                .await
+            }
+            None => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":{"devices":[]},"count":0}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/gb28181/stats" {
@@ -1234,15 +1530,31 @@ where
                 let m = s.media_stats();
                 respond_json(&mut socket, 200, &json!({"code":0,"data":{"rtp_packets":m.rtp_packets,"ps_packets":m.ps_packets,"bytes":m.bytes}})).await
             }
-            None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"rtp_packets":0,"ps_packets":0,"bytes":0}})).await,
+            None => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":{"rtp_packets":0,"ps_packets":0,"bytes":0}}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/gb28181/playback" {
         if method == "POST" {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let paused = q.split('&').find_map(|kv| kv.strip_prefix("paused=")).map(|v| v == "true" || v == "1");
-            let speed = q.split('&').find_map(|kv| kv.strip_prefix("speed=")).and_then(|v| v.parse::<f32>().ok());
-            let range = q.split('&').find_map(|kv| kv.strip_prefix("range=")).map(|v| v.to_string());
+            let paused = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("paused="))
+                .map(|v| v == "true" || v == "1");
+            let speed = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("speed="))
+                .and_then(|v| v.parse::<f32>().ok());
+            let range = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("range="))
+                .map(|v| v.to_string());
             if let Some(s) = crate::gb_state() {
                 s.set_playback_state(paused, speed, range);
             }
@@ -1250,7 +1562,12 @@ where
         return match crate::gb_state() {
             Some(s) => {
                 let p = s.playback();
-                respond_json(&mut socket, 200, &json!({"code":0,"data":{"paused":p.paused,"speed":p.speed,"range":p.range}})).await
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":{"paused":p.paused,"speed":p.speed,"range":p.range}}),
+                )
+                .await
             }
             None => respond_json(&mut socket, 200, &json!({"code":0,"data":{}})).await,
         };
@@ -1262,7 +1579,12 @@ where
                 if let Some(s) = crate::gb_state() {
                     if let Some(device) = q.split('&').find_map(|kv| kv.strip_prefix("device=")) {
                         if let Err(e) = s.send_ptz(device, cmd).await {
-                            return respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await;
+                            return respond_json(
+                                &mut socket,
+                                502,
+                                &json!({"code":502,"message":e.to_string()}),
+                            )
+                            .await;
                         }
                     } else {
                         s.set_ptz_cmd(cmd);
@@ -1278,49 +1600,103 @@ where
     if path == "/api/gb28181/record_info" {
         if method == "POST" {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let device = q.split('&').find_map(|kv| kv.strip_prefix("device=")).unwrap_or("");
-            let sn = q.split('&').find_map(|kv| kv.strip_prefix("sn=")).unwrap_or("1");
-            let start = q.split('&').find_map(|kv| kv.strip_prefix("start=")).unwrap_or("2026-01-01T00:00:00");
-            let end = q.split('&').find_map(|kv| kv.strip_prefix("end=")).unwrap_or("2026-12-31T23:59:59");
+            let device = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("device="))
+                .unwrap_or("");
+            let sn = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("sn="))
+                .unwrap_or("1");
+            let start = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("start="))
+                .unwrap_or("2026-01-01T00:00:00");
+            let end = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("end="))
+                .unwrap_or("2026-12-31T23:59:59");
             if !device.is_empty() {
                 if let Some(s) = crate::gb_state() {
                     if let Err(e) = s.send_record_info(device, sn, start, end).await {
-                        return respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await;
+                        return respond_json(
+                            &mut socket,
+                            502,
+                            &json!({"code":502,"message":e.to_string()}),
+                        )
+                        .await;
                     }
                 }
             }
             return respond_json(&mut socket, 200, &json!({"code":0,"device":device})).await;
         }
         return match crate::gb_state() {
-            Some(s) => respond_text(&mut socket, 200, "application/xml", &s.last_record_info()).await,
+            Some(s) => {
+                respond_text(&mut socket, 200, "application/xml", &s.last_record_info()).await
+            }
             None => respond_text(&mut socket, 404, "text/plain", "gb28181 disabled").await,
         };
     }
     if path == "/api/gb28181/record_items" {
         return match crate::gb_state() {
-            Some(s) => respond_json(&mut socket, 200, &json!({"code":0,"data":s.record_items()})).await,
-            None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"count":0,"items":[]}})).await,
+            Some(s) => {
+                respond_json(&mut socket, 200, &json!({"code":0,"data":s.record_items()})).await
+            }
+            None => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":{"count":0,"items":[]}}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/gb28181/catalog/channels" {
         return match crate::gb_state() {
-            Some(s) => respond_json(&mut socket, 200, &json!({"code":0,"data":s.catalog_channels()})).await,
-            None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"count":0,"channels":[]}})).await,
+            Some(s) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":s.catalog_channels()}),
+                )
+                .await
+            }
+            None => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":{"count":0,"channels":[]}}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/gb28181/catalog" {
         if method == "POST" {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let device = q.split('&').find_map(|kv| kv.strip_prefix("device=")).unwrap_or("");
-            let sn = q.split('&').find_map(|kv| kv.strip_prefix("sn=")).unwrap_or("1");
+            let device = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("device="))
+                .unwrap_or("");
+            let sn = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("sn="))
+                .unwrap_or("1");
             if !device.is_empty() {
                 if let Some(s) = crate::gb_state() {
                     if let Err(e) = s.send_catalog(device, sn).await {
-                        return respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await;
+                        return respond_json(
+                            &mut socket,
+                            502,
+                            &json!({"code":502,"message":e.to_string()}),
+                        )
+                        .await;
                     }
                 }
             }
-            return respond_json(&mut socket, 200, &json!({"code":0,"device":device,"sn":sn})).await;
+            return respond_json(&mut socket, 200, &json!({"code":0,"device":device,"sn":sn}))
+                .await;
         }
         return match crate::gb_state() {
             Some(s) => respond_text(&mut socket, 200, "application/xml", &s.last_catalog()).await,
@@ -1332,14 +1708,37 @@ where
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let device = q.split('&').find_map(|kv| kv.strip_prefix("device=")).unwrap_or("");
-        let secs = q.split('&').find_map(|kv| kv.strip_prefix("secs=")).and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
+        let device = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("device="))
+            .unwrap_or("");
+        let secs = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("secs="))
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(2);
         return match crate::gb_state() {
             Some(s) => match s.send_broadcast_audio(device, secs).await {
-                Ok(packets) => respond_json(&mut socket, 200, &json!({"code":0,"packets":packets})).await,
-                Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
+                Ok(packets) => {
+                    respond_json(&mut socket, 200, &json!({"code":0,"packets":packets})).await
+                }
+                Err(e) => {
+                    respond_json(
+                        &mut socket,
+                        502,
+                        &json!({"code":502,"message":e.to_string()}),
+                    )
+                    .await
+                }
             },
-            None => respond_json(&mut socket, 400, &json!({"code":400,"message":"gb28181 disabled"})).await,
+            None => {
+                respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"gb28181 disabled"}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/gb28181/playback/invite" {
@@ -1347,15 +1746,40 @@ where
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let device = q.split('&').find_map(|kv| kv.strip_prefix("device=")).unwrap_or("");
-        let start = q.split('&').find_map(|kv| kv.strip_prefix("start=")).unwrap_or("0");
-        let end = q.split('&').find_map(|kv| kv.strip_prefix("end=")).unwrap_or("0");
+        let device = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("device="))
+            .unwrap_or("");
+        let start = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("start="))
+            .unwrap_or("0");
+        let end = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("end="))
+            .unwrap_or("0");
         return match crate::gb_state() {
             Some(s) => match s.send_playback(device, start, end).await {
-                Ok(()) => respond_json(&mut socket, 200, &json!({"code":0,"last":s.last_invite()})).await,
-                Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
+                Ok(()) => {
+                    respond_json(&mut socket, 200, &json!({"code":0,"last":s.last_invite()})).await
+                }
+                Err(e) => {
+                    respond_json(
+                        &mut socket,
+                        502,
+                        &json!({"code":502,"message":e.to_string()}),
+                    )
+                    .await
+                }
             },
-            None => respond_json(&mut socket, 400, &json!({"code":400,"message":"gb28181 disabled"})).await,
+            None => {
+                respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"gb28181 disabled"}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/gb28181/broadcast" {
@@ -1363,13 +1787,32 @@ where
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let device = q.split('&').find_map(|kv| kv.strip_prefix("device=")).unwrap_or("");
+        let device = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("device="))
+            .unwrap_or("");
         return match crate::gb_state() {
             Some(s) => match s.send_broadcast(device).await {
-                Ok(()) => respond_json(&mut socket, 200, &json!({"code":0,"last":s.last_invite()})).await,
-                Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
+                Ok(()) => {
+                    respond_json(&mut socket, 200, &json!({"code":0,"last":s.last_invite()})).await
+                }
+                Err(e) => {
+                    respond_json(
+                        &mut socket,
+                        502,
+                        &json!({"code":502,"message":e.to_string()}),
+                    )
+                    .await
+                }
             },
-            None => respond_json(&mut socket, 400, &json!({"code":400,"message":"gb28181 disabled"})).await,
+            None => {
+                respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"gb28181 disabled"}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/gb28181/bye" {
@@ -1377,36 +1820,73 @@ where
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let device = q.split('&').find_map(|kv| kv.strip_prefix("device=")).unwrap_or("");
+        let device = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("device="))
+            .unwrap_or("");
         return match crate::gb_state() {
             Some(s) => match s.send_bye(device).await {
                 Ok(()) => respond_json(&mut socket, 200, &json!({"code":0})).await,
-                Err(e) => respond_json(&mut socket, 404, &json!({"code":404,"message":e.to_string()})).await,
+                Err(e) => {
+                    respond_json(
+                        &mut socket,
+                        404,
+                        &json!({"code":404,"message":e.to_string()}),
+                    )
+                    .await
+                }
             },
-            None => respond_json(&mut socket, 400, &json!({"code":400,"message":"gb28181 disabled"})).await,
+            None => {
+                respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"gb28181 disabled"}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/gb28181/invite" {
         if method == "POST" {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let device = q.split('&').find_map(|kv| kv.strip_prefix("device=")).unwrap_or("");
-            let stream = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("live/test");
+            let device = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("device="))
+                .unwrap_or("");
+            let stream = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("stream="))
+                .unwrap_or("live/test");
             if !device.is_empty() {
                 if let Some(s) = crate::gb_state() {
                     if let Err(e) = s.send_invite(device, stream).await {
-                        return respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await;
+                        return respond_json(
+                            &mut socket,
+                            502,
+                            &json!({"code":502,"message":e.to_string()}),
+                        )
+                        .await;
                     }
                 }
             }
         }
         return match crate::gb_state() {
-            Some(s) => respond_json(&mut socket, 200, &json!({"code":0,"last":s.last_invite()})).await,
+            Some(s) => {
+                respond_json(&mut socket, 200, &json!({"code":0,"last":s.last_invite()})).await
+            }
             None => respond_json(&mut socket, 200, &json!({"code":0,"last":""})).await,
         };
     }
     if path == "/api/device/list" || path == "/api/device/gb28181/list" {
         return match crate::gb_state() {
-            Some(state) => respond_json(&mut socket, 200, &json!({"code":0,"data":state.devices_json()})).await,
+            Some(state) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":state.devices_json()}),
+                )
+                .await
+            }
             None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"devices":[]}})).await,
         };
     }
@@ -1429,22 +1909,40 @@ where
                 added += 1;
             }
         }
-        return respond_json(&mut socket, 200, &json!({"code":0,"found":found.len(),"added":added,"devices":crate::onvif_api::list()})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"found":found.len(),"added":added,"devices":crate::onvif_api::list()}),
+        )
+        .await;
     }
     if path == "/api/onvif/profiles" {
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let endpoint = q.split('&').find_map(|kv| kv.strip_prefix("endpoint=")).unwrap_or("");
+        let endpoint = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("endpoint="))
+            .unwrap_or("");
         let Some(client) = crate::onvif_api::client(endpoint) else {
             return respond_text(&mut socket, 404, "text/plain", "device not found").await;
         };
         return match client.get_profiles().await {
             Ok(xml) => respond_text(&mut socket, 200, "application/xml", &xml).await,
-            Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
+            Err(e) => {
+                respond_json(
+                    &mut socket,
+                    502,
+                    &json!({"code":502,"message":e.to_string()}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/onvif/channels" {
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let endpoint = q.split('&').find_map(|kv| kv.strip_prefix("endpoint=")).unwrap_or("");
+        let endpoint = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("endpoint="))
+            .unwrap_or("");
         let Some(client) = crate::onvif_api::client(endpoint) else {
             return respond_text(&mut socket, 404, "text/plain", "device not found").await;
         };
@@ -1456,23 +1954,42 @@ where
                     .collect();
                 respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await
             }
-            Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
+            Err(e) => {
+                respond_json(
+                    &mut socket,
+                    502,
+                    &json!({"code":502,"message":e.to_string()}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/onvif/device/list" {
-        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::onvif_api::list()}})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"list":crate::onvif_api::list()}}),
+        )
+        .await;
     }
     if path == "/api/onvif/device/add" || path == "/api/onvif/device/remove" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let endpoint = q.split('&').find_map(|kv| kv.strip_prefix("endpoint=")).unwrap_or("");
+        let endpoint = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("endpoint="))
+            .unwrap_or("");
         let ok = if path.ends_with("/add") {
             crate::onvif_api::add(
                 endpoint,
-                q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or(""),
-                q.split('&').find_map(|kv| kv.strip_prefix("password=")).unwrap_or(""),
+                q.split('&')
+                    .find_map(|kv| kv.strip_prefix("user="))
+                    .unwrap_or(""),
+                q.split('&')
+                    .find_map(|kv| kv.strip_prefix("password="))
+                    .unwrap_or(""),
             )
         } else {
             crate::onvif_api::remove(endpoint)
@@ -1481,14 +1998,27 @@ where
     }
     if path == "/api/onvif/stream" {
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let endpoint = q.split('&').find_map(|kv| kv.strip_prefix("endpoint=")).unwrap_or("");
-        let profile = q.split('&').find_map(|kv| kv.strip_prefix("profile=")).unwrap_or("profile1");
+        let endpoint = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("endpoint="))
+            .unwrap_or("");
+        let profile = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("profile="))
+            .unwrap_or("profile1");
         let Some(client) = crate::onvif_api::client(endpoint) else {
             return respond_text(&mut socket, 404, "text/plain", "device not found").await;
         };
         return match client.get_stream_uri(profile).await {
             Ok(uri) => respond_json(&mut socket, 200, &json!({"code":0,"uri":uri})).await,
-            Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
+            Err(e) => {
+                respond_json(
+                    &mut socket,
+                    502,
+                    &json!({"code":502,"message":e.to_string()}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/onvif/ptz" {
@@ -1496,14 +2026,32 @@ where
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let endpoint = q.split('&').find_map(|kv| kv.strip_prefix("endpoint=")).unwrap_or("");
-        let num = |k: &str| q.split('&').find_map(|kv| kv.strip_prefix(k)).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+        let endpoint = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("endpoint="))
+            .unwrap_or("");
+        let num = |k: &str| {
+            q.split('&')
+                .find_map(|kv| kv.strip_prefix(k))
+                .and_then(|v| v.parse::<f32>().ok())
+                .unwrap_or(0.0)
+        };
         let Some(client) = crate::onvif_api::client(endpoint) else {
             return respond_text(&mut socket, 404, "text/plain", "device not found").await;
         };
-        return match client.continuous_move(num("x="), num("y="), num("zoom=")).await {
+        return match client
+            .continuous_move(num("x="), num("y="), num("zoom="))
+            .await
+        {
             Ok(_) => respond_json(&mut socket, 200, &json!({"code":0})).await,
-            Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e.to_string()})).await,
+            Err(e) => {
+                respond_json(
+                    &mut socket,
+                    502,
+                    &json!({"code":502,"message":e.to_string()}),
+                )
+                .await
+            }
         };
     }
     if path == "/api/config/record" {
@@ -1511,12 +2059,24 @@ where
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         if role != "admin" && role != "api-token" {
-            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+            return respond_json(
+                &mut socket,
+                403,
+                &json!({"code":403,"message":"admin only"}),
+            )
+            .await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         let mut cfg = match crate::config::reload() {
             Ok(c) => c,
-            Err(e) => return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await,
+            Err(e) => {
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":e.to_string()}),
+                )
+                .await;
+            }
         };
         if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("enabled=")) {
             cfg.record.enabled = v == "true" || v == "1";
@@ -1525,26 +2085,48 @@ where
             cfg.record.dir = v.to_string();
         }
         if let Err(e) = crate::config::save(&cfg) {
-            return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await;
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":e.to_string()}),
+            )
+            .await;
         }
         if let Some(rec) = crate::record::global() {
             rec.reload(cfg.record.clone());
         }
         let record = cfg.record.clone();
         crate::replace_config(cfg);
-        return respond_json(&mut socket, 200, &json!({"code":0,"record":{"enabled":record.enabled,"dir":record.dir}})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"record":{"enabled":record.enabled,"dir":record.dir}}),
+        )
+        .await;
     }
     if path == "/api/config/cluster" || path == "/api/config/gb28181" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         if role != "admin" && role != "api-token" {
-            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+            return respond_json(
+                &mut socket,
+                403,
+                &json!({"code":403,"message":"admin only"}),
+            )
+            .await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         let mut cfg = match crate::config::reload() {
             Ok(c) => c,
-            Err(e) => return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await,
+            Err(e) => {
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":e.to_string()}),
+                )
+                .await;
+            }
         };
         if path.ends_with("cluster") {
             if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("enabled=")) {
@@ -1557,9 +2139,16 @@ where
                 cfg.cluster.advertise = v.to_string();
             }
             if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("seeds=")) {
-                cfg.cluster.seeds = v.split(',').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect();
+                cfg.cluster.seeds = v
+                    .split(',')
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string())
+                    .collect();
             }
-            if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("shard_redirect=")) {
+            if let Some(v) = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("shard_redirect="))
+            {
                 cfg.cluster.shard_redirect = v == "true" || v == "1";
             }
         } else {
@@ -1572,14 +2161,27 @@ where
             if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("password=")) {
                 cfg.gb28181.password = v.to_string();
             }
-            if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("media_port=")).and_then(|v| v.parse().ok()) {
+            if let Some(v) = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("media_port="))
+                .and_then(|v| v.parse().ok())
+            {
                 cfg.gb28181.media_port = v;
             }
         }
         if let Err(e) = crate::config::save(&cfg) {
-            return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await;
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":e.to_string()}),
+            )
+            .await;
         }
-        let kind = if path.ends_with("cluster") { "cluster" } else { "gb28181" };
+        let kind = if path.ends_with("cluster") {
+            "cluster"
+        } else {
+            "gb28181"
+        };
         let note = if kind == "cluster" {
             state.cluster.reload(cfg.cluster.clone());
             "cluster reloaded; relay sessions unchanged"
@@ -1587,34 +2189,64 @@ where
             "restart required"
         };
         crate::replace_config(cfg);
-        return respond_json(&mut socket, 200, &json!({"code":0,"section":kind,"note":note})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"section":kind,"note":note}),
+        )
+        .await;
     }
     if path == "/api/config/hls" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         if role != "admin" && role != "api-token" {
-            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+            return respond_json(
+                &mut socket,
+                403,
+                &json!({"code":403,"message":"admin only"}),
+            )
+            .await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         let mut cfg = match crate::config::reload() {
             Ok(c) => c,
-            Err(e) => return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await,
+            Err(e) => {
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":e.to_string()}),
+                )
+                .await;
+            }
         };
         if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("enabled=")) {
             cfg.hls.enabled = v == "true" || v == "1";
         }
-        if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("segment_secs=")).and_then(|v| v.parse().ok()) {
+        if let Some(v) = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("segment_secs="))
+            .and_then(|v| v.parse().ok())
+        {
             cfg.hls.segment_secs = v;
         }
-        if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("max_segments=")).and_then(|v| v.parse().ok()) {
+        if let Some(v) = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("max_segments="))
+            .and_then(|v| v.parse().ok())
+        {
             cfg.hls.max_segments = v;
         }
         if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("key=")) {
             cfg.hls.key = v.to_string();
         }
         if let Err(e) = crate::config::save(&cfg) {
-            return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await;
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":e.to_string()}),
+            )
+            .await;
         }
         state.hls.reload(cfg.hls.clone());
         let hls = cfg.hls.clone();
@@ -1627,11 +2259,23 @@ where
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         if role != "admin" && role != "api-token" {
-            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+            return respond_json(
+                &mut socket,
+                403,
+                &json!({"code":403,"message":"admin only"}),
+            )
+            .await;
         }
         let mut cfg: crate::config::Config = match serde_json::from_str(request_body) {
             Ok(c) => c,
-            Err(e) => return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await,
+            Err(e) => {
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":e.to_string()}),
+                )
+                .await;
+            }
         };
         // Preserve secrets that the read API redacted as `***`.
         if let Ok(old) = crate::config::reload() {
@@ -1649,10 +2293,20 @@ where
             }
         }
         if let Err(e) = cfg.validate() {
-            return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await;
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":e.to_string()}),
+            )
+            .await;
         }
         if let Err(e) = crate::config::save(&cfg) {
-            return respond_json(&mut socket, 400, &json!({"code":400,"message":e.to_string()})).await;
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":e.to_string()}),
+            )
+            .await;
         }
         state.hls.reload(cfg.hls.clone());
         crate::replace_config(cfg);
@@ -1661,19 +2315,34 @@ where
     }
     if path == "/api/config/yaml/all" {
         if role != "admin" && role != "api-token" {
-            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+            return respond_json(
+                &mut socket,
+                403,
+                &json!({"code":403,"message":"admin only"}),
+            )
+            .await;
         }
         return respond_text(&mut socket, 200, "application/yaml", &crate::config_yaml()).await;
     }
     if path == "/api/config/json/all" {
         if role != "admin" && role != "api-token" {
-            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+            return respond_json(
+                &mut socket,
+                403,
+                &json!({"code":403,"message":"admin only"}),
+            )
+            .await;
         }
         return respond_json(&mut socket, 200, &crate::config_value()).await;
     }
     if let Some(name) = path.strip_prefix("/api/config/json/") {
         if role != "admin" && role != "api-token" {
-            return respond_json(&mut socket, 403, &json!({"code":403,"message":"admin only"})).await;
+            return respond_json(
+                &mut socket,
+                403,
+                &json!({"code":403,"message":"admin only"}),
+            )
+            .await;
         }
         let value = crate::config_value();
         return match value.get(name) {
@@ -1706,8 +2375,15 @@ where
             Ok(d) => d,
             Err(_) => return respond_text(&mut socket, 404, "text/plain", "not found").await,
         };
-        let ctype = if file.ends_with(".m3u8") { "application/vnd.apple.mpegurl" } else { "video/mp2t" };
-        let header = format!("HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n", data.len());
+        let ctype = if file.ends_with(".m3u8") {
+            "application/vnd.apple.mpegurl"
+        } else {
+            "video/mp2t"
+        };
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+            data.len()
+        );
         socket.write_all(header.as_bytes()).await?;
         socket.write_all(&data).await?;
         return Ok(());
@@ -1718,7 +2394,12 @@ where
         }
         let req: Value = match serde_json::from_str(request_body) {
             Ok(v) => v,
-            Err(e) => return respond_json(&mut socket, 400, &json!({"jsonrpc":"2.0","error":{"code":-32700,"message":e.to_string()},"id":null})).await,
+            Err(e) => return respond_json(
+                &mut socket,
+                400,
+                &json!({"jsonrpc":"2.0","error":{"code":-32700,"message":e.to_string()},"id":null}),
+            )
+            .await,
         };
         let id = req.get("id").cloned().unwrap_or(Value::Null);
         let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
@@ -1758,8 +2439,16 @@ where
                 {"name":"start_record","description":"Start fMP4 recording for a stream","inputSchema":{"type":"object","properties":{"stream":{"type":"string"},"secs":{"type":"number"}},"required":["stream"]}}
             ]}),
             "tools/call" => {
-                let name = req.get("params").and_then(|p| p.get("name")).and_then(|v| v.as_str()).unwrap_or("");
-                let args = req.get("params").and_then(|p| p.get("arguments")).cloned().unwrap_or(json!({}));
+                let name = req
+                    .get("params")
+                    .and_then(|p| p.get("name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let args = req
+                    .get("params")
+                    .and_then(|p| p.get("arguments"))
+                    .cloned()
+                    .unwrap_or(json!({}));
                 let arg = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("");
                 let payload = match name {
                     "list_streams" => json!({"streams":state.streams.list()}),
@@ -1784,7 +2473,10 @@ where
                     }),
                     "summary" => {
                         let list = state.streams.list();
-                        let subscribers: u64 = list.iter().map(|s| s["subscribers"].as_u64().unwrap_or(0)).sum();
+                        let subscribers: u64 = list
+                            .iter()
+                            .map(|s| s["subscribers"].as_u64().unwrap_or(0))
+                            .sum();
                         json!({
                             "streams":list.len(),
                             "subscribers":subscribers,
@@ -1794,7 +2486,9 @@ where
                         })
                     }
                     "list_records" => {
-                        let rows = crate::meta_db::global().and_then(|db| db.list_records().ok()).unwrap_or_default();
+                        let rows = crate::meta_db::global()
+                            .and_then(|db| db.list_records().ok())
+                            .unwrap_or_default();
                         json!({"records":rows.into_iter().map(|(id, stream, file, kind, start, end, size)| json!({
                             "id":id,"stream":stream,"path":file,"type":kind,"start":start,"end":end,"duration":end.saturating_sub(start),"size":size
                         })).collect::<Vec<_>>()})
@@ -1803,7 +2497,9 @@ where
                         "pull":crate::pull_proxy::list(),
                         "push":crate::push_proxy::list()
                     }),
-                    "list_alarms" => json!({"alarms":crate::alarms::list(),"armed":crate::alarms::armed()}),
+                    "list_alarms" => {
+                        json!({"alarms":crate::alarms::list(),"armed":crate::alarms::armed()})
+                    }
                     "stop_stream" => {
                         let path = arg("path");
                         let (app, name) = path.split_once('/').unwrap_or(("", ""));
@@ -1817,8 +2513,18 @@ where
                             json!({"error":"stream/url required"})
                         } else {
                             let idle = args.get("idle").and_then(|v| v.as_u64()).unwrap_or(0);
-                            let record = args.get("record").and_then(|v| v.as_bool()).unwrap_or(false);
-                            let id = crate::pull_proxy::start(state.streams.clone(), app.to_string(), name.to_string(), url.to_string(), record, idle);
+                            let record = args
+                                .get("record")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            let id = crate::pull_proxy::start(
+                                state.streams.clone(),
+                                app.to_string(),
+                                name.to_string(),
+                                url.to_string(),
+                                record,
+                                idle,
+                            );
                             json!({"proxy_id":id})
                         }
                     }
@@ -1848,8 +2554,18 @@ where
                         if app.is_empty() || url.is_empty() {
                             json!({"error":"stream/url required"})
                         } else {
-                            let sid = if stream_id.is_empty() { "live/test" } else { stream_id };
-                            match crate::srt_proxy::start(state.streams.clone(), app, name, url, sid) {
+                            let sid = if stream_id.is_empty() {
+                                "live/test"
+                            } else {
+                                stream_id
+                            };
+                            match crate::srt_proxy::start(
+                                state.streams.clone(),
+                                app,
+                                name,
+                                url,
+                                sid,
+                            ) {
                                 Some(id) => json!({"proxy_id":id}),
                                 None => json!({"error":"stream not found"}),
                             }
@@ -1881,7 +2597,8 @@ where
                     }
                     "cleanup_records" => {
                         let days = args.get("days").and_then(|v| v.as_u64()).unwrap_or(7);
-                        let cutoff = (crate::time::now_ms() as u64).saturating_sub(days.saturating_mul(86_400_000));
+                        let cutoff = (crate::time::now_ms() as u64)
+                            .saturating_sub(days.saturating_mul(86_400_000));
                         let mut removed = 0;
                         if let Some(db) = crate::meta_db::global() {
                             if let Ok(rows) = db.list_records() {
@@ -1897,7 +2614,10 @@ where
                         json!({"removed":removed,"days":days})
                     }
                     "arming" => {
-                        let enabled = args.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+                        let enabled = args
+                            .get("enabled")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(true);
                         crate::alarms::arm(enabled);
                         json!({"armed":crate::alarms::armed()})
                     }
@@ -1908,7 +2628,13 @@ where
                         if app.is_empty() || name.is_empty() {
                             json!({"error":"stream=app/name required"})
                         } else {
-                            let id = crate::mp4::start_fmp4(state.streams.clone(), app.to_string(), name.to_string(), secs, true);
+                            let id = crate::mp4::start_fmp4(
+                                state.streams.clone(),
+                                app.to_string(),
+                                name.to_string(),
+                                secs,
+                                true,
+                            );
                             json!({"record_id":id})
                         }
                     }
@@ -1916,7 +2642,10 @@ where
                         let path = arg("path");
                         let (app, name) = path.split_once('/').unwrap_or(("", ""));
                         match state.streams.get(app, name) {
-                            Some(s) => { s.pause(); json!({"paused":true,"path":path}) }
+                            Some(s) => {
+                                s.pause();
+                                json!({"paused":true,"path":path})
+                            }
                             None => json!({"error":"not found"}),
                         }
                     }
@@ -1924,7 +2653,10 @@ where
                         let path = arg("path");
                         let (app, name) = path.split_once('/').unwrap_or(("", ""));
                         match state.streams.get(app, name) {
-                            Some(s) => { s.resume(); json!({"paused":false,"path":path}) }
+                            Some(s) => {
+                                s.resume();
+                                json!({"paused":false,"path":path})
+                            }
                             None => json!({"error":"not found"}),
                         }
                     }
@@ -1939,7 +2671,12 @@ where
             }
             _ => json!({"error":{"code":-32601,"message":"method not found"}}),
         };
-        return respond_json(&mut socket, 200, &json!({"jsonrpc":"2.0","id":id,"result":result})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"jsonrpc":"2.0","id":id,"result":result}),
+        )
+        .await;
     }
     if path == "/api/subscribe/stop" {
         if method != "POST" {
@@ -1950,29 +2687,51 @@ where
             .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("id=")))
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0);
-        return respond_json(&mut socket, 200, &json!({"code":0,"stopped":state.streams.stop_session(id)})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"stopped":state.streams.stop_session(id)}),
+        )
+        .await;
     }
     if path == "/api/subscribe/change" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let id = q.split('&').find_map(|kv| kv.strip_prefix("id=")).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-        let stream = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
+        let id = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("id="))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        let stream = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("stream="))
+            .unwrap_or("");
         let (app, name) = stream.split_once('/').unwrap_or(("", ""));
         if app.is_empty() || name.is_empty() {
-            return respond_json(&mut socket, 400, &json!({"code":400,"message":"stream=app/name required"})).await;
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"stream=app/name required"}),
+            )
+            .await;
         }
         let exists = state.streams.get(app, name).is_some();
         let stopped = state.streams.stop_session(id);
-        return respond_json(&mut socket, 200, &json!({
-            "code":0,
-            "changed":exists && stopped,
-            "action":"reconnect",
-            "url":format!("/flv/{app}/{name}.flv"),
-            "target_exists":exists,
-            "closed":stopped
-        })).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({
+                "code":0,
+                "changed":exists && stopped,
+                "action":"reconnect",
+                "url":format!("/flv/{app}/{name}.flv"),
+                "target_exists":exists,
+                "closed":stopped
+            }),
+        )
+        .await;
     }
     if path == "/api/debug/tags" {
         let stream = target
@@ -1992,12 +2751,27 @@ where
                 json!({"type": t.tag_type, "ts": t.timestamp, "len": t.data.len(), "head": head})
             })
             .collect();
-        return respond_json(&mut socket, 200, &json!({"code":0,"total":tags.len(),"tags":items})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"total":tags.len(),"tags":items}),
+        )
+        .await;
     }
     if path == "/api/stream/list" {
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let page = q.split('&').find_map(|kv| kv.strip_prefix("page=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
-        let page_size = q.split('&').find_map(|kv| kv.strip_prefix("pageSize=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(100).clamp(1, 1000);
+        let page = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("page="))
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(1)
+            .max(1);
+        let page_size = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("pageSize="))
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(100)
+            .clamp(1, 1000);
         let all = state.streams.list();
         let total = all.len();
         let start = (page - 1).saturating_mul(page_size);
@@ -2015,7 +2789,9 @@ where
             return respond_text(&mut socket, 404, "text/plain", "stream not found").await;
         };
         return match state.streams.get(app, name) {
-            Some(stream) => respond_json(&mut socket, 200, &json!({"code":0,"data":stream.json()})).await,
+            Some(stream) => {
+                respond_json(&mut socket, 200, &json!({"code":0,"data":stream.json()})).await
+            }
             None => respond_text(&mut socket, 404, "text/plain", "stream not found").await,
         };
     }
@@ -2024,17 +2800,38 @@ where
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
         }
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let path_arg = q.split('&').find_map(|kv| kv.strip_prefix("path=")).unwrap_or("");
-        let speed = q.split('&').find_map(|kv| kv.strip_prefix("speed=")).and_then(|v| v.parse::<f64>().ok());
+        let path_arg = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("path="))
+            .unwrap_or("");
+        let speed = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("speed="))
+            .and_then(|v| v.parse::<f64>().ok());
         let (app, name) = path_arg.split_once('/').unwrap_or(("", ""));
         let Some(speed) = speed else {
-            return respond_json(&mut socket, 400, &json!({"code":400,"message":"speed required"})).await;
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"speed required"}),
+            )
+            .await;
         };
         let Some(stream) = state.streams.get(app, name) else {
-            return respond_json(&mut socket, 404, &json!({"code":404,"message":"stream not found"})).await;
+            return respond_json(
+                &mut socket,
+                404,
+                &json!({"code":404,"message":"stream not found"}),
+            )
+            .await;
         };
         stream.set_speed(speed);
-        return respond_json(&mut socket, 200, &json!({"code":0,"path":path_arg,"speed":stream.speed()})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"path":path_arg,"speed":stream.speed()}),
+        )
+        .await;
     }
     for (prefix, action) in [
         ("/api/stream/stop/", "stop"),
@@ -2054,8 +2851,14 @@ where
             };
             let ok = match action {
                 "stop" => state.streams.remove(app, name),
-                "pause" => { stream.pause(); true }
-                _ => { stream.resume(); true }
+                "pause" => {
+                    stream.pause();
+                    true
+                }
+                _ => {
+                    stream.resume();
+                    true
+                }
             };
             crate::audit::log(&caller, &role, &format!("stream.{action}"), rest, ok);
             return respond_json(&mut socket, 200, &json!({"code":0,"success":ok})).await;
@@ -2067,7 +2870,12 @@ where
             .iter()
             .map(|s| json!({"app":s["app"],"name":s["name"],"subscribers":s["subscribers"]}))
             .collect();
-        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":subs,"sessions":state.streams.sessions_json()}})).await;
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"list":subs,"sessions":state.streams.sessions_json()}}),
+        )
+        .await;
     }
     if let Some(rest) = path
         .strip_prefix("/api/stream/annexb/")
@@ -2078,25 +2886,48 @@ where
     if let Some((app, name)) = parse_flv_path(&path) {
         if let Some(key) = crate::signed_auth::subscribe_key() {
             if !crate::signed_auth::check_query(&key, &format!("{app}/{name}"), &target) {
-                return respond_json(&mut socket, 403, &json!({"code":403,"message":"invalid subscribe signature"})).await;
+                return respond_json(
+                    &mut socket,
+                    403,
+                    &json!({"code":403,"message":"invalid subscribe signature"}),
+                )
+                .await;
             }
         }
         if role == "tenant" {
             if app != caller {
-                return respond_json(&mut socket, 403, &json!({"code":403,"message":"tenant stream isolation"})).await;
+                return respond_json(
+                    &mut socket,
+                    403,
+                    &json!({"code":403,"message":"tenant stream isolation"}),
+                )
+                .await;
             }
             if let Some(t) = crate::tenant::get(&caller) {
-                let viewers: usize = state.streams.list().iter().filter(|s| s["app"].as_str() == Some(caller.as_str())).map(|s| s["subscribers"].as_u64().unwrap_or(0) as usize).sum();
+                let viewers: usize = state
+                    .streams
+                    .list()
+                    .iter()
+                    .filter(|s| s["app"].as_str() == Some(caller.as_str()))
+                    .map(|s| s["subscribers"].as_u64().unwrap_or(0) as usize)
+                    .sum();
                 if viewers >= t.max_viewers {
-                    return respond_json(&mut socket, 429, &json!({"code":429,"message":"tenant viewer quota"})).await;
+                    return respond_json(
+                        &mut socket,
+                        429,
+                        &json!({"code":429,"message":"tenant viewer quota"}),
+                    )
+                    .await;
                 }
             }
         }
         let start = target
             .split_once('?')
             .and_then(|(_, q)| {
-                q.split('&')
-                    .find_map(|kv| kv.strip_prefix("start=").or_else(|| kv.strip_prefix("seek=")))
+                q.split('&').find_map(|kv| {
+                    kv.strip_prefix("start=")
+                        .or_else(|| kv.strip_prefix("seek="))
+                })
             })
             .and_then(|v| v.parse::<u32>().ok());
         let speed = target
@@ -2110,7 +2941,12 @@ where
         let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         if let Some(key) = crate::signed_auth::subscribe_key() {
             if !crate::signed_auth::check_query(&key, &format!("{app}/{name}"), &target) {
-                return respond_json(&mut socket, 403, &json!({"code":403,"message":"invalid subscribe signature"})).await;
+                return respond_json(
+                    &mut socket,
+                    403,
+                    &json!({"code":403,"message":"invalid subscribe signature"}),
+                )
+                .await;
             }
         }
         return serve_hls(socket, state, &app, &name, &file, query).await;
@@ -2135,9 +2971,11 @@ where
         match file {
             "key.bin" => {
                 if !fm_encrypt {
-                    return respond_text(&mut socket, 404, "text/plain", "encryption disabled").await;
+                    return respond_text(&mut socket, 404, "text/plain", "encryption disabled")
+                        .await;
                 }
-                return respond_bytes(&mut socket, 200, "application/octet-stream", &fm_aes_key).await;
+                return respond_bytes(&mut socket, 200, "application/octet-stream", &fm_aes_key)
+                    .await;
             }
             "av_init.mp4" => {
                 let Some((init, _)) = crate::fmp4::pack_av_all(&tags) else {
@@ -2238,8 +3076,18 @@ where
                         };
                         if ready || std::time::Instant::now() >= deadline {
                             let playlist = crate::fmp4::playlist(&pk.segments);
-                            let playlist = if fm_encrypt { fmp4_playlist_key(playlist) } else { playlist };
-                            return respond_text(&mut socket, 200, "application/vnd.apple.mpegurl", &playlist).await;
+                            let playlist = if fm_encrypt {
+                                fmp4_playlist_key(playlist)
+                            } else {
+                                playlist
+                            };
+                            return respond_text(
+                                &mut socket,
+                                200,
+                                "application/vnd.apple.mpegurl",
+                                &playlist,
+                            )
+                            .await;
                         }
                     } else if std::time::Instant::now() >= deadline {
                         return respond_text(&mut socket, 404, "text/plain", "no fmp4 GOP").await;
@@ -2267,7 +3115,10 @@ where
             f if f.starts_with("part-") && f.ends_with(".m4s") => {
                 let key = &f[5..f.len() - 4];
                 let (i, j) = key.split_once('-').unwrap_or(("", ""));
-                let (i, j): (usize, usize) = (i.parse().unwrap_or(usize::MAX), j.parse().unwrap_or(usize::MAX));
+                let (i, j): (usize, usize) = (
+                    i.parse().unwrap_or(usize::MAX),
+                    j.parse().unwrap_or(usize::MAX),
+                );
                 let msn = query
                     .split('&')
                     .find_map(|kv| kv.strip_prefix("_HLS_msn="))
@@ -2294,14 +3145,18 @@ where
                         };
                         if ready {
                             if let Some(part) = pk.segments.get(i).and_then(|s| s.parts.get(j)) {
-                                let data = fmp4_segment(&part.data, i as u64, fm_encrypt, &fm_aes_key);
-                                return respond_bytes_range(&mut socket, "video/mp4", &data, range).await;
+                                let data =
+                                    fmp4_segment(&part.data, i as u64, fm_encrypt, &fm_aes_key);
+                                return respond_bytes_range(&mut socket, "video/mp4", &data, range)
+                                    .await;
                             }
-                            return respond_text(&mut socket, 404, "text/plain", "part not found").await;
+                            return respond_text(&mut socket, 404, "text/plain", "part not found")
+                                .await;
                         }
                     }
                     if std::time::Instant::now() >= deadline {
-                        return respond_text(&mut socket, 404, "text/plain", "part not ready").await;
+                        return respond_text(&mut socket, 404, "text/plain", "part not ready")
+                            .await;
                     }
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
@@ -2320,7 +3175,13 @@ where
         }
     }
     if path == "/admin-react" || path == "/admin-react/" {
-        return respond_text(&mut socket, 200, "text/html; charset=utf-8", ADMIN_REACT_HTML).await;
+        return respond_text(
+            &mut socket,
+            200,
+            "text/html; charset=utf-8",
+            ADMIN_REACT_HTML,
+        )
+        .await;
     }
     if path == "/admin.js" {
         return respond_text(&mut socket, 200, "application/javascript", ADMIN_REACT_JS).await;
@@ -2337,7 +3198,11 @@ where
     if let Some(file) = path.strip_prefix("/recordings/") {
         return match crate::recording::read(&crate::recording::record_dir(), file) {
             Some(data) => {
-                let ct = if file.ends_with(".mp4") { "video/mp4" } else { "video/x-flv" };
+                let ct = if file.ends_with(".mp4") {
+                    "video/mp4"
+                } else {
+                    "video/x-flv"
+                };
                 respond_bytes(&mut socket, 200, ct, &data).await
             }
             None => respond_text(&mut socket, 404, "text/plain", "recording not found").await,
@@ -2373,7 +3238,9 @@ where
                 m7s_sdk::connections::active(),
                 m7s_sdk::connections::limit()
             ));
-            text.push_str("# HELP m7s_stream_bytes Per-stream bytes\n# TYPE m7s_stream_bytes counter\n");
+            text.push_str(
+                "# HELP m7s_stream_bytes Per-stream bytes\n# TYPE m7s_stream_bytes counter\n",
+            );
             text.push_str("# HELP m7s_stream_subscribers Per-stream subscribers\n# TYPE m7s_stream_subscribers gauge\n");
             for s in state.streams.list() {
                 let key = s["key"].as_str().unwrap_or("");
@@ -2383,7 +3250,10 @@ where
                 text.push_str(&format!("m7s_stream_subscribers{{key=\"{key}\"}} {subs}\n"));
             }
             text.push_str("# HELP m7s_dispatch_dropped_total Frames dropped by dispatchers\n# TYPE m7s_dispatch_dropped_total counter\n");
-            text.push_str(&format!("m7s_dispatch_dropped_total {}\n", crate::dispatcher::dropped_total()));
+            text.push_str(&format!(
+                "m7s_dispatch_dropped_total {}\n",
+                crate::dispatcher::dropped_total()
+            ));
             return respond_text(&mut socket, 200, "text/plain; version=0.0.4", &text).await;
         }
         "/api/debug/stream" => {
@@ -2391,19 +3261,35 @@ where
                 json!({"code":403,"message":"debug disabled"})
             } else {
                 let key = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-                let key = key.split('&').find_map(|kv| kv.strip_prefix("key=")).unwrap_or("");
+                let key = key
+                    .split('&')
+                    .find_map(|kv| kv.strip_prefix("key="))
+                    .unwrap_or("");
                 let (app, name) = key.split_once('/').unwrap_or(("live", "test"));
                 let _ = state.streams.get_or_create(app, name);
                 json!({"code":0,"key":key})
             }
-        }        "/api/debug/streams" => {
+        }
+        "/api/debug/streams" => {
             if std::env::var("M7S_DEBUG_STREAMS").as_deref() != Ok("1") {
                 json!({"code":403,"message":"debug disabled"})
             } else {
                 let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-                let prefix = q.split('&').find_map(|kv| kv.strip_prefix("prefix=")).unwrap_or("live/s");
-                let from = q.split('&').find_map(|kv| kv.strip_prefix("from=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
-                let to = q.split('&').find_map(|kv| kv.strip_prefix("to=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(50_000);
+                let prefix = q
+                    .split('&')
+                    .find_map(|kv| kv.strip_prefix("prefix="))
+                    .unwrap_or("live/s");
+                let from = q
+                    .split('&')
+                    .find_map(|kv| kv.strip_prefix("from="))
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(0);
+                let to = q
+                    .split('&')
+                    .find_map(|kv| kv.strip_prefix("to="))
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(0)
+                    .min(50_000);
                 let mut created = 0;
                 for i in from..to.max(from) {
                     let name = format!("{prefix}{i}");
@@ -2414,18 +3300,31 @@ where
                 json!({"code":0,"created":created})
             }
         }
-        "/api/connections" => json!({"active":m7s_sdk::connections::active(),"limit":m7s_sdk::connections::limit()}),
+        "/api/connections" => {
+            json!({"active":m7s_sdk::connections::active(),"limit":m7s_sdk::connections::limit()})
+        }
         "/api/media/info" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let key = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
+            let key = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("stream="))
+                .unwrap_or("");
             let (app, name) = key.split_once('/').unwrap_or(("live", key));
             let Some(stream) = state.streams.get(app, name) else {
-                return respond_json(&mut socket, 404, &json!({"code":404,"message":"stream not found"})).await;
+                return respond_json(
+                    &mut socket,
+                    404,
+                    &json!({"code":404,"message":"stream not found"}),
+                )
+                .await;
             };
             let tags = stream.cache_snapshot_all();
             let (sps, _pps) = m7s_codec::avc_config(&tags);
             let dims = m7s_codec::sps_dimensions(&sps);
-            let asc = tags.iter().find(|t| t.tag_type == 8 && t.data.len() > 3 && t.data[1] == 0).and_then(|t| m7s_codec::parse_asc(&t.data[2..4]));
+            let asc = tags
+                .iter()
+                .find(|t| t.tag_type == 8 && t.data.len() > 3 && t.data[1] == 0)
+                .and_then(|t| m7s_codec::parse_asc(&t.data[2..4]));
             json!({"code":0,"stream":key,"video":{"width":dims.map(|d| d.0),"height":dims.map(|d| d.1),"profile":m7s_codec::sps_profile_level(&sps).map(|p| p.0),"level":m7s_codec::sps_profile_level(&sps).map(|p| p.1),"fps":m7s_codec::sps_frame_rate(&sps).map(|f| (f * 100.0).round() / 100.0)},"audio":{"object_type":asc.map(|a| a.object_type),"sample_rate":asc.map(|a| a.sample_rate),"channels":asc.map(|a| a.channels)}})
         }
         "/api/events/stream" => {
@@ -2433,13 +3332,21 @@ where
             let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n";
             socket.write_all(head.as_bytes()).await?;
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let limit = q.split('&').find_map(|kv| kv.strip_prefix("count=")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+            let limit = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("count="))
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0);
             let mut sent = 0usize;
             loop {
-                if limit > 0 && sent >= limit { break; }
+                if limit > 0 && sent >= limit {
+                    break;
+                }
                 match tokio::time::timeout(Duration::from_secs(10), rx.recv()).await {
                     Ok(Ok(event)) => {
-                        socket.write_all(format!("data: {event}\n\n").as_bytes()).await?;
+                        socket
+                            .write_all(format!("data: {event}\n\n").as_bytes())
+                            .await?;
                         socket.flush().await?;
                         sent += 1;
                     }
@@ -2456,17 +3363,34 @@ where
         "/api/tenants" => json!({"code":0,"tenants":crate::tenant::list()}),
         "/api/tenants/create" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let name = q.split('&').find_map(|kv| kv.strip_prefix("name=")).unwrap_or("");
-            let token = q.split('&').find_map(|kv| kv.strip_prefix("token=")).unwrap_or("");
-            let max_streams = q.split('&').find_map(|kv| kv.strip_prefix("max_streams=")).and_then(|v| v.parse().ok()).unwrap_or(10);
-            let max_viewers = q.split('&').find_map(|kv| kv.strip_prefix("max_viewers=")).and_then(|v| v.parse().ok()).unwrap_or(1000);
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
+            let token = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("token="))
+                .unwrap_or("");
+            let max_streams = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("max_streams="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(10);
+            let max_viewers = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("max_viewers="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1000);
             let ok = crate::tenant::create(name, token, max_streams, max_viewers);
             crate::audit::log(&caller, &role, "tenant.create", name, ok);
             json!({"code":0,"created":ok,"tenant":name})
         }
         "/api/tenants/delete" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let name = q.split('&').find_map(|kv| kv.strip_prefix("name=")).unwrap_or("");
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
             let removed = crate::tenant::remove(name);
             crate::audit::log(&caller, &role, "tenant.delete", name, removed);
             json!({"code":0,"removed":removed})
@@ -2477,16 +3401,22 @@ where
             ).await?;
             loop {
                 let list = state.streams.list();
-                let subscribers: u64 = list.iter().map(|s| s["subscribers"].as_u64().unwrap_or(0)).sum();
+                let subscribers: u64 = list
+                    .iter()
+                    .map(|s| s["subscribers"].as_u64().unwrap_or(0))
+                    .sum();
                 let body = serde_json::json!({"streams": list.len(), "subscribers": subscribers});
                 let frame = format!("data: {body}\n\n");
-                if socket.write_all(frame.as_bytes()).await.is_err() { break; }
+                if socket.write_all(frame.as_bytes()).await.is_err() {
+                    break;
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             }
             return Ok(());
         }
         "/dashboard" => {
-            return respond_text(&mut socket, 200, "text/html; charset=utf-8", DASHBOARD_HTML).await;
+            return respond_text(&mut socket, 200, "text/html; charset=utf-8", DASHBOARD_HTML)
+                .await;
         }
         "/api/sysinfo" | "/api/system/info" => {
             let list = state.streams.list();
@@ -2510,11 +3440,17 @@ where
         }
         "/api/summary" => {
             let list = state.streams.list();
-            let subscribers: u64 = list.iter().map(|s| s["subscribers"].as_u64().unwrap_or(0)).sum();
+            let subscribers: u64 = list
+                .iter()
+                .map(|s| s["subscribers"].as_u64().unwrap_or(0))
+                .sum();
             let bytes: u64 = list.iter().map(|s| s["bytes"].as_u64().unwrap_or(0)).sum();
             let pull_proxies = crate::pull_proxy::list().len();
             let push_proxies = crate::push_proxy::list().len();
-            let records = crate::meta_db::global().and_then(|db| db.list_records().ok()).map(|r| r.len()).unwrap_or(0);
+            let records = crate::meta_db::global()
+                .and_then(|db| db.list_records().ok())
+                .map(|r| r.len())
+                .unwrap_or(0);
             let alarms = crate::alarms::list().len();
             json!({"code":0,"data":{"streams":list.len(),"subscribers":subscribers,"bytes":bytes,"pull_proxies":pull_proxies,"push_proxies":push_proxies,"records":records,"alarms":alarms}})
         }
@@ -2523,7 +3459,11 @@ where
             let plugins = crate::plugins::list();
             let enabled = plugins["plugins"]
                 .as_array()
-                .map(|a| a.iter().filter(|p| p["status"].as_str() == Some("enabled")).count())
+                .map(|a| {
+                    a.iter()
+                        .filter(|p| p["status"].as_str() == Some("enabled"))
+                        .count()
+                })
                 .unwrap_or(0);
             json!({
                 "code": 0,
@@ -2542,9 +3482,14 @@ where
             let head = "HTTP/1.1 200 OK\\r\\nContent-Type: text/event-stream\\r\\nCache-Control: no-cache\\r\\nConnection: close\\r\\nAccess-Control-Allow-Origin: *\\r\\n\\r\\n";
             socket.write_all(head.as_bytes()).await?;
             for _ in 0..3 {
-                let alerts = crate::alerts::evaluate(state.streams.count() as u64, crate::dispatcher::dropped_total());
+                let alerts = crate::alerts::evaluate(
+                    state.streams.count() as u64,
+                    crate::dispatcher::dropped_total(),
+                );
                 let payload = serde_json::to_string(&alerts).unwrap_or_else(|_| "[]".to_string());
-                socket.write_all(format!("data: {payload}\\n\\n").as_bytes()).await?;
+                socket
+                    .write_all(format!("data: {payload}\\n\\n").as_bytes())
+                    .await?;
                 socket.flush().await?;
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
@@ -2560,8 +3505,19 @@ where
         }),
         "/api/audit/export" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let limit = q.split('&').find_map(|kv| kv.strip_prefix("limit=")).and_then(|v| v.parse().ok()).unwrap_or(1000).min(10000);
-            return respond_text(&mut socket, 200, "text/csv", &crate::audit::export_csv(limit)).await;
+            let limit = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("limit="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1000)
+                .min(10000);
+            return respond_text(
+                &mut socket,
+                200,
+                "text/csv",
+                &crate::audit::export_csv(limit),
+            )
+            .await;
         }
         "/api/audit" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
@@ -2575,7 +3531,12 @@ where
         }
         "/api/db/streams" => {
             let Some(db) = crate::meta_db::global() else {
-                return respond_json(&mut socket, 200, &json!({"code":0,"enabled":false,"streams":[]})).await;
+                return respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"enabled":false,"streams":[]}),
+                )
+                .await;
             };
             let list = state.streams.list();
             for s in &list {
@@ -2591,23 +3552,26 @@ where
         }
         "/api/db/rooms" => {
             let Some(db) = crate::meta_db::global() else {
-                return respond_json(&mut socket, 200, &json!({"code":0,"enabled":false,"rooms":[]})).await;
+                return respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"enabled":false,"rooms":[]}),
+                )
+                .await;
             };
             for r in m7s_plugin_live::room_infos_list() {
                 let _ = db.upsert_room(&r.name, &r.title, r.created, r.closed);
             }
             json!({"code":0,"enabled":true,"rooms":db.list_rooms().unwrap_or_default()})
         }
-        "/api/config/reload" => {
-            match crate::config::reload() {
-                Ok(cfg) => {
-                    state.hls.reload(cfg.hls.clone());
-                    crate::audit::log(&caller, &role, "config.reload", "hls", true);
-                    json!({"code":0,"reloaded":true,"hls":{"enabled":cfg.hls.enabled,"segment_secs":cfg.hls.segment_secs,"max_segments":cfg.hls.max_segments,"encrypt":cfg.hls.encrypt}})
-                }
-                Err(e) => json!({"code":400,"reloaded":false,"error":e.to_string()}),
+        "/api/config/reload" => match crate::config::reload() {
+            Ok(cfg) => {
+                state.hls.reload(cfg.hls.clone());
+                crate::audit::log(&caller, &role, "config.reload", "hls", true);
+                json!({"code":0,"reloaded":true,"hls":{"enabled":cfg.hls.enabled,"segment_secs":cfg.hls.segment_secs,"max_segments":cfg.hls.max_segments,"encrypt":cfg.hls.encrypt}})
             }
-        }
+            Err(e) => json!({"code":400,"reloaded":false,"error":e.to_string()}),
+        },
         "/api/stream/delete" => {
             let stream = target
                 .split_once('?')
@@ -2620,11 +3584,18 @@ where
         }
         "/api/whip/rid" => {
             let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let stream = query.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
-            let rid = query.split('&').find_map(|kv| kv.strip_prefix("rid=")).unwrap_or("");
+            let stream = query
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("stream="))
+                .unwrap_or("");
+            let rid = query
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("rid="))
+                .unwrap_or("");
             m7s_plugin_webrtc::set_rid(stream, rid);
             json!({"code":0,"stream":stream,"rid":rid})
-        }        "/api/webrtc/capabilities" => json!({
+        }
+        "/api/webrtc/capabilities" => json!({
             "code": 0,
             "simulcast_rid": true,
             "auto_layer_switch": true,
@@ -2637,8 +3608,14 @@ where
         }),
         "/api/live/join" | "/api/live/leave" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let user = q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or("");
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let user = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("user="))
+                .unwrap_or("");
             if path.ends_with("/join") {
                 let ok = m7s_plugin_live::join_room(room, user);
                 json!({"code":0,"joined":ok,"members":m7s_plugin_live::members(room)})
@@ -2649,15 +3626,33 @@ where
         }
         "/api/live/gift/events" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let limit = q.split('&').find_map(|kv| kv.strip_prefix("limit=")).and_then(|v| v.parse().ok()).unwrap_or(100).min(1000);
-            let events: Vec<serde_json::Value> = m7s_plugin_live::gift_events(room, limit).into_iter().map(|e| json!({"ts":e.ts,"user":e.user,"gift":e.gift,"count":e.count})).collect();
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let limit = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("limit="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(100)
+                .min(1000);
+            let events: Vec<serde_json::Value> = m7s_plugin_live::gift_events(room, limit)
+                .into_iter()
+                .map(|e| json!({"ts":e.ts,"user":e.user,"gift":e.gift,"count":e.count}))
+                .collect();
             json!({"code":0,"room":room,"events":events})
         }
         "/api/live/gift/ranking" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let by_value = q.split('&').find_map(|kv| kv.strip_prefix("by=")).map(|v| v == "value").unwrap_or(false);
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let by_value = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("by="))
+                .map(|v| v == "value")
+                .unwrap_or(false);
             let period = q.split('&').find_map(|kv| kv.strip_prefix("period="));
             let rows = if let Some(period) = period {
                 let ms = match period {
@@ -2672,35 +3667,83 @@ where
             } else {
                 m7s_plugin_live::gift_ranking(room)
             };
-            let rank: Vec<serde_json::Value> = rows.into_iter().map(|(user, total)| json!({"user":user,"total":total})).collect();
+            let rank: Vec<serde_json::Value> = rows
+                .into_iter()
+                .map(|(user, total)| json!({"user":user,"total":total}))
+                .collect();
             json!({"code":0,"room":room,"ranking":rank})
         }
         "/api/live/gift" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let user = q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or("");
-            let gift = q.split('&').find_map(|kv| kv.strip_prefix("gift=")).and_then(|v| v.parse().ok()).unwrap_or(0);
-            let count = q.split('&').find_map(|kv| kv.strip_prefix("count=")).and_then(|v| v.parse().ok()).unwrap_or(1);
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let user = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("user="))
+                .unwrap_or("");
+            let gift = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("gift="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            let count = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("count="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1);
             let total = m7s_plugin_live::send_gift(room, user, gift, count);
             json!({"code":0,"total":total})
         }
         "/api/live/pk" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let side = q.split('&').find_map(|kv| kv.strip_prefix("side=")).and_then(|v| v.parse().ok()).unwrap_or(0);
-            let points = q.split('&').find_map(|kv| kv.strip_prefix("points=")).and_then(|v| v.parse().ok()).unwrap_or(0);
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let side = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("side="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            let points = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("points="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
             m7s_plugin_live::pk_add(room, side, points);
             let (a, b) = m7s_plugin_live::pk_score(room);
             json!({"code":0,"a":a,"b":b})
         }
         "/api/live/bot" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let user = q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or("bot");
-            let text = q.split('&').find_map(|kv| kv.strip_prefix("text=")).unwrap_or("hello");
-            let script = q.split('&').find_map(|kv| kv.strip_prefix("script=")).unwrap_or("");
-            let interval = q.split('&').find_map(|kv| kv.strip_prefix("interval=")).and_then(|v| v.parse().ok()).unwrap_or(1000);
-            let messages: Vec<String> = text.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect();
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let user = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("user="))
+                .unwrap_or("bot");
+            let text = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("text="))
+                .unwrap_or("hello");
+            let script = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("script="))
+                .unwrap_or("");
+            let interval = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("interval="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1000);
+            let messages: Vec<String> = text
+                .split(',')
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect();
             let ok = if script.is_empty() {
                 m7s_plugin_live::start_bot_room(room, user, messages, interval)
             } else {
@@ -2710,14 +3753,26 @@ where
         }
         "/api/live/bot/stop" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
             json!({"code":0,"stopped":m7s_plugin_live::stop_bot_room(room)})
         }
         "/api/live/chat/send" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let user = q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or("");
-            let text = q.split('&').find_map(|kv| kv.strip_prefix("text=")).unwrap_or("");
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let user = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("user="))
+                .unwrap_or("");
+            let text = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("text="))
+                .unwrap_or("");
             match m7s_plugin_live::send_chat(room, user, text) {
                 Ok(msg) => json!({"code":0,"message":msg}),
                 Err(e) => json!({"code":403,"error":e}),
@@ -2725,21 +3780,42 @@ where
         }
         "/api/live/chat/list" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let limit = q.split('&').find_map(|kv| kv.strip_prefix("limit=")).and_then(|v| v.parse().ok()).unwrap_or(50usize).min(200);
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let limit = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("limit="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(50usize)
+                .min(200);
             json!({"code":0,"messages":m7s_plugin_live::chat_history(room, limit)})
         }
         "/api/live/chat/clear" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
             m7s_plugin_live::clear_chat(room);
             json!({"code":0,"room":room})
         }
         "/api/live/seat/take" | "/api/live/seat/leave" | "/api/live/seat/list" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let user = q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or("");
-            let index = q.split('&').find_map(|kv| kv.strip_prefix("index=")).and_then(|v| v.parse().ok()).unwrap_or(0);
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let user = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("user="))
+                .unwrap_or("");
+            let index = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("index="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
             let ok = if path.ends_with("/take") {
                 m7s_plugin_live::take_seat(room, user, index)
             } else if path.ends_with("/leave") {
@@ -2751,23 +3827,46 @@ where
         }
         "/api/live/kick" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let user = q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or("");
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let user = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("user="))
+                .unwrap_or("");
             let ok = m7s_plugin_live::kick(room, user);
             json!({"code":0,"ok":ok,"members":m7s_plugin_live::members(room)})
         }
         "/api/live/mute" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let user = q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or("");
-            let on = q.split('&').find_map(|kv| kv.strip_prefix("on=")).map(|v| v == "1").unwrap_or(true);
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let user = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("user="))
+                .unwrap_or("");
+            let on = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("on="))
+                .map(|v| v == "1")
+                .unwrap_or(true);
             m7s_plugin_live::set_muted(room, user, on);
             json!({"code":0,"muted":m7s_plugin_live::is_muted(room, user)})
         }
         "/api/live/robots" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let count = q.split('&').find_map(|kv| kv.strip_prefix("count=")).and_then(|v| v.parse().ok()).unwrap_or(0);
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let count = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("count="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
             let total = m7s_plugin_live::add_robots(room, count);
             json!({"code":0,"robots":total})
         }
@@ -2800,21 +3899,37 @@ where
         }
         "/api/live/room/create" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let title = q.split('&').find_map(|kv| kv.strip_prefix("title=")).unwrap_or("");
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let title = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("title="))
+                .unwrap_or("");
             let ok = m7s_plugin_live::create_room(room, title);
             json!({"code":0,"created":ok,"room":room})
         }
         "/api/live/room/close" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
             let ok = m7s_plugin_live::close_room(room);
             json!({"code":0,"closed":ok,"room":room})
         }
-        "/api/meeting/rooms" => json!({"code":0,"rooms":m7s_plugin_meeting::room_names()}),        "/api/meeting/stream" => {
+        "/api/meeting/rooms" => json!({"code":0,"rooms":m7s_plugin_meeting::room_names()}),
+        "/api/meeting/stream" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let stream = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let stream = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("stream="))
+                .unwrap_or("");
             if stream.is_empty() {
                 json!({"code":0,"room":room,"stream":m7s_plugin_meeting::stream_for(room)})
             } else {
@@ -2830,15 +3945,21 @@ where
             json!({"code":0,"recordings":items})
         }
         "/api/meeting/recordings" => {
-            let items: Vec<serde_json::Value> = crate::recording::list(&crate::recording::mp4_dir(), &["mp4"])
-                .into_iter()
-                .map(|(name, size, modified)| json!({"name":name,"size":size,"modified":modified}))
-                .collect();
+            let items: Vec<serde_json::Value> = crate::recording::list(
+                &crate::recording::mp4_dir(),
+                &["mp4"],
+            )
+            .into_iter()
+            .map(|(name, size, modified)| json!({"name":name,"size":size,"modified":modified}))
+            .collect();
             json!({"code":0,"recordings":items})
         }
         "/api/meeting/playback" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let file = q.split('&').find_map(|kv| kv.strip_prefix("file=")).unwrap_or("");
+            let file = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("file="))
+                .unwrap_or("");
             match crate::recording::read(&crate::recording::mp4_dir(), file) {
                 Some(data) => return respond_bytes(&mut socket, 200, "video/mp4", &data).await,
                 None => json!({"code":404,"message":"recording not found"}),
@@ -2846,8 +3967,15 @@ where
         }
         "/api/meeting/record" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let secs = q.split('&').find_map(|kv| kv.strip_prefix("secs=")).and_then(|v| v.parse().ok()).unwrap_or(5u32);
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let secs = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("secs="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(5u32);
             match m7s_plugin_meeting::stream_for(room) {
                 Some(key) => {
                     let (app, name) = key.split_once('/').unwrap_or(("live", "test"));
@@ -2858,17 +3986,31 @@ where
                 }
                 None => json!({"code":404,"message":"room has no stream"}),
             }
-        }        "/api/live/status" => {
+        }
+        "/api/live/status" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
             let (a, b) = m7s_plugin_live::pk_score(room);
             json!({"code":0,"room":room,"members":m7s_plugin_live::members(room),"pk":[a,b],"seats":m7s_plugin_live::seats(room),"muted":m7s_plugin_live::muted_users(room),"robots":m7s_plugin_live::robots(room),"gifts":m7s_plugin_live::gift_total(room)})
         }
         "/api/meeting/join" | "/api/meeting/leave" | "/api/meeting/publish" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let user = q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or("");
-            let on = q.split('&').find_map(|kv| kv.strip_prefix("on=")).map(|v| v == "1").unwrap_or(true);
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let user = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("user="))
+                .unwrap_or("");
+            let on = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("on="))
+                .map(|v| v == "1")
+                .unwrap_or(true);
             if path.ends_with("/join") {
                 m7s_plugin_meeting::join_room(room, user);
             } else if path.ends_with("/leave") {
@@ -2880,22 +4022,46 @@ where
         }
         "/api/meeting/mute" | "/api/meeting/hand" | "/api/meeting/kick" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let user = q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or("");
-            let on = q.split('&').find_map(|kv| kv.strip_prefix("on=")).map(|v| v == "1").unwrap_or(true);
-            if path.ends_with("/mute") { m7s_plugin_meeting::set_muted(room, user, on); }
-            else if path.ends_with("/hand") { m7s_plugin_meeting::raise_hand(room, user, on); }
-            else { m7s_plugin_meeting::kick(room, user); }
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let user = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("user="))
+                .unwrap_or("");
+            let on = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("on="))
+                .map(|v| v == "1")
+                .unwrap_or(true);
+            if path.ends_with("/mute") {
+                m7s_plugin_meeting::set_muted(room, user, on);
+            } else if path.ends_with("/hand") {
+                m7s_plugin_meeting::raise_hand(room, user, on);
+            } else {
+                m7s_plugin_meeting::kick(room, user);
+            }
             json!({"code":0,"room":room,"user":user,"muted":m7s_plugin_meeting::is_muted(room,user),"hands":m7s_plugin_meeting::hands(room)})
         }
         "/api/meeting/status" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
             json!({"code":0,"room":room,"members":m7s_plugin_meeting::members(room),"publishers":m7s_plugin_meeting::publishers(room),"muted":m7s_plugin_meeting::muted_count(room),"hands":m7s_plugin_meeting::hands(room)})
-        }        "/api/wasm/load" => {
+        }
+        "/api/wasm/load" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let name = q.split('&').find_map(|kv| kv.strip_prefix("name=")).unwrap_or("");
-            let path = q.split('&').find_map(|kv| kv.strip_prefix("path=")).unwrap_or("");
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
+            let path = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("path="))
+                .unwrap_or("");
             match crate::wasm_plugin::load_file(name, path) {
                 Ok(()) => json!({"code":0,"name":name}),
                 Err(e) => json!({"code":500,"message":e}),
@@ -2903,22 +4069,57 @@ where
         }
         "/api/wasm/av" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let name = q.split('&').find_map(|kv| kv.strip_prefix("name=")).unwrap_or("");
-            let tag = q.split('&').find_map(|kv| kv.strip_prefix("tag=")).and_then(|v| v.parse().ok()).unwrap_or(9u8);
-            let ts = q.split('&').find_map(|kv| kv.strip_prefix("ts=")).and_then(|v| v.parse().ok()).unwrap_or(0u32);
-            let key = q.split('&').find_map(|kv| kv.strip_prefix("key=")).map(|v| v == "1").unwrap_or(false);
-            let data = q.split('&').find_map(|kv| kv.strip_prefix("data=")).unwrap_or("");
-            let frame = crate::wasm_plugin::AvFrame { tag_type: tag, keyframe: key, timestamp: ts, data: data.as_bytes().to_vec() };
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
+            let tag = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("tag="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(9u8);
+            let ts = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("ts="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0u32);
+            let key = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("key="))
+                .map(|v| v == "1")
+                .unwrap_or(false);
+            let data = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("data="))
+                .unwrap_or("");
+            let frame = crate::wasm_plugin::AvFrame {
+                tag_type: tag,
+                keyframe: key,
+                timestamp: ts,
+                data: data.as_bytes().to_vec(),
+            };
             match crate::wasm_plugin::process_av_registered(name, &frame) {
-                Ok(Some(out)) => json!({"code":0,"tag":out.tag_type,"key":out.keyframe,"ts":out.timestamp,"hex":crate::wasm_plugin::hex(&out.data)}),
+                Ok(Some(out)) => {
+                    json!({"code":0,"tag":out.tag_type,"key":out.keyframe,"ts":out.timestamp,"hex":crate::wasm_plugin::hex(&out.data)})
+                }
                 Ok(None) => json!({"code":0,"skipped":true}),
                 Err(e) => json!({"code":500,"message":e}),
             }
-        }        "/api/wasm/attach" => {
+        }
+        "/api/wasm/attach" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let name = q.split('&').find_map(|kv| kv.strip_prefix("name=")).unwrap_or("");
-            let src = q.split('&').find_map(|kv| kv.strip_prefix("source=")).unwrap_or("");
-            let dst = q.split('&').find_map(|kv| kv.strip_prefix("sink=")).unwrap_or("");
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
+            let src = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("source="))
+                .unwrap_or("");
+            let dst = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("sink="))
+                .unwrap_or("");
             let (sa, sn) = src.split_once('/').unwrap_or(("live", "src"));
             let (da, dn) = dst.split_once('/').unwrap_or(("live", "dst"));
             let source = state.streams.get_or_create(sa, sn);
@@ -2927,7 +4128,8 @@ where
                 Ok(_) => json!({"code":0,"name":name,"source":src,"sink":dst}),
                 Err(e) => json!({"code":500,"message":e}),
             }
-        }        "/api/wasm/chains" => json!({"code":0,"chains":crate::wasm_plugin::chain_status()}),
+        }
+        "/api/wasm/chains" => json!({"code":0,"chains":crate::wasm_plugin::chain_status()}),
         "/api/wasm/list" => {
             let plugins: Vec<serde_json::Value> = crate::wasm_plugin::status()
                 .into_iter()
@@ -2936,46 +4138,80 @@ where
             json!({"code":0,"plugins":plugins})
         }
         "/api/wasm/enable" => {
-            let q = target.split_once('?') .map(|(_, q)| q).unwrap_or("");
-            let name = q.split('&').find_map(|kv| kv.strip_prefix("name=")).unwrap_or("");
-            let enabled = q.split('&').find_map(|kv| kv.strip_prefix("enabled=")).map(|v| v == "1").unwrap_or(true);
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
+            let enabled = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("enabled="))
+                .map(|v| v == "1")
+                .unwrap_or(true);
             let ok = crate::wasm_plugin::set_enabled(name, enabled);
             json!({"code":0,"updated":ok,"enabled":enabled})
         }
         "/api/wasm/frame" => {
-            let q = target.split_once('?') .map(|(_, q)| q).unwrap_or("");
-            let name = q.split('&').find_map(|kv| kv.strip_prefix("name=")).unwrap_or("");
-            let tag = q.split('&').find_map(|kv| kv.strip_prefix("tag=")).and_then(|v| v.parse().ok()).unwrap_or(9u8);
-            let ts = q.split('&').find_map(|kv| kv.strip_prefix("ts=")).and_then(|v| v.parse().ok()).unwrap_or(0u32);
-            let data = q.split('&').find_map(|kv| kv.strip_prefix("data=")).unwrap_or("");
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
+            let tag = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("tag="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(9u8);
+            let ts = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("ts="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0u32);
+            let data = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("data="))
+                .unwrap_or("");
             match crate::wasm_plugin::process_frame_registered(name, tag, ts, data.as_bytes()) {
                 Ok(out) => json!({"code":0,"hex":crate::wasm_plugin::hex(&out)}),
                 Err(e) => json!({"code":500,"message":e}),
             }
         }
         "/api/wasm/reload" => {
-            let q = target.split_once('?') .map(|(_, q)| q).unwrap_or("");
-            let name = q.split('&').find_map(|kv| kv.strip_prefix("name=")).unwrap_or("");
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
             match crate::wasm_plugin::reload(name) {
                 Ok(()) => json!({"code":0,"name":name}),
                 Err(e) => json!({"code":500,"message":e}),
             }
         }
         "/api/wasm/unload" => {
-            let q = target.split_once('?') .map(|(_, q)| q).unwrap_or("");
-            let name = q.split('&').find_map(|kv| kv.strip_prefix("name=")).unwrap_or("");
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
             let removed = crate::wasm_plugin::unload(name);
             json!({"code":0,"removed":removed})
         }
         "/api/wasm/process" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let name = q.split('&').find_map(|kv| kv.strip_prefix("name=")).unwrap_or("");
-            let data = q.split('&').find_map(|kv| kv.strip_prefix("data=")).unwrap_or("");
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
+            let data = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("data="))
+                .unwrap_or("");
             match crate::wasm_plugin::process_registered(name, data.as_bytes()) {
                 Ok(out) => json!({"code":0,"hex":crate::wasm_plugin::hex(&out)}),
                 Err(e) => json!({"code":500,"message":e}),
             }
-        }        "/api/plugins" => crate::plugins::list(),
+        }
+        "/api/plugins" => crate::plugins::list(),
         "/api/plugins/toggle" => {
             let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
             let name = query
@@ -2998,7 +4234,10 @@ where
         "/api/license" => crate::license::status(state.streams.count() as u32),
         "/api/license/activate" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let token = q.split('&').find_map(|kv| kv.strip_prefix("token=")).unwrap_or("");
+            let token = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("token="))
+                .unwrap_or("");
             match crate::license::activate(token) {
                 Ok(c) => json!({"code":0,"edition":c.edition,"expires":c.expires,"seats":c.seats}),
                 Err(e) => json!({"code":400,"message":e}),
@@ -3006,8 +4245,14 @@ where
         }
         "/api/license/activate-remote" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let server = q.split('&').find_map(|kv| kv.strip_prefix("server=")).unwrap_or("");
-            let token = q.split('&').find_map(|kv| kv.strip_prefix("token=")).unwrap_or("");
+            let server = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("server="))
+                .unwrap_or("");
+            let token = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("token="))
+                .unwrap_or("");
             match crate::license::activate_remote(server, token).await {
                 Ok(c) => json!({"code":0,"edition":c.edition,"expires":c.expires}),
                 Err(e) => json!({"code":400,"message":e}),
@@ -3033,7 +4278,9 @@ where
                 && !password.is_empty()
                 && std::env::var("M7S_ADMIN_PASSWORD").ok().as_deref() == Some(password);
             let mysql_ok = if std::env::var("M7S_MYSQL_URL").is_ok() {
-                crate::mysql_users::check(username, password).await.unwrap_or(false)
+                crate::mysql_users::check(username, password)
+                    .await
+                    .unwrap_or(false)
             } else {
                 false
             };
@@ -3047,7 +4294,9 @@ where
                 None
             };
             match role {
-                Some(role) => json!({"code":0,"token":crate::auth::issue_with_role(&secret, username, &role, 3600),"role":role}),
+                Some(role) => {
+                    json!({"code":0,"token":crate::auth::issue_with_role(&secret, username, &role, 3600),"role":role})
+                }
                 None => json!({"code":401,"message":"invalid username or password"}),
             }
         }
@@ -3071,7 +4320,8 @@ where
                 let result = if std::env::var("M7S_MYSQL_URL").is_ok() {
                     crate::mysql_users::add(username, password).await
                 } else {
-                    crate::users::add_with_role(username, password, new_role).map_err(|e| e.to_string())
+                    crate::users::add_with_role(username, password, new_role)
+                        .map_err(|e| e.to_string())
                 };
                 crate::audit::log(&caller, &role, "user.add", username, result.is_ok());
                 match result {
@@ -3104,9 +4354,19 @@ where
         }
         "/api/live/mix" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let room = q.split('&').find_map(|kv| kv.strip_prefix("room=")).unwrap_or("");
-            let other = q.split('&').find_map(|kv| kv.strip_prefix("other=")).unwrap_or("");
-            let secs = q.split('&').find_map(|kv| kv.strip_prefix("secs=")).and_then(|v| v.parse().ok()).unwrap_or(2);
+            let room = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("room="))
+                .unwrap_or("");
+            let other = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("other="))
+                .unwrap_or("");
+            let secs = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("secs="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(2);
             match crate::room_mix::mix_rooms(room, other, secs).await {
                 Ok(path) => json!({"code":0,"path":path.to_string_lossy()}),
                 Err(e) => json!({"code":400,"message":e}),
@@ -3114,11 +4374,22 @@ where
         }
         "/api/sei" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let stream_key = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
-            let text = q.split('&').find_map(|kv| kv.strip_prefix("text=")).unwrap_or("");
+            let stream_key = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("stream="))
+                .unwrap_or("");
+            let text = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("text="))
+                .unwrap_or("");
             let (app, name) = stream_key.split_once('/').unwrap_or(("live", stream_key));
             let Some(stream) = state.streams.get(app, name) else {
-                return respond_json(&mut socket, 404, &json!({"code":404,"message":"stream not found"})).await;
+                return respond_json(
+                    &mut socket,
+                    404,
+                    &json!({"code":404,"message":"stream not found"}),
+                )
+                .await;
             };
             let mut body = vec![7u8; 16];
             body.extend_from_slice(text.as_bytes());
@@ -3134,26 +4405,56 @@ where
             let (_, avcc) = m7s_codec::annexb_to_avcc(&sei);
             let mut data = vec![0x27, 0, 0, 0, 0];
             data.extend_from_slice(&avcc);
-            let ts = stream.cache_snapshot_all().iter().rev().find(|t| t.tag_type == 9).map(|t| t.timestamp).unwrap_or(0);
+            let ts = stream
+                .cache_snapshot_all()
+                .iter()
+                .rev()
+                .find(|t| t.tag_type == 9)
+                .map(|t| t.timestamp)
+                .unwrap_or(0);
             m7s_sdk::TagSink::push_tag(stream.as_ref(), 9, ts, data);
             json!({"code":0,"stream":stream_key,"bytes":sei.len()})
         }
         "/api/mix" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let raw = q.split('&').find_map(|kv| kv.strip_prefix("input=")).unwrap_or("");
-            let secs = q.split('&').find_map(|kv| kv.strip_prefix("secs=")).and_then(|v| v.parse().ok()).unwrap_or(1);
-            let inputs: Vec<String> = raw.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect();
+            let raw = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("input="))
+                .unwrap_or("");
+            let secs = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("secs="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1);
+            let inputs: Vec<String> = raw
+                .split(',')
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect();
             if inputs.len() < 2 {
-                return respond_json(&mut socket, 400, &json!({"code":400,"message":"input=a,b required"})).await;
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"input=a,b required"}),
+                )
+                .await;
             }
-            let result = tokio::task::spawn_blocking(move || m7s_plugin_mix::mix_bytes(&inputs, secs)).await;
+            let result =
+                tokio::task::spawn_blocking(move || m7s_plugin_mix::mix_bytes(&inputs, secs)).await;
             match result {
                 Ok(Ok(data)) => {
                     let dir = std::path::Path::new("data/mix");
                     let name = format!("mix-{}.mp4", crate::time::now_ms());
                     let path = dir.join(&name);
-                    if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&path, &data)) {
-                        return respond_json(&mut socket, 500, &json!({"code":500,"message":e.to_string()})).await;
+                    if let Err(e) =
+                        std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&path, &data))
+                    {
+                        return respond_json(
+                            &mut socket,
+                            500,
+                            &json!({"code":500,"message":e.to_string()}),
+                        )
+                        .await;
                     }
                     json!({"code":0,"path":path.to_string_lossy(),"size":data.len()})
                 }
@@ -3185,8 +4486,14 @@ where
         }
         "/api/onvif/event" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let topic = q.split('&').find_map(|kv| kv.strip_prefix("topic=")).unwrap_or("tns1:VideoSource/MotionAlarm");
-            let value = q.split('&').find_map(|kv| kv.strip_prefix("value=")).unwrap_or("true");
+            let topic = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("topic="))
+                .unwrap_or("tns1:VideoSource/MotionAlarm");
+            let value = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("value="))
+                .unwrap_or("true");
             m7s_plugin_onvif::push_event(topic, value);
             if value == "true" || value == "1" {
                 crate::alarms::add("onvif.event", "warning", topic, "");
@@ -3195,21 +4502,50 @@ where
         }
         "/api/onvif/pull" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let key = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
-            let endpoint = q.split('&').find_map(|kv| kv.strip_prefix("endpoint=")).unwrap_or("");
-            let profile = q.split('&').find_map(|kv| kv.strip_prefix("profile=")).unwrap_or("profile1");
-            let user = q.split('&').find_map(|kv| kv.strip_prefix("user=")).unwrap_or("");
-            let password = q.split('&').find_map(|kv| kv.strip_prefix("password=")).unwrap_or("");
+            let key = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("stream="))
+                .unwrap_or("");
+            let endpoint = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("endpoint="))
+                .unwrap_or("");
+            let profile = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("profile="))
+                .unwrap_or("profile1");
+            let user = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("user="))
+                .unwrap_or("");
+            let password = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("password="))
+                .unwrap_or("");
             let (app, name) = key.split_once('/').unwrap_or(("", ""));
             if app.is_empty() || name.is_empty() || endpoint.is_empty() {
-                return respond_json(&mut socket, 400, &json!({"code":400,"message":"stream=app/name&endpoint=required"})).await;
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"stream=app/name&endpoint=required"}),
+                )
+                .await;
             }
             let response_endpoint = endpoint.to_string();
             let streams = state.streams.clone();
-            let (endpoint, profile, user, password) = (endpoint.to_string(), profile.to_string(), user.to_string(), password.to_string());
+            let (endpoint, profile, user, password) = (
+                endpoint.to_string(),
+                profile.to_string(),
+                user.to_string(),
+                password.to_string(),
+            );
             let (app, name) = (app.to_string(), name.to_string());
             tokio::spawn(async move {
-                if let Err(e) = crate::onvif_pull::pull(&endpoint, &profile, &user, &password, streams, &app, &name).await {
+                if let Err(e) = crate::onvif_pull::pull(
+                    &endpoint, &profile, &user, &password, streams, &app, &name,
+                )
+                .await
+                {
                     log::warn!("ONVIF pull {endpoint} -> {app}/{name}: {e:#}");
                 }
             });
@@ -3217,11 +4553,22 @@ where
         }
         "/api/rtsp/pull" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let key = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
-            let url = q.split('&').find_map(|kv| kv.strip_prefix("url=")).unwrap_or("");
+            let key = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("stream="))
+                .unwrap_or("");
+            let url = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("url="))
+                .unwrap_or("");
             let (app, name) = key.split_once('/').unwrap_or(("", ""));
             if app.is_empty() || name.is_empty() || url.is_empty() {
-                return respond_json(&mut socket, 400, &json!({"code":400,"message":"stream=app/name&url=required"})).await;
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"stream=app/name&url=required"}),
+                )
+                .await;
             }
             let streams = state.streams.clone();
             let response_url = url.to_string();
@@ -3236,11 +4583,22 @@ where
         }
         "/api/webtransport/push" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let key = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
-            let url = q.split('&').find_map(|kv| kv.strip_prefix("url=")).unwrap_or("");
+            let key = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("stream="))
+                .unwrap_or("");
+            let url = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("url="))
+                .unwrap_or("");
             let (app, name) = key.split_once('/').unwrap_or(("", ""));
             let Some(stream) = state.streams.get(app, name) else {
-                return respond_json(&mut socket, 404, &json!({"code": 404, "message": "stream not found"})).await;
+                return respond_json(
+                    &mut socket,
+                    404,
+                    &json!({"code": 404, "message": "stream not found"}),
+                )
+                .await;
             };
             let target = url.to_string();
             let egress_target = target.clone();
@@ -3254,15 +4612,33 @@ where
         }
         "/api/srt/push" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let key = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
-            let url = q.split('&').find_map(|kv| kv.strip_prefix("url=")).unwrap_or("");
-            let id = q.split('&').find_map(|kv| kv.strip_prefix("id=")).unwrap_or("");
+            let key = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("stream="))
+                .unwrap_or("");
+            let url = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("url="))
+                .unwrap_or("");
+            let id = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("id="))
+                .unwrap_or("");
             let (app, name) = key.split_once('/').unwrap_or(("", ""));
             let Some(stream) = state.streams.get(app, name) else {
-                return respond_json(&mut socket, 404, &json!({"code": 404, "message": "stream not found"})).await;
+                return respond_json(
+                    &mut socket,
+                    404,
+                    &json!({"code": 404, "message": "stream not found"}),
+                )
+                .await;
             };
             let target = url.strip_prefix("srt://").unwrap_or(url).to_string();
-            let stream_id = if id.is_empty() { key.to_string() } else { id.to_string() };
+            let stream_id = if id.is_empty() {
+                key.to_string()
+            } else {
+                id.to_string()
+            };
             let egress_target = target.clone();
             let egress_id = stream_id.clone();
             tokio::spawn(async move {
@@ -3301,14 +4677,20 @@ where
         "/cluster/api/relay/sessions" => state.cluster.relays_json(),
         "/cluster/api/allocate/play" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let app = q.split('&').find_map(|kv| kv.strip_prefix("app=")).unwrap_or("live");
-            let name = q.split('&').find_map(|kv| kv.strip_prefix("stream=")).unwrap_or("");
+            let app = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("app="))
+                .unwrap_or("live");
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("stream="))
+                .unwrap_or("");
             let (server_id, redirect, address) = state.cluster.allocate_play(app, name);
             json!({
                 "code":0,
                 "data":{"server_id":server_id,"redirect":redirect,"address":address,"app":app,"stream":name}
             })
-        },
+        }
         _ => {
             return respond_json(&mut socket, 404, &json!({"code":404,"message":"not found"}))
                 .await;
@@ -3356,7 +4738,15 @@ where
     if file == "master.m3u8" {
         let master = hls_master(&state, app, name);
         return match master {
-            Some(text) => respond_text(&mut socket, 200, "application/vnd.apple.mpegurl", &signed_hls(&text, query)).await,
+            Some(text) => {
+                respond_text(
+                    &mut socket,
+                    200,
+                    "application/vnd.apple.mpegurl",
+                    &signed_hls(&text, query),
+                )
+                .await
+            }
             None => respond_text(&mut socket, 404, "text/plain", "no HLS variants").await,
         };
     }
@@ -3365,7 +4755,13 @@ where
     }
     if file == "index.m3u8" {
         let playlist = hls.playlist(4);
-        return respond_text(&mut socket, 200, "application/vnd.apple.mpegurl", &signed_hls(&playlist, query)).await;
+        return respond_text(
+            &mut socket,
+            200,
+            "application/vnd.apple.mpegurl",
+            &signed_hls(&playlist, query),
+        )
+        .await;
     }
     let seq = file
         .strip_prefix("seg-")
@@ -3390,8 +4786,7 @@ where
     }
 }
 
-pub(crate) // --- HTTP response helpers. ---
-async fn respond_json<S>(socket: &mut S, status: u16, body: &Value) -> Result<()>
+pub(crate) async fn respond_json<S>(socket: &mut S, status: u16, body: &Value) -> Result<()>
 where
     S: AsyncWrite + Unpin,
 {
@@ -3427,7 +4822,12 @@ where
     Ok(())
 }
 
-async fn respond_bytes<S>(socket: &mut S, status: u16, content_type: &str, body: &[u8]) -> Result<()>
+async fn respond_bytes<S>(
+    socket: &mut S,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+) -> Result<()>
 where
     S: AsyncWrite + Unpin,
 {
@@ -3477,16 +4877,16 @@ const ADMIN_REACT_JS: &str = include_str!("../web/admin.js");
 const ADMIN_REACT_HTML: &str = "<!doctype html><html><body><div id=\"root\"></div><script src=\"/admin.js\"></script></body></html>";
 const PLAYER_HTML: &str = include_str!("../web/player.html");
 
-
 fn hls_master(state: &AppState, app: &str, name: &str) -> Option<String> {
     let streams = state.streams.list();
-    let has = streams.iter().any(|s| {
-        s["app"].as_str() == Some(app) && s["name"].as_str() == Some(name)
-    });
+    let has = streams
+        .iter()
+        .any(|s| s["app"].as_str() == Some(app) && s["name"].as_str() == Some(name));
     if !has {
         return None;
     }
-    let mut variants: Vec<(String, u32)> = vec![(name.to_string(), hls_bandwidth(name).unwrap_or(800))];
+    let mut variants: Vec<(String, u32)> =
+        vec![(name.to_string(), hls_bandwidth(name).unwrap_or(800))];
     for s in streams.iter() {
         if s["app"].as_str() != Some(app) {
             continue;
@@ -3634,7 +5034,8 @@ fn remove_record_path(path: &str) -> bool {
     } else {
         std::fs::remove_file(p).is_ok()
     }
-}fn safe_record_path(rel: &str) -> Option<std::path::PathBuf> {
+}
+fn safe_record_path(rel: &str) -> Option<std::path::PathBuf> {
     let root = std::fs::canonicalize("data/mp4").ok()?;
     let p = root.join(rel).canonicalize().ok()?;
     (p.starts_with(&root) && p.is_file()).then_some(p)
@@ -3659,9 +5060,11 @@ where
     {
         append_avcc_config(&config.data[5..], &mut out);
     }
-    if let Some(frame) = tags.iter().rev().find(|t| {
-        t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 1 && t.data[0] >> 4 == 1
-    }) {
+    if let Some(frame) = tags
+        .iter()
+        .rev()
+        .find(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 1 && t.data[0] >> 4 == 1)
+    {
         out.extend_from_slice(&m7s_codec::avcc_to_annexb(&frame.data[5..]));
     }
     if out.is_empty() {

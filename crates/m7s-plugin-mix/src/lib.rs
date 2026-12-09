@@ -1,17 +1,30 @@
 //! RGB frame compositing core for the Mix plugin.
 pub fn blend(base: &[u8], top: &[u8], alpha: u8) -> Vec<u8> {
-    base.iter().zip(top).map(|(a,b)| ((*a as u16 * (255 - alpha as u16) + *b as u16 * alpha as u16) / 255) as u8).collect()
+    base.iter()
+        .zip(top)
+        .map(|(a, b)| ((*a as u16 * (255 - alpha as u16) + *b as u16 * alpha as u16) / 255) as u8)
+        .collect()
 }
-#[cfg(test)] mod tests {
+#[cfg(test)]
+mod tests {
     use super::*;
-    #[test] fn full_top() { assert_eq!(blend(&[0,0,0], &[255,255,255], 255), vec![255,255,255]); }
+    #[test]
+    fn full_top() {
+        assert_eq!(
+            blend(&[0, 0, 0], &[255, 255, 255], 255),
+            vec![255, 255, 255]
+        );
+    }
 }
 
 fn ffmpeg() -> String {
     if let Ok(p) = std::env::var("M7S_FFMPEG") {
         return p;
     }
-    let local = format!("{}/../../node_modules/ffmpeg-static/ffmpeg.exe", env!("CARGO_MANIFEST_DIR"));
+    let local = format!(
+        "{}/../../node_modules/ffmpeg-static/ffmpeg.exe",
+        env!("CARGO_MANIFEST_DIR")
+    );
     if std::path::Path::new(&local).exists() {
         local
     } else {
@@ -45,12 +58,24 @@ pub fn mix(inputs: &[String], output: &std::path::Path, secs: u32) -> Result<(),
             .join("|");
         format!("xstack=inputs={}:layout={layout}", inputs.len())
     };
-    cmd.args(["-filter_complex", &filter, "-t", &secs.to_string(), "-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    cmd.args([
+        "-filter_complex",
+        &filter,
+        "-t",
+        &secs.to_string(),
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+    ]);
     cmd.arg(output);
     let st = cmd.status().map_err(|e| e.to_string())?;
-    if st.success() { Ok(()) } else { Err(format!("ffmpeg {st}")) }
+    if st.success() {
+        Ok(())
+    } else {
+        Err(format!("ffmpeg {st}"))
+    }
 }
-
 
 /// Mix to stdout as fragmented MP4 bytes (no filesystem writes).
 pub fn mix_bytes(inputs: &[String], secs: u32) -> Result<Vec<u8>, String> {
@@ -71,7 +96,21 @@ pub fn mix_bytes(inputs: &[String], secs: u32) -> Result<Vec<u8>, String> {
     } else {
         format!("xstack=inputs={}", inputs.len())
     };
-    cmd.args(["-filter_complex", &filter, "-t", &secs.to_string(), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1"]);
+    cmd.args([
+        "-filter_complex",
+        &filter,
+        "-t",
+        &secs.to_string(),
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "frag_keyframe+empty_moov",
+        "-f",
+        "mp4",
+        "pipe:1",
+    ]);
     let out = cmd.output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(format!("ffmpeg {:?}", out.status));

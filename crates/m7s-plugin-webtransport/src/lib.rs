@@ -17,7 +17,9 @@ use m7s_plugin_srt::TsDemux;
 use m7s_sdk::{StreamApi, TagStream};
 
 pub async fn run_with_context(addr: &str, ctx: m7s_sdk::EngineContext) -> Result<()> {
-    let streams = ctx.stream_api().ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
+    let streams = ctx
+        .stream_api()
+        .ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
     run(addr, streams).await
 }
 

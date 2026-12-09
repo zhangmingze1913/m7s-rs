@@ -47,7 +47,12 @@ pub fn add_at(path: &std::path::Path, username: &str, password: &str) -> std::io
     add_with_role_at(path, username, password, "admin")
 }
 
-pub fn add_with_role_at(path: &std::path::Path, username: &str, password: &str, role: &str) -> std::io::Result<()> {
+pub fn add_with_role_at(
+    path: &std::path::Path,
+    username: &str,
+    password: &str,
+    role: &str,
+) -> std::io::Result<()> {
     let mut users = load_at(path);
     users.retain(|u| u.username != username);
     users.push(User {
@@ -59,7 +64,10 @@ pub fn add_with_role_at(path: &std::path::Path, username: &str, password: &str, 
 }
 
 pub fn role_at(path: &std::path::Path, username: &str) -> Option<String> {
-    load_at(path).into_iter().find(|u| u.username == username).map(|u| u.role)
+    load_at(path)
+        .into_iter()
+        .find(|u| u.username == username)
+        .map(|u| u.role)
 }
 pub fn check_at(path: &std::path::Path, username: &str, password: &str) -> bool {
     load_at(path)

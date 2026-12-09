@@ -36,12 +36,14 @@ fn file_disabled(name: &str) -> bool {
     let meta = std::fs::metadata(&path).ok();
     let mtime = meta.as_ref().and_then(|m| m.modified().ok());
     let len = meta.as_ref().map(|m| m.len());
-    let cache = DISABLED.get_or_init(|| RwLock::new(DisabledCache {
-        path: path.clone(),
-        mtime,
-        len,
-        list: load(&path),
-    }));
+    let cache = DISABLED.get_or_init(|| {
+        RwLock::new(DisabledCache {
+            path: path.clone(),
+            mtime,
+            len,
+            list: load(&path),
+        })
+    });
     {
         let guard = cache.read().unwrap_or_else(|e| e.into_inner());
         if guard.path == path && guard.mtime == mtime && guard.len == len {

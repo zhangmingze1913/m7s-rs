@@ -53,7 +53,8 @@ impl DynamicPlugin {
 
     pub fn transform(&self, input: &[u8]) -> Option<Vec<u8>> {
         let mut out = vec![0u8; input.len().max(1)];
-        let n = unsafe { (self.transform)(input.as_ptr(), input.len(), out.as_mut_ptr(), out.len()) };
+        let n =
+            unsafe { (self.transform)(input.as_ptr(), input.len(), out.as_mut_ptr(), out.len()) };
         if n < 0 {
             return None;
         }

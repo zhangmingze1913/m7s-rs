@@ -323,7 +323,9 @@ mod nal_tests {
 
     #[test]
     fn annexb_avcc_roundtrip() {
-        let annexb = [0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 1, 0x65, 4, 5];
+        let annexb = [
+            0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 1, 0x65, 4, 5,
+        ];
         let (key, avcc) = annexb_to_avcc(&annexb);
         assert!(key);
         assert_eq!(avcc.len(), 3 * 4 + 3 + 2 + 3);
@@ -343,11 +345,16 @@ pub fn adts_to_raw(frame: &[u8]) -> Option<(Vec<u8>, [u8; 2])> {
     let channels = ((frame[2] & 0x01) << 2) | ((frame[3] >> 6) & 0x03);
     let protection_absent = frame[1] & 0x01;
     let header = if protection_absent != 0 { 7 } else { 9 };
-    let len = ((usize::from(frame[3]) & 0x03) << 11) | (usize::from(frame[4]) << 3) | (usize::from(frame[5]) >> 5);
+    let len = ((usize::from(frame[3]) & 0x03) << 11)
+        | (usize::from(frame[4]) << 3)
+        | (usize::from(frame[5]) >> 5);
     if len < header || len > frame.len() {
         return None;
     }
-    let asc = [((profile + 1) << 3) | (freq_idx >> 1), ((freq_idx & 1) << 7) | (channels << 3)];
+    let asc = [
+        ((profile + 1) << 3) | (freq_idx >> 1),
+        ((freq_idx & 1) << 7) | (channels << 3),
+    ];
     Some((frame[header..len].to_vec(), asc))
 }
 
@@ -588,7 +595,11 @@ impl<'a> BitReader<'a> {
     }
     fn se(&mut self) -> Option<i32> {
         let v = self.ue()? as i64;
-        Some(if v & 1 == 1 { ((v + 1) / 2) as i32 } else { -(v / 2) as i32 })
+        Some(if v & 1 == 1 {
+            ((v + 1) / 2) as i32
+        } else {
+            -(v / 2) as i32
+        })
     }
 }
 
@@ -622,7 +633,10 @@ pub fn sps_dimensions(sps: &[u8]) -> Option<(u32, u32)> {
     r.bits(8)?;
     r.ue()?;
     let mut chroma = 1u32;
-    if matches!(profile, 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135) {
+    if matches!(
+        profile,
+        100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135
+    ) {
         chroma = r.ue()?;
         if chroma == 3 {
             r.bit()?;
@@ -695,12 +709,40 @@ mod sps_tests {
     #[test]
     fn parse_generated_sps() {
         let ff = std::env::var("M7S_FFMPEG").unwrap_or_else(|_| {
-            let local = format!("{}/../../node_modules/ffmpeg-static/ffmpeg.exe", env!("CARGO_MANIFEST_DIR"));
-            if std::path::Path::new(&local).exists() { local } else { "ffmpeg".into() }
+            let local = format!(
+                "{}/../../node_modules/ffmpeg-static/ffmpeg.exe",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            if std::path::Path::new(&local).exists() {
+                local
+            } else {
+                "ffmpeg".into()
+            }
         });
-        let path = std::path::PathBuf::from(format!("{}/../../target/sps-test-{}.h264", env!("CARGO_MANIFEST_DIR"), std::process::id()));
+        let path = std::path::PathBuf::from(format!(
+            "{}/../../target/sps-test-{}.h264",
+            env!("CARGO_MANIFEST_DIR"),
+            std::process::id()
+        ));
         let ok = std::process::Command::new(&ff)
-            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=1", "-frames:v", "1", "-c:v", "libx264", "-x264-params", "keyint=1", "-f", "h264"])
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=320x240:rate=1",
+                "-frames:v",
+                "1",
+                "-c:v",
+                "libx264",
+                "-x264-params",
+                "keyint=1",
+                "-f",
+                "h264",
+            ])
             .arg(&path)
             .status()
             .map(|s| s.success())
@@ -710,7 +752,10 @@ mod sps_tests {
         }
         let data = std::fs::read(&path).unwrap();
         let _ = std::fs::remove_file(&path);
-        let sps = split_annexb(&data).into_iter().find(|n| n[0] & 0x1f == 7).unwrap();
+        let sps = split_annexb(&data)
+            .into_iter()
+            .find(|n| n[0] & 0x1f == 7)
+            .unwrap();
         assert_eq!(sps_dimensions(sps), Some((320, 240)));
     }
 }
@@ -722,7 +767,9 @@ pub struct AudioSpecificConfig {
     pub channels: u8,
 }
 
-const AAC_RATES: [u32; 13] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+const AAC_RATES: [u32; 13] = [
+    96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350,
+];
 
 pub fn parse_asc(asc: &[u8]) -> Option<AudioSpecificConfig> {
     if asc.len() < 2 {
@@ -743,7 +790,10 @@ pub fn parse_asc(asc: &[u8]) -> Option<AudioSpecificConfig> {
 
 pub fn build_asc(cfg: AudioSpecificConfig) -> Option<[u8; 2]> {
     let idx = AAC_RATES.iter().position(|r| *r == cfg.sample_rate)? as u8;
-    Some([(cfg.object_type << 3) | (idx >> 1), ((idx & 1) << 7) | (cfg.channels << 3)])
+    Some([
+        (cfg.object_type << 3) | (idx >> 1),
+        ((idx & 1) << 7) | (cfg.channels << 3),
+    ])
 }
 
 #[cfg(test)]
@@ -752,7 +802,11 @@ mod asc_tests {
 
     #[test]
     fn asc_roundtrip() {
-        let cfg = AudioSpecificConfig { object_type: 2, sample_rate: 44100, channels: 2 };
+        let cfg = AudioSpecificConfig {
+            object_type: 2,
+            sample_rate: 44100,
+            channels: 2,
+        };
         let asc = build_asc(cfg).unwrap();
         assert_eq!(parse_asc(&asc), Some(cfg));
     }
@@ -776,25 +830,40 @@ pub fn sps_profile_level(sps: &[u8]) -> Option<(u8, u8)> {
 pub fn sps_frame_rate(sps: &[u8]) -> Option<f64> {
     let mut raw = Vec::new();
     let mut i = 0;
-    if sps.starts_with(&[0, 0, 0, 1]) { i = 4; } else if sps.starts_with(&[0, 0, 1]) { i = 3; }
+    if sps.starts_with(&[0, 0, 0, 1]) {
+        i = 4;
+    } else if sps.starts_with(&[0, 0, 1]) {
+        i = 3;
+    }
     let mut zeros = 0;
     while i < sps.len() {
         let b = sps[i];
-        if zeros >= 2 && b == 3 { zeros = 0; i += 1; continue; }
+        if zeros >= 2 && b == 3 {
+            zeros = 0;
+            i += 1;
+            continue;
+        }
         raw.push(b);
         zeros = if b == 0 { zeros + 1 } else { 0 };
         i += 1;
     }
-    if raw.len() < 4 || raw[0] & 0x1f != 7 { return None; }
+    if raw.len() < 4 || raw[0] & 0x1f != 7 {
+        return None;
+    }
     let mut r = BitReader::new(&raw[1..]);
     let profile = r.bits(8)?;
     r.bits(8)?;
     r.bits(8)?;
     r.ue()?;
 
-    if matches!(profile, 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135) {
+    if matches!(
+        profile,
+        100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135
+    ) {
         let chroma = r.ue()?;
-        if chroma == 3 { r.bit()?; }
+        if chroma == 3 {
+            r.bit()?;
+        }
         r.ue()?;
         r.ue()?;
         r.bit()?;
@@ -806,7 +875,9 @@ pub fn sps_frame_rate(sps: &[u8]) -> Option<f64> {
                     let mut next = 8i32;
                     let size = if i < 6 { 16 } else { 64 };
                     for _ in 0..size {
-                        if next != 0 { next = (last + r.se()? + 256) % 256; }
+                        if next != 0 {
+                            next = (last + r.se()? + 256) % 256;
+                        }
                         last = if next == 0 { last } else { next };
                     }
                 }
@@ -815,41 +886,67 @@ pub fn sps_frame_rate(sps: &[u8]) -> Option<f64> {
     }
     r.ue()?;
     let poc = r.ue()?;
-    if poc == 0 { r.ue()?; }
-    else if poc == 1 {
+    if poc == 0 {
+        r.ue()?;
+    } else if poc == 1 {
         r.bit()?;
         r.se()?;
         r.se()?;
         let n = r.ue()?;
-        for _ in 0..n { r.se()?; }
+        for _ in 0..n {
+            r.se()?;
+        }
     }
     r.ue()?;
     r.bit()?;
     r.ue()?;
     r.ue()?;
     let frame_mbs_only = r.bit()?;
-    if frame_mbs_only == 0 { r.bit()?; }
+    if frame_mbs_only == 0 {
+        r.bit()?;
+    }
     r.bit()?;
     if r.bit()? == 1 {
-        r.ue()?; r.ue()?; r.ue()?; r.ue()?;
+        r.ue()?;
+        r.ue()?;
+        r.ue()?;
+        r.ue()?;
     }
-    if r.bit()? == 0 { return None; }
+    if r.bit()? == 0 {
+        return None;
+    }
     if r.bit()? == 1 {
         r.bits(8)?;
-        if r.bits(8)? == 255 { r.bits(16)?; r.bits(16)?; }
+        if r.bits(8)? == 255 {
+            r.bits(16)?;
+            r.bits(16)?;
+        }
     }
-    if r.bit()? == 1 { r.bit()?; }
+    if r.bit()? == 1 {
+        r.bit()?;
+    }
     if r.bit()? == 1 {
         r.bits(3)?;
         r.bit()?;
-        if r.bit()? == 1 { r.bits(8)?; r.bits(8)?; r.bits(8)?; }
+        if r.bit()? == 1 {
+            r.bits(8)?;
+            r.bits(8)?;
+            r.bits(8)?;
+        }
     }
-    if r.bit()? == 1 { r.ue()?; r.ue()?; }
-    if r.bit()? == 0 { return None; }
+    if r.bit()? == 1 {
+        r.ue()?;
+        r.ue()?;
+    }
+    if r.bit()? == 0 {
+        return None;
+    }
     let num_units = r.bits(32)? as f64;
     let time_scale = r.bits(32)? as f64;
     r.bit()?;
-    if num_units == 0.0 { return None; }
+    if num_units == 0.0 {
+        return None;
+    }
     Some(time_scale / (2.0 * num_units))
 }
 
@@ -857,25 +954,39 @@ pub fn sps_frame_rate(sps: &[u8]) -> Option<f64> {
 mod fps_tests {
     use super::*;
 
-    struct Bw { bits: Vec<u8> }
+    struct Bw {
+        bits: Vec<u8>,
+    }
     impl Bw {
-        fn new() -> Self { Self { bits: Vec::new() } }
-        fn bit(&mut self, v: u32) { self.bits.push((v & 1) as u8); }
+        fn new() -> Self {
+            Self { bits: Vec::new() }
+        }
+        fn bit(&mut self, v: u32) {
+            self.bits.push((v & 1) as u8);
+        }
         fn bits(&mut self, v: u32, n: usize) {
-            for i in (0..n).rev() { self.bit((v >> i) & 1); }
+            for i in (0..n).rev() {
+                self.bit((v >> i) & 1);
+            }
         }
         fn ue(&mut self, v: u32) {
             let n = if v == 0 { 1 } else { 32 - v.leading_zeros() };
-            for _ in 0..n - 1 { self.bit(0); }
+            for _ in 0..n - 1 {
+                self.bit(0);
+            }
             self.bits(v + 1, n as usize);
         }
         fn finish(mut self) -> Vec<u8> {
             self.bit(1);
-            while self.bits.len() & 7 != 0 { self.bit(0); }
+            while self.bits.len() & 7 != 0 {
+                self.bit(0);
+            }
             let mut out = vec![0x67];
             for chunk in self.bits.chunks(8) {
                 let mut b = 0u8;
-                for bit in chunk { b = (b << 1) | bit; }
+                for bit in chunk {
+                    b = (b << 1) | bit;
+                }
                 out.push(b);
             }
             out

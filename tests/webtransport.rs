@@ -1,4 +1,3 @@
-
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -30,10 +29,7 @@ fn datagram_echo() {
                 .with_server_certificates(certs)
                 .unwrap();
             let url = url::Url::parse("https://127.0.0.1:4443/live/wt").unwrap();
-            let session = client
-                .connect(url)
-                .await
-                .unwrap();
+            let session = client.connect(url).await.unwrap();
             let payload = Bytes::from_static(b"hello-wt");
             session.send_datagram_wait(payload.clone()).await.unwrap();
             let got = session.read_datagram().await.unwrap();
@@ -61,7 +57,10 @@ fn webtransport_egress_pushes_stream() {
 
             let source = StreamManager::new(10);
             let src_stream = source.get_or_create("live", "wtsrc");
-            let cfg = vec![0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4, 0x68, 1, 2, 3];
+            let cfg = vec![
+                0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4,
+                0x68, 1, 2, 3,
+            ];
             src_stream.push(Arc::new(m7s_rs::flv::FlvTag::new(9, 0, cfg)));
             let url = format!("https://127.0.0.1:{port}/live/wtout");
             let src = src_stream.clone();
@@ -70,7 +69,21 @@ fn webtransport_egress_pushes_stream() {
             });
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
             for ts in (0u32..4000).step_by(250) {
-                let mut data = vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, if ts % 1000 == 0 { 0x65 } else { 0x41 }, 1, 2, 3];
+                let mut data = vec![
+                    0x17,
+                    1,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    4,
+                    if ts % 1000 == 0 { 0x65 } else { 0x41 },
+                    1,
+                    2,
+                    3,
+                ];
                 data[8] = 4;
                 src_stream.push(Arc::new(m7s_rs::flv::FlvTag::new(9, ts, data)));
                 tokio::time::sleep(std::time::Duration::from_millis(80)).await;

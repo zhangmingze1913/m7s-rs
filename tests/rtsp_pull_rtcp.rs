@@ -37,7 +37,9 @@ fn pull_sends_rtcp_receiver_report() {
 async fn mock(listener: TcpListener, tx: tokio::sync::oneshot::Sender<bool>) {
     let (mut s, _) = listener.accept().await.unwrap();
     loop {
-        let Some(head) = read_head(&mut s).await else { return };
+        let Some(head) = read_head(&mut s).await else {
+            return;
+        };
         let method = head.split_whitespace().next().unwrap_or("");
         match method {
             "DESCRIBE" => {
@@ -48,7 +50,9 @@ async fn mock(listener: TcpListener, tx: tokio::sync::oneshot::Sender<bool>) {
                 s.write_all(b"RTSP/1.0 200 OK\r\nCSeq: 2\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\nSession: m\r\n\r\n").await.unwrap();
             }
             "PLAY" => {
-                s.write_all(b"RTSP/1.0 200 OK\r\nCSeq: 3\r\nSession: m\r\n\r\n").await.unwrap();
+                s.write_all(b"RTSP/1.0 200 OK\r\nCSeq: 3\r\nSession: m\r\n\r\n")
+                    .await
+                    .unwrap();
                 let mut sr = vec![0x80, 200, 0, 6, 0, 0, 0, 9];
                 sr.extend_from_slice(&[0u8; 20]);
                 let mut frame = vec![b'$', 1, 0, sr.len() as u8];

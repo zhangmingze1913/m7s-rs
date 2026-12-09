@@ -66,7 +66,10 @@ async fn post(port: u16, path: &str, body: &str) -> (u16, String) {
         .nth(1)
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    let body = text.split_once("\r\n\r\n").map(|(_, b)| b.trim().to_string()).unwrap_or_default();
+    let body = text
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.trim().to_string())
+        .unwrap_or_default();
     (status, body)
 }
 

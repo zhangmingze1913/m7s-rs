@@ -5,7 +5,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
 
 fn key() -> Option<LessSafeKey> {
@@ -28,10 +28,17 @@ pub fn encrypt(value: &str) -> String {
     }
     let mut in_out = value.as_bytes().to_vec();
     let nonce = Nonce::assume_unique_for_key(nonce_bytes);
-    if key.seal_in_place_append_tag(nonce, Aad::empty(), &mut in_out).is_err() {
+    if key
+        .seal_in_place_append_tag(nonce, Aad::empty(), &mut in_out)
+        .is_err()
+    {
         return value.to_string();
     }
-    format!("enc:{}:{}", STANDARD.encode(nonce_bytes), STANDARD.encode(in_out))
+    format!(
+        "enc:{}:{}",
+        STANDARD.encode(nonce_bytes),
+        STANDARD.encode(in_out)
+    )
 }
 
 pub fn decrypt(value: &str) -> String {

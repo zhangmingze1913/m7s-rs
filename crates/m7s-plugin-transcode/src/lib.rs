@@ -1,9 +1,22 @@
 //! FFmpeg transcode plugin.
 pub fn args(input: &str, output: &str, width: u32, bitrate_k: u32) -> Vec<String> {
-    vec!["-hide_banner".into(),"-loglevel".into(),"error".into(),"-y".into(),
-         "-i".into(),input.into(),"-vf".into(),format!("scale={width}:-2"),
-         "-c:v".into(),"libx264".into(),"-b:v".into(),format!("{bitrate_k}k"),
-         "-c:a".into(),"aac".into(),output.into()]
+    vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-y".into(),
+        "-i".into(),
+        input.into(),
+        "-vf".into(),
+        format!("scale={width}:-2"),
+        "-c:v".into(),
+        "libx264".into(),
+        "-b:v".into(),
+        format!("{bitrate_k}k"),
+        "-c:a".into(),
+        "aac".into(),
+        output.into(),
+    ]
 }
 pub fn run(input: &str, output: &str, width: u32, bitrate_k: u32) -> Result<(), String> {
     run_secs(input, output, width, bitrate_k, 0)
@@ -28,10 +41,24 @@ pub fn run_secs(
         let pos = args.len() - 1;
         args.splice(pos..pos, ["-t".to_string(), secs.to_string()]);
     }
-    let st = std::process::Command::new(ff).args(args).status().map_err(|e| e.to_string())?;
-    if st.success() { Ok(()) } else { Err(format!("ffmpeg {st}")) }
+    let st = std::process::Command::new(ff)
+        .args(args)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if st.success() {
+        Ok(())
+    } else {
+        Err(format!("ffmpeg {st}"))
+    }
 }
-#[cfg(test)] mod tests { use super::*; #[test] fn has_scale() { assert!(args("a","b",640,800).iter().any(|s| s=="scale=640:-2")); } }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn has_scale() {
+        assert!(args("a", "b", 640, 800).iter().any(|s| s == "scale=640:-2"));
+    }
+}
 
 /// Nearest-neighbour RGB scale (native compositing building block).
 pub fn scale_rgb(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> {

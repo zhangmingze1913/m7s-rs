@@ -19,7 +19,10 @@ fn api_token_enforced() {
             let state = AppState {
                 streams: streams.clone(),
                 cluster: Cluster::new(
-                    ClusterConfig { enabled: false, ..ClusterConfig::default() },
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
                     StreamManager::new(10),
                 ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
@@ -35,13 +38,12 @@ fn api_token_enforced() {
                 200
             );
             assert_eq!(
-                get(port, "/api/streams", Some("X-API-Token: secret")).await.0,
+                get(port, "/api/streams", Some("X-API-Token: secret"))
+                    .await
+                    .0,
                 200
             );
-            assert_eq!(
-                get(port, "/api/streams", Some("Bearer wrong")).await.0,
-                401
-            );
+            assert_eq!(get(port, "/api/streams", Some("Bearer wrong")).await.0, 401);
         });
 }
 
@@ -52,11 +54,9 @@ async fn get(port: u16, path: &str, auth: Option<&str>) -> (u16, Vec<u8>) {
         Some(v) => format!("{v}\r\n"),
         None => String::new(),
     };
-    s.write_all(
-        format!("GET {path} HTTP/1.1\r\nHost: t\r\n{auth_line}\r\n").as_bytes(),
-    )
-    .await
-    .unwrap();
+    s.write_all(format!("GET {path} HTTP/1.1\r\nHost: t\r\n{auth_line}\r\n").as_bytes())
+        .await
+        .unwrap();
     let mut buf = Vec::new();
     s.read_to_end(&mut buf).await.unwrap();
     let text = String::from_utf8_lossy(&buf);

@@ -55,17 +55,55 @@ mod tests {
         vcfg.push(1);
         vcfg.extend_from_slice(&[0, 4, 0x68, 0xce, 6, 0xe2]);
         let mut out = Vec::new();
-        seg.push(&Tag { tag_type: 9, timestamp: 0, data: vcfg }, &mut out);
-        seg.push(&Tag { tag_type: 8, timestamp: 0, data: vec![0xaf, 0, 0x12, 0x10] }, &mut out);
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 0,
+                data: vcfg,
+            },
+            &mut out,
+        );
+        seg.push(
+            &Tag {
+                tag_type: 8,
+                timestamp: 0,
+                data: vec![0xaf, 0, 0x12, 0x10],
+            },
+            &mut out,
+        );
         let mut key = vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4];
         key.extend_from_slice(&[0x65, 1, 2, 3]);
-        seg.push(&Tag { tag_type: 9, timestamp: 0, data: key.clone() }, &mut out);
-        seg.push(&Tag { tag_type: 8, timestamp: 100, data: vec![0xaf, 1, 1, 2, 3] }, &mut out);
-        seg.push(&Tag { tag_type: 9, timestamp: 1500, data: key }, &mut out);
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 0,
+                data: key.clone(),
+            },
+            &mut out,
+        );
+        seg.push(
+            &Tag {
+                tag_type: 8,
+                timestamp: 100,
+                data: vec![0xaf, 1, 1, 2, 3],
+            },
+            &mut out,
+        );
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 1500,
+                data: key,
+            },
+            &mut out,
+        );
         let data = &out.last().expect("segment").data;
         let mut audio = 0;
         for p in data.chunks(188) {
-            if p.len() == 188 && p[0] == 0x47 && (((p[1] as u16 & 0x1f) << 8) | p[2] as u16) == 0x101 {
+            if p.len() == 188
+                && p[0] == 0x47
+                && (((p[1] as u16 & 0x1f) << 8) | p[2] as u16) == 0x101
+            {
                 audio += 1;
             }
         }
@@ -74,7 +112,13 @@ mod tests {
 
     #[test]
     fn renders() {
-        let text = playlist(&[PlaylistSegment { seq: 3, duration: 2.0 }], 2);
+        let text = playlist(
+            &[PlaylistSegment {
+                seq: 3,
+                duration: 2.0,
+            }],
+            2,
+        );
         assert!(text.contains("#EXTM3U"));
         assert!(text.contains("#EXT-X-MEDIA-SEQUENCE:3"));
         assert!(text.contains("seg-3.ts"));
@@ -96,7 +140,11 @@ mod tests {
 use m7s_codec::TsMuxer;
 
 #[derive(Debug, Clone)]
-pub struct Output { pub seq: u64, pub duration: f64, pub data: Vec<u8> }
+pub struct Output {
+    pub seq: u64,
+    pub duration: f64,
+    pub data: Vec<u8>,
+}
 pub struct Segmenter {
     mux: TsMuxer,
     buffer: Vec<u8>,
@@ -211,7 +259,11 @@ impl Segmenter {
             (n > 0 && n <= tag.data.len().saturating_sub(off + 4)).then_some(n as u32)
         };
         let off = if len_at(5).is_some() { 5 } else { 8 };
-        let keyframe = tag.data.get(off + 4).map(|b| (16..=21).contains(&(b >> 1))).unwrap_or(false);
+        let keyframe = tag
+            .data
+            .get(off + 4)
+            .map(|b| (16..=21).contains(&(b >> 1)))
+            .unwrap_or(false);
         if keyframe
             && self.seg_start_set
             && self.enabled
@@ -423,7 +475,6 @@ pub fn adts_frame(asc: &[u8], frame: &[u8]) -> Vec<u8> {
     out
 }
 
-
 #[cfg(test)]
 mod segment_tests {
     use super::*;
@@ -437,12 +488,33 @@ mod segment_tests {
         cfg.push(1);
         cfg.extend_from_slice(&[0, 4, 0x68, 0xce, 6, 0xe2]);
         let mut out = Vec::new();
-        seg.push(&Tag { tag_type: 9, timestamp: 0, data: cfg }, &mut out);
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 0,
+                data: cfg,
+            },
+            &mut out,
+        );
 
         let mut key = vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4];
         key.extend_from_slice(&[0x65, 1, 2, 3]);
-        seg.push(&Tag { tag_type: 9, timestamp: 0, data: key.clone() }, &mut out);
-        seg.push(&Tag { tag_type: 9, timestamp: 1500, data: key }, &mut out);
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 0,
+                data: key.clone(),
+            },
+            &mut out,
+        );
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 1500,
+                data: key,
+            },
+            &mut out,
+        );
         assert!(!out.is_empty());
         assert_eq!(out[0].data[0], 0x47);
     }
@@ -450,22 +522,56 @@ mod segment_tests {
     #[test]
     fn segmenter_emits_hevc_ts() {
         let mut seg = Segmenter::new(1);
-        let mut hvcc = vec![1, 1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 0x1e, 0, 0, 0, 0, 0, 0, 0, 0, 0x0f, 1];
+        let mut hvcc = vec![
+            1, 1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 0x1e, 0, 0, 0, 0, 0, 0, 0, 0, 0x0f, 1,
+        ];
         hvcc.extend_from_slice(&[0x20, 0x00, 0x01, 0x00, 0x02, 0x40, 0x01]);
         let mut cfg = vec![0x90, b'h', b'v', b'c', b'1'];
         cfg.extend_from_slice(&hvcc);
         let mut out = Vec::new();
-        seg.push(&Tag { tag_type: 9, timestamp: 0, data: cfg }, &mut out);
-        let sample = vec![0x91, b'h', b'v', b'c', b'1', 0, 0, 0, 0, 0, 0, 2, 0x28, 0x01];
-        seg.push(&Tag { tag_type: 9, timestamp: 0, data: sample.clone() }, &mut out);
-        seg.push(&Tag { tag_type: 9, timestamp: 2000, data: sample }, &mut out);
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 0,
+                data: cfg,
+            },
+            &mut out,
+        );
+        let sample = vec![
+            0x91, b'h', b'v', b'c', b'1', 0, 0, 0, 0, 0, 0, 2, 0x28, 0x01,
+        ];
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 0,
+                data: sample.clone(),
+            },
+            &mut out,
+        );
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 2000,
+                data: sample,
+            },
+            &mut out,
+        );
         assert!(!out.is_empty());
-        assert!(out[0].data.windows(6).any(|w| w == [0, 0, 0, 1, 0x28, 0x01]));
+        assert!(
+            out[0]
+                .data
+                .windows(6)
+                .any(|w| w == [0, 0, 0, 1, 0x28, 0x01])
+        );
         let pmt = out[0]
             .data
             .windows(3)
             .position(|w| w == [0x02, 0xb0, 0x17])
             .expect("PMT");
-        assert_eq!(out[0].data[pmt + 12], 0x24, "PMT stream_type should be HEVC");
+        assert_eq!(
+            out[0].data[pmt + 12],
+            0x24,
+            "PMT stream_type should be HEVC"
+        );
     }
 }

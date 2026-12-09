@@ -21,7 +21,13 @@ fn http_rejects_over_connection_limit() {
             let streams = StreamManager::new(5);
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(5)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(5),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "limit".to_string(),
                 api_token: String::new(),
@@ -30,14 +36,18 @@ fn http_rejects_over_connection_limit() {
 
             let guard = m7s_sdk::connections::try_acquire().unwrap();
             let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-            s.write_all(b"GET /api/plugins HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n").await.unwrap();
+            s.write_all(b"GET /api/plugins HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
             let mut buf = Vec::new();
             let _ = s.read_to_end(&mut buf).await;
             assert!(buf.is_empty(), "connection should be rejected");
             drop(guard);
 
             let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-            s.write_all(b"GET /api/plugins HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n").await.unwrap();
+            s.write_all(b"GET /api/plugins HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
             let mut buf = Vec::new();
             s.read_to_end(&mut buf).await.unwrap();
             assert!(String::from_utf8_lossy(&buf).contains("200 OK"));

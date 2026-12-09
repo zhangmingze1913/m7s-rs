@@ -8,14 +8,23 @@ pub struct HttpClientImpl;
 
 impl m7s_sdk::HttpClient for HttpClientImpl {
     fn get(&self, url: &str) -> Result<Vec<u8>, String> {
-        let rest = url.strip_prefix("http://").ok_or("only http:// supported")?;
+        let rest = url
+            .strip_prefix("http://")
+            .ok_or("only http:// supported")?;
         let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-        let host = if host.contains(':') { host.to_string() } else { format!("{host}:80") };
+        let host = if host.contains(':') {
+            host.to_string()
+        } else {
+            format!("{host}:80")
+        };
         let mut stream = TcpStream::connect(&host).map_err(|e| e.to_string())?;
         stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
         stream.set_write_timeout(Some(Duration::from_secs(5))).ok();
         stream
-            .write_all(format!("GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes())
+            .write_all(
+                format!("GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            )
             .map_err(|e| e.to_string())?;
         let mut buf = Vec::new();
         stream.read_to_end(&mut buf).map_err(|e| e.to_string())?;

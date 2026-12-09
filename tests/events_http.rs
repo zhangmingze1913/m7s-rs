@@ -18,7 +18,13 @@ fn events_sse_receives_stream_created() {
             let streams = StreamManager::new(5);
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(5)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(5),
+                ),
                 hls: HlsManager::new(streams.clone(), HlsConfig::default()),
                 node_id: "evt".to_string(),
                 api_token: String::new(),

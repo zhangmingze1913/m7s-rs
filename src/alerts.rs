@@ -18,12 +18,7 @@ fn env_u64(name: &str, default: u64) -> u64 {
         .unwrap_or(default)
 }
 
-pub fn evaluate_with(
-    streams: u64,
-    dropped: u64,
-    max_streams: u64,
-    max_dropped: u64,
-) -> Vec<Alert> {
+pub fn evaluate_with(streams: u64, dropped: u64, max_streams: u64, max_dropped: u64) -> Vec<Alert> {
     let mut out = Vec::new();
     if max_streams > 0 && streams >= max_streams {
         out.push(Alert {

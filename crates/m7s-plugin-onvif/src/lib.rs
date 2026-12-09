@@ -142,9 +142,13 @@ async fn handle(mut socket: TcpStream) -> Result<()> {
              </tds:GetServicesResponse>",
         )
     } else if soap.contains("GetServiceCapabilities") {
-        envelope("<tds:GetServiceCapabilitiesResponse><tds:Capabilities NetworkHostname=\"m7s-rs\"/></tds:GetServiceCapabilitiesResponse>")
+        envelope(
+            "<tds:GetServiceCapabilitiesResponse><tds:Capabilities NetworkHostname=\"m7s-rs\"/></tds:GetServiceCapabilitiesResponse>",
+        )
     } else if soap.contains("GetScopes") {
-        envelope("<tds:GetScopesResponse><tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/name/m7s-rs</tt:ScopeItem></tds:Scopes></tds:GetScopesResponse>")
+        envelope(
+            "<tds:GetScopesResponse><tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/name/m7s-rs</tt:ScopeItem></tds:Scopes></tds:GetScopesResponse>",
+        )
     } else if soap.contains("GetSystemDateAndTime") {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -157,15 +161,25 @@ async fn handle(mut socket: TcpStream) -> Result<()> {
             now % 60
         ))
     } else if soap.contains("GetNetworkInterfaces") {
-        envelope("<tds:GetNetworkInterfacesResponse><tds:NetworkInterfaces token=\"eth0\"><tt:Enabled>true</tt:Enabled><tt:Info><tt:Name>eth0</tt:Name></tt:Info></tds:NetworkInterfaces></tds:GetNetworkInterfacesResponse>")
+        envelope(
+            "<tds:GetNetworkInterfacesResponse><tds:NetworkInterfaces token=\"eth0\"><tt:Enabled>true</tt:Enabled><tt:Info><tt:Name>eth0</tt:Name></tt:Info></tds:NetworkInterfaces></tds:GetNetworkInterfacesResponse>",
+        )
     } else if soap.contains("GetVideoSourceConfigurations") {
-        envelope(r#"<trt:GetVideoSourceConfigurationsResponse><trt:Configurations token="vsc1"><tt:Name>video</tt:Name><tt:SourceToken>vsrc1</tt:SourceToken></trt:Configurations></trt:GetVideoSourceConfigurationsResponse>"#)
+        envelope(
+            r#"<trt:GetVideoSourceConfigurationsResponse><trt:Configurations token="vsc1"><tt:Name>video</tt:Name><tt:SourceToken>vsrc1</tt:SourceToken></trt:Configurations></trt:GetVideoSourceConfigurationsResponse>"#,
+        )
     } else if soap.contains("GetAudioSources") {
-        envelope(r#"<trt:GetAudioSourcesResponse><trt:AudioSources token="asrc1"><tt:Channels>1</tt:Channels><tt:Samplerate>8000</tt:Samplerate></trt:AudioSources></trt:GetAudioSourcesResponse>"#)
+        envelope(
+            r#"<trt:GetAudioSourcesResponse><trt:AudioSources token="asrc1"><tt:Channels>1</tt:Channels><tt:Samplerate>8000</tt:Samplerate></trt:AudioSources></trt:GetAudioSourcesResponse>"#,
+        )
     } else if soap.contains("GetAudioEncoderConfigurations") {
-        envelope(r#"<trt:GetAudioEncoderConfigurationsResponse><trt:Configurations token="aec1"><tt:Name>aac</tt:Name><tt:Encoding>AAC</tt:Encoding><tt:Bitrate>64</tt:Bitrate><tt:SampleRate>44100</tt:SampleRate></trt:Configurations></trt:GetAudioEncoderConfigurationsResponse>"#)
+        envelope(
+            r#"<trt:GetAudioEncoderConfigurationsResponse><trt:Configurations token="aec1"><tt:Name>aac</tt:Name><tt:Encoding>AAC</tt:Encoding><tt:Bitrate>64</tt:Bitrate><tt:SampleRate>44100</tt:SampleRate></trt:Configurations></trt:GetAudioEncoderConfigurationsResponse>"#,
+        )
     } else if soap.contains("GetVideoEncoderConfigurationOptions") {
-        envelope(r#"<trt:GetVideoEncoderConfigurationOptionsResponse><trt:Options><tt:H264><tt:ResolutionsAvailable><tt:Width>320</tt:Width><tt:Height>240</tt:Height></tt:ResolutionsAvailable></tt:H264></trt:Options></trt:GetVideoEncoderConfigurationOptionsResponse>"#)
+        envelope(
+            r#"<trt:GetVideoEncoderConfigurationOptionsResponse><trt:Options><tt:H264><tt:ResolutionsAvailable><tt:Width>320</tt:Width><tt:Height>240</tt:Height></tt:ResolutionsAvailable></tt:H264></trt:Options></trt:GetVideoEncoderConfigurationOptionsResponse>"#,
+        )
     } else if soap.contains("SetVideoEncoderConfiguration") {
         envelope("<trt:SetVideoEncoderConfigurationResponse/>")
     } else if soap.contains("AbsoluteMove") {
@@ -181,7 +195,9 @@ async fn handle(mut socket: TcpStream) -> Result<()> {
         p.2 += tag_attr(&soap, "tt:Zoom", "x").unwrap_or(0.0);
         envelope("<tptz:RelativeMoveResponse/>")
     } else if soap.contains("GetConfigurations") {
-        envelope("<tptz:GetConfigurationsResponse><tptz:PTZConfiguration token=\"ptz1\"><tt:Name>ptz</tt:Name><tt:DefaultAbsolutePantTiltPositionSpace>http://www.onvif.org/ver10/tptz/PanTiltSpaces/PositionGenericSpace</tt:DefaultAbsolutePantTiltPositionSpace></tptz:PTZConfiguration></tptz:GetConfigurationsResponse>")
+        envelope(
+            "<tptz:GetConfigurationsResponse><tptz:PTZConfiguration token=\"ptz1\"><tt:Name>ptz</tt:Name><tt:DefaultAbsolutePantTiltPositionSpace>http://www.onvif.org/ver10/tptz/PanTiltSpaces/PositionGenericSpace</tt:DefaultAbsolutePantTiltPositionSpace></tptz:PTZConfiguration></tptz:GetConfigurationsResponse>",
+        )
     } else if soap.contains("GetPresets") {
         let presets = presets().lock().unwrap_or_else(|e| e.into_inner());
         let items: String = presets
@@ -190,20 +206,37 @@ async fn handle(mut socket: TcpStream) -> Result<()> {
                 "<tptz:Preset token=\"{token}\"><tt:Name>{token}</tt:Name><tt:PTZPosition><tt:PanTilt x=\"{x:.3}\" y=\"{y:.3}\"/><tt:Zoom x=\"{z:.3}\"/></tt:PTZPosition></tptz:Preset>"
             ))
             .collect();
-        envelope(&format!("<tptz:GetPresetsResponse>{items}</tptz:GetPresetsResponse>"))
+        envelope(&format!(
+            "<tptz:GetPresetsResponse>{items}</tptz:GetPresetsResponse>"
+        ))
     } else if soap.contains("SetPreset") {
         let token = tag(&soap, "<tptz:PresetToken>", "</tptz:PresetToken>")
             .or_else(|| tag(&soap, "<PresetToken>", "</PresetToken>"))
             .map(str::to_string)
-            .unwrap_or_else(|| format!("preset{}", presets().lock().unwrap_or_else(|e| e.into_inner()).len() + 1));
+            .unwrap_or_else(|| {
+                format!(
+                    "preset{}",
+                    presets().lock().unwrap_or_else(|e| e.into_inner()).len() + 1
+                )
+            });
         let pos = *ptz().lock().unwrap_or_else(|e| e.into_inner());
-        presets().lock().unwrap_or_else(|e| e.into_inner()).insert(token.clone(), pos);
-        envelope(&format!("<tptz:SetPresetResponse><tptz:PresetToken>{token}</tptz:PresetToken></tptz:SetPresetResponse>"))
+        presets()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(token.clone(), pos);
+        envelope(&format!(
+            "<tptz:SetPresetResponse><tptz:PresetToken>{token}</tptz:PresetToken></tptz:SetPresetResponse>"
+        ))
     } else if soap.contains("GotoPreset") {
         let token = tag(&soap, "<tptz:PresetToken>", "</tptz:PresetToken>")
             .or_else(|| tag(&soap, "<PresetToken>", "</PresetToken>"))
             .unwrap_or("");
-        if let Some(pos) = presets().lock().unwrap_or_else(|e| e.into_inner()).get(token).copied() {
+        if let Some(pos) = presets()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(token)
+            .copied()
+        {
             *ptz().lock().unwrap_or_else(|e| e.into_inner()) = pos;
         }
         envelope("<tptz:GotoPresetResponse/>")
@@ -211,11 +244,16 @@ async fn handle(mut socket: TcpStream) -> Result<()> {
         if let Some(token) = tag(&soap, "<tptz:PresetToken>", "</tptz:PresetToken>")
             .or_else(|| tag(&soap, "<PresetToken>", "</PresetToken>"))
         {
-            presets().lock().unwrap_or_else(|e| e.into_inner()).remove(token);
+            presets()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(token);
         }
         envelope("<tptz:RemovePresetResponse/>")
     } else if soap.contains("CreatePullPointSubscription") {
-        envelope("<tev:CreatePullPointSubscriptionResponse><tev:SubscriptionReference><wsa:Address>http://127.0.0.1:8083/onvif/events</wsa:Address></tev:SubscriptionReference><tev:CurrentTime>2026-11-21T00:00:00Z</tev:CurrentTime><tev:TerminationTime>2026-11-21T01:00:00Z</tev:TerminationTime></tev:CreatePullPointSubscriptionResponse>")
+        envelope(
+            "<tev:CreatePullPointSubscriptionResponse><tev:SubscriptionReference><wsa:Address>http://127.0.0.1:8083/onvif/events</wsa:Address></tev:SubscriptionReference><tev:CurrentTime>2026-11-21T00:00:00Z</tev:CurrentTime><tev:TerminationTime>2026-11-21T01:00:00Z</tev:TerminationTime></tev:CreatePullPointSubscriptionResponse>",
+        )
     } else if soap.contains("PullMessages") {
         let events: Vec<Event> = {
             let mut q = events().lock().unwrap_or_else(|e| e.into_inner());
@@ -231,7 +269,9 @@ async fn handle(mut socket: TcpStream) -> Result<()> {
                 )
             })
             .collect();
-        envelope(&format!("<tev:PullMessagesResponse><tev:CurrentTime>2026-11-21T00:00:00Z</tev:CurrentTime><tev:TerminationTime>2026-11-21T01:00:00Z</tev:TerminationTime>{msgs}</tev:PullMessagesResponse>"))
+        envelope(&format!(
+            "<tev:PullMessagesResponse><tev:CurrentTime>2026-11-21T00:00:00Z</tev:CurrentTime><tev:TerminationTime>2026-11-21T01:00:00Z</tev:TerminationTime>{msgs}</tev:PullMessagesResponse>"
+        ))
     } else {
         envelope("<tds:Fault><tds:Reason>ActionNotSupported</tds:Reason></tds:Fault>")
     };
@@ -423,7 +463,11 @@ mod tests {
                 assert!(f.contains("GetProfilesResponse"), "{f}");
                 let g = post(addr, "<GetStreamUri/>".to_string()).await;
                 assert!(g.contains("GetStreamUriResponse"), "{g}");
-                let h = post(addr, "<ContinuousMove><x>0.5</x><y>-0.5</y></ContinuousMove>".to_string()).await;
+                let h = post(
+                    addr,
+                    "<ContinuousMove><x>0.5</x><y>-0.5</y></ContinuousMove>".to_string(),
+                )
+                .await;
                 assert!(h.contains("ContinuousMoveResponse"), "{h}");
                 let i = post(addr, "<Stop/>".to_string()).await;
                 assert!(i.contains("StopResponse"), "{i}");
@@ -489,12 +533,18 @@ fn events() -> &'static Mutex<std::collections::VecDeque<Event>> {
 
 pub fn push_event(topic: &str, value: &str) {
     let mut q = events().lock().unwrap_or_else(|e| e.into_inner());
-    q.push_back(Event { topic: topic.to_string(), value: value.to_string() });
+    q.push_back(Event {
+        topic: topic.to_string(),
+        value: value.to_string(),
+    });
     while q.len() > 100 {
         q.pop_front();
     }
 }
 
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }

@@ -18,9 +18,11 @@ use tokio::net::UdpSocket;
 use m7s_sdk::StreamApi;
 
 fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
-
 
 #[derive(Debug, Clone)]
 pub struct Device {
@@ -110,21 +112,26 @@ impl GbState {
     }
 
     pub fn playback(&self) -> PlaybackState {
-        self.playback.read().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
-    pub fn last_ptz(&self) -> Option<String> {
-        self.ptz
+        self.playback
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    pub fn last_ptz(&self) -> Option<String> {
+        self.ptz.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn set_ptz_cmd(&self, cmd: &str) {
         *self.ptz.write().unwrap_or_else(|e| e.into_inner()) = Some(cmd.to_string());
     }
 
-    pub fn set_playback_state(&self, paused: Option<bool>, speed: Option<f32>, range: Option<String>) {
+    pub fn set_playback_state(
+        &self,
+        paused: Option<bool>,
+        speed: Option<f32>,
+        range: Option<String>,
+    ) {
         let mut p = self.playback.write().unwrap_or_else(|e| e.into_inner());
         if let Some(v) = paused {
             p.paused = v;
@@ -142,7 +149,8 @@ impl GbState {
         let body = format!(
             "<?xml version=\"1.0\"?>\n<Query><CmdType>Catalog</CmdType><SN>{sn}</SN><DeviceID>{device_id}</DeviceID></Query>"
         );
-        self.send_sip(device_id, "MESSAGE", "Application/MANSCDP+xml", &body).await
+        self.send_sip(device_id, "MESSAGE", "Application/MANSCDP+xml", &body)
+            .await
     }
 
     /// Send a PTZ control MESSAGE to a registered device (no digest auth yet).
@@ -150,14 +158,22 @@ impl GbState {
         let body = format!(
             "<?xml version=\"1.0\"?>\n<Control><CmdType>DeviceControl</CmdType><SN>1</SN><DeviceID>{device_id}</DeviceID><PTZCmd>{cmd}</PTZCmd></Control>"
         );
-        self.send_sip(device_id, "MESSAGE", "Application/MANSCDP+xml", &body).await?;
+        self.send_sip(device_id, "MESSAGE", "Application/MANSCDP+xml", &body)
+            .await?;
         self.set_ptz_cmd(cmd);
         Ok(())
     }
 
     /// Send INVITE with SDP, ACK a 200 response and remember the dialog.
-    async fn invite_with_sdp(&self, device_id: &str, sdp: &str, mode: &str) -> Result<Option<String>> {
-        let resp = self.send_sip_resp(device_id, "INVITE", "application/sdp", sdp).await?;
+    async fn invite_with_sdp(
+        &self,
+        device_id: &str,
+        sdp: &str,
+        mode: &str,
+    ) -> Result<Option<String>> {
+        let resp = self
+            .send_sip_resp(device_id, "INVITE", "application/sdp", sdp)
+            .await?;
         *self.last_invite.write().unwrap_or_else(|e| e.into_inner()) = mode.to_string();
         let Some(resp) = resp else { return Ok(None) };
         if !resp.lines().next().unwrap_or("").contains(" 200 ") {
@@ -191,7 +207,16 @@ impl GbState {
         self.dialogs
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(device_id.to_string(), InviteDialog { contact, from, to, call_id, from_tag });
+            .insert(
+                device_id.to_string(),
+                InviteDialog {
+                    contact,
+                    from,
+                    to,
+                    call_id,
+                    from_tag,
+                },
+            );
         Ok(Some(resp))
     }
 
@@ -203,7 +228,9 @@ impl GbState {
             self.media_port,
             stream.split('@').next_back().unwrap_or("0000000001")
         );
-        self.invite_with_sdp(device_id, &sdp, "Live").await.map(|_| ())
+        self.invite_with_sdp(device_id, &sdp, "Live")
+            .await
+            .map(|_| ())
     }
 
     /// Start an audio broadcast (Talk) to a device.
@@ -213,7 +240,9 @@ impl GbState {
             "v=0\r\no={} 0 0 IN IP4 {local}\r\ns=Talk\r\nc=IN IP4 {local}\r\nt=0 0\r\nm=audio {} RTP/AVP 8\r\na=sendonly\r\na=rtpmap:8 PCMA/8000\r\n",
             self.domain, self.media_port
         );
-        self.invite_with_sdp(device_id, &sdp, "Talk").await.map(|_| ())
+        self.invite_with_sdp(device_id, &sdp, "Talk")
+            .await
+            .map(|_| ())
     }
 
     /// Send PCMA silence RTP after a Talk INVITE (simple intercom downlink).
@@ -227,8 +256,11 @@ impl GbState {
             .invite_with_sdp(device_id, &sdp, "Talk")
             .await?
             .ok_or_else(|| anyhow::anyhow!("no INVITE response"))?;
-        let (ip, port) = parse_sdp_media(&resp).ok_or_else(|| anyhow::anyhow!("no media in SDP"))?;
-        let target: std::net::SocketAddr = format!("{ip}:{port}").parse().map_err(|_| anyhow::anyhow!("bad media addr"))?;
+        let (ip, port) =
+            parse_sdp_media(&resp).ok_or_else(|| anyhow::anyhow!("no media in SDP"))?;
+        let target: std::net::SocketAddr = format!("{ip}:{port}")
+            .parse()
+            .map_err(|_| anyhow::anyhow!("bad media addr"))?;
         let socket = UdpSocket::bind("0.0.0.0:0").await?;
         let packets = secs.clamp(1, 60) * 50;
         for i in 0..packets {
@@ -253,7 +285,9 @@ impl GbState {
             "v=0\r\no={} 0 0 IN IP4 {local}\r\ns=Playback\r\nc=IN IP4 {local}\r\nt={start} {end}\r\nm=video {} RTP/AVP 96\r\na=recvonly\r\na=rtpmap:96 PS/90000\r\na=downloadspeed:1\r\n",
             self.domain, self.media_port
         );
-        self.invite_with_sdp(device_id, &sdp, "Playback").await.map(|_| ())
+        self.invite_with_sdp(device_id, &sdp, "Playback")
+            .await
+            .map(|_| ())
     }
 
     /// Send BYE for the remembered dialog.
@@ -280,10 +314,18 @@ impl GbState {
     }
 
     async fn send_sip(&self, device_id: &str, method: &str, ctype: &str, body: &str) -> Result<()> {
-        self.send_sip_resp(device_id, method, ctype, body).await.map(|_| ())
+        self.send_sip_resp(device_id, method, ctype, body)
+            .await
+            .map(|_| ())
     }
 
-    async fn send_sip_resp(&self, device_id: &str, method: &str, ctype: &str, body: &str) -> Result<Option<String>> {
+    async fn send_sip_resp(
+        &self,
+        device_id: &str,
+        method: &str,
+        ctype: &str,
+        body: &str,
+    ) -> Result<Option<String>> {
         let contact = {
             let devices = self.devices.read().unwrap_or_else(|e| e.into_inner());
             devices
@@ -305,11 +347,14 @@ impl GbState {
         );
         socket.send_to(msg.as_bytes(), addr).await?;
         let mut buf = [0u8; 8192];
-        let mut resp = tokio::time::timeout(std::time::Duration::from_secs(2), socket.recv_from(&mut buf))
-            .await
-            .ok()
-            .and_then(|r| r.ok())
-            .map(|(n, _)| String::from_utf8_lossy(&buf[..n]).to_string());
+        let mut resp = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            socket.recv_from(&mut buf),
+        )
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .map(|(n, _)| String::from_utf8_lossy(&buf[..n]).to_string());
         if let Some(r) = resp.clone() {
             if r.contains(" 401 ") || r.contains(" 407 ") {
                 if let Some(auth) = self.digest_header(method, &contact, &r, &branch, &call_id) {
@@ -321,18 +366,28 @@ impl GbState {
                         body.len()
                     );
                     socket.send_to(msg.as_bytes(), addr).await?;
-                    resp = tokio::time::timeout(std::time::Duration::from_secs(2), socket.recv_from(&mut buf))
-                        .await
-                        .ok()
-                        .and_then(|r| r.ok())
-                        .map(|(n, _)| String::from_utf8_lossy(&buf[..n]).to_string());
+                    resp = tokio::time::timeout(
+                        std::time::Duration::from_secs(2),
+                        socket.recv_from(&mut buf),
+                    )
+                    .await
+                    .ok()
+                    .and_then(|r| r.ok())
+                    .map(|(n, _)| String::from_utf8_lossy(&buf[..n]).to_string());
                 }
             }
         }
         Ok(resp)
     }
 
-    fn digest_header(&self, method: &str, uri: &str, response: &str, _branch: &str, _call_id: &str) -> Option<String> {
+    fn digest_header(
+        &self,
+        method: &str,
+        uri: &str,
+        response: &str,
+        _branch: &str,
+        _call_id: &str,
+    ) -> Option<String> {
         let line = response.lines().find(|l| {
             let lower = l.to_ascii_lowercase();
             lower.starts_with("www-authenticate:") || lower.starts_with("proxy-authenticate:")
@@ -359,15 +414,24 @@ impl GbState {
     }
 
     pub fn playback_target(&self) -> Option<std::net::SocketAddr> {
-        *self.playback_target.read().unwrap_or_else(|e| e.into_inner())
+        *self
+            .playback_target
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn last_invite(&self) -> String {
-        self.last_invite.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.last_invite
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn last_catalog(&self) -> String {
-        self.last_catalog.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.last_catalog
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn catalog_channels(&self) -> Value {
@@ -385,15 +449,25 @@ impl GbState {
         json!({"count": items.len(), "channels": items})
     }
 
-    pub async fn send_record_info(&self, device_id: &str, sn: &str, start: &str, end: &str) -> Result<()> {
+    pub async fn send_record_info(
+        &self,
+        device_id: &str,
+        sn: &str,
+        start: &str,
+        end: &str,
+    ) -> Result<()> {
         let body = format!(
             "<?xml version=\"1.0\"?>\n<Query><CmdType>RecordInfo</CmdType><SN>{sn}</SN><DeviceID>{device_id}</DeviceID><StartTime>{start}</StartTime><EndTime>{end}</EndTime></Query>"
         );
-        self.send_sip(device_id, "MESSAGE", "Application/MANSCDP+xml", &body).await
+        self.send_sip(device_id, "MESSAGE", "Application/MANSCDP+xml", &body)
+            .await
     }
 
     pub fn last_record_info(&self) -> String {
-        self.last_record_info.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.last_record_info
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn record_items(&self) -> Value {
@@ -422,7 +496,8 @@ impl GbState {
         self.media.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    pub fn devices_json(&self) -> Value {        json!({
+    pub fn devices_json(&self) -> Value {
+        json!({
             "devices": self.devices.read().unwrap_or_else(|e| e.into_inner()).values().map(|d| json!({
                 "id": d.id,
                 "contact": d.contact,
@@ -441,7 +516,11 @@ pub struct PlaybackState {
 
 impl Default for PlaybackState {
     fn default() -> Self {
-        Self { paused: false, speed: 1.0, range: String::new() }
+        Self {
+            paused: false,
+            speed: 1.0,
+            range: String::new(),
+        }
     }
 }
 
@@ -674,13 +753,20 @@ impl PsDemuxer {
                 return None;
             }
             let mpeg2 = self.buffer[4] & 0xc0 == 0x40;
-            let header = if mpeg2 { 14 + (self.buffer[13] & 0x07) as usize } else { 12 };
+            let header = if mpeg2 {
+                14 + (self.buffer[13] & 0x07) as usize
+            } else {
+                12
+            };
             if self.buffer.len() < header {
                 return None;
             }
             let mut cursor = header;
             loop {
-                let Some(rel) = self.buffer[cursor..].windows(3).position(|w| w == [0, 0, 1]) else {
+                let Some(rel) = self.buffer[cursor..]
+                    .windows(3)
+                    .position(|w| w == [0, 0, 1])
+                else {
                     return None;
                 };
                 let pos = cursor + rel;
@@ -814,17 +900,39 @@ fn handle(text: &str, state: &GbState) -> Vec<String> {
             )]
         }
         "INVITE" => {
-            let mode = if body.contains("s=Playback") || body.contains("S=Playback") { "Playback" } else { "Live" };
+            let mode = if body.contains("s=Playback") || body.contains("S=Playback") {
+                "Playback"
+            } else {
+                "Live"
+            };
             *state.last_invite.write().unwrap_or_else(|e| e.into_inner()) = mode.to_string();
             if mode == "Playback" {
                 if let Some(addr) = sdp_target(body) {
-                    *state.playback_target.write().unwrap_or_else(|e| e.into_inner()) = Some(addr);
+                    *state
+                        .playback_target
+                        .write()
+                        .unwrap_or_else(|e| e.into_inner()) = Some(addr);
                     if let Ok(path) = std::env::var("M7S_GB_PLAYBACK_FILE") {
                         tokio::spawn(async move {
-                            let Ok(sock) = tokio::net::UdpSocket::bind("0.0.0.0:0").await else { return };
-                            let start = std::env::var("M7S_GB_PLAYBACK_START_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-                            let speed = std::env::var("M7S_GB_PLAYBACK_SPEED").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
-                            let _ = crate::ps::play_flv_file_range(std::path::Path::new(&path), &sock, addr, start, speed).await;
+                            let Ok(sock) = tokio::net::UdpSocket::bind("0.0.0.0:0").await else {
+                                return;
+                            };
+                            let start = std::env::var("M7S_GB_PLAYBACK_START_MS")
+                                .ok()
+                                .and_then(|v| v.parse().ok())
+                                .unwrap_or(0);
+                            let speed = std::env::var("M7S_GB_PLAYBACK_SPEED")
+                                .ok()
+                                .and_then(|v| v.parse().ok())
+                                .unwrap_or(1.0);
+                            let _ = crate::ps::play_flv_file_range(
+                                std::path::Path::new(&path),
+                                &sock,
+                                addr,
+                                start,
+                                speed,
+                            )
+                            .await;
                         });
                     }
                 }
@@ -904,14 +1012,20 @@ fn handle(text: &str, state: &GbState) -> Vec<String> {
             }
             if body.contains("<CmdType>Catalog</CmdType>") {
                 if body.contains("<DeviceList") || body.contains("<Response>") {
-                    *state.last_catalog.write().unwrap_or_else(|e| e.into_inner()) = body.to_string();
+                    *state
+                        .last_catalog
+                        .write()
+                        .unwrap_or_else(|e| e.into_inner()) = body.to_string();
                 } else {
                     out.push(catalog_message(state, &from, &to, body));
                 }
             }
             if body.contains("<CmdType>RecordInfo</CmdType>") {
                 if body.contains("<RecordList") || body.contains("<Response>") {
-                    *state.last_record_info.write().unwrap_or_else(|e| e.into_inner()) = body.to_string();
+                    *state
+                        .last_record_info
+                        .write()
+                        .unwrap_or_else(|e| e.into_inner()) = body.to_string();
                 } else {
                     out.push(record_message(state, &from, body));
                 }
@@ -923,13 +1037,16 @@ fn handle(text: &str, state: &GbState) -> Vec<String> {
 }
 #[allow(clippy::too_many_arguments)]
 fn sdp_target(body: &str) -> Option<std::net::SocketAddr> {
-    let ip = body.lines().find_map(|l| l.trim().strip_prefix("c=IN IP4 "))?;
+    let ip = body
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("c=IN IP4 "))?;
     let port: u16 = body
         .lines()
         .find_map(|l| l.trim().strip_prefix("m=video "))?
         .split_whitespace()
         .next()?
-        .parse().ok()?;
+        .parse()
+        .ok()?;
     format!("{ip}:{port}").parse().ok()
 }
 
@@ -985,7 +1102,6 @@ fn catalog_message(state: &GbState, from: &str, _to: &str, body: &str) -> String
         xml.len()
     )
 }
-
 
 fn record_message(state: &GbState, from: &str, body: &str) -> String {
     let sn = tag_value(body, "SN").unwrap_or("1");
@@ -1152,7 +1268,6 @@ fn response(
     out
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1271,12 +1386,7 @@ mod tests {
     }
     #[test]
     fn catalog_lists_registered_device() {
-        let state = GbState::new(
-            "3402000000",
-            "",
-            30000,
-            null_streams(),
-        );
+        let state = GbState::new("3402000000", "", 30000, null_streams());
         let register = "REGISTER sip:3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:34020000001320000001@3402000000>;tag=x\r\nTo: <sip:34020000001320000001@3402000000>\r\nCall-ID: 1\r\nCSeq: 1 REGISTER\r\nContact: <sip:34020000001320000001@127.0.0.1>\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n";
         assert_eq!(handle(register, &state).len(), 1);
         let query = "MESSAGE sip:3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:34020000001320000001@3402000000>;tag=x\r\nTo: <sip:3402000000@3402000000>\r\nCall-ID: 2\r\nCSeq: 1 MESSAGE\r\nContent-Type: Application/MANSCDP+xml\r\nContent-Length: 74\r\n\r\n<Query><CmdType>Catalog</CmdType><SN>1</SN><DeviceID>34020000001320000001</DeviceID></Query>";
@@ -1365,12 +1475,7 @@ mod tests {
 
     #[test]
     fn register_with_qop_digest() {
-        let state = GbState::new(
-            "3402000000",
-            "12345",
-            30000,
-            null_streams(),
-        );
+        let state = GbState::new("3402000000", "12345", 30000, null_streams());
         let nonce = "abc123";
         state
             .nonces
@@ -1393,12 +1498,7 @@ mod tests {
     }
     #[test]
     fn invite_returns_sdp() {
-        let state = GbState::new(
-            "3402000000",
-            "",
-            30000,
-            null_streams(),
-        );
+        let state = GbState::new("3402000000", "", 30000, null_streams());
         let request = "INVITE sip:34020000001320000001@3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:3402000000@3402000000>;tag=x\r\nTo: <sip:34020000001320000001@3402000000>\r\nCall-ID: 3\r\nCSeq: 1 INVITE\r\nContent-Type: application/sdp\r\nContent-Length: 0\r\n\r\n";
         let responses = handle(request, &state);
         assert!(responses[0].starts_with("SIP/2.0 200 OK"));
@@ -1430,12 +1530,7 @@ mod tests {
     }
     #[test]
     fn unregister_expires_zero() {
-        let state = GbState::new(
-            "3402000000",
-            "",
-            30000,
-            null_streams(),
-        );
+        let state = GbState::new("3402000000", "", 30000, null_streams());
         let base = "REGISTER sip:3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:34020000001320000001@3402000000>;tag=x\r\nTo: <sip:34020000001320000001@3402000000>\r\nCall-ID: 1\r\nCSeq: 1 REGISTER\r\nContact: <sip:34020000001320000001@127.0.0.1>\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n";
         assert_eq!(handle(base, &state).len(), 1);
         assert_eq!(state.device_count(), 1);
@@ -1445,12 +1540,7 @@ mod tests {
     }
     #[test]
     fn expires_devices() {
-        let state = GbState::new(
-            "3402000000",
-            "",
-            30000,
-            null_streams(),
-        );
+        let state = GbState::new("3402000000", "", 30000, null_streams());
         state.devices.write().unwrap().insert(
             "1".to_string(),
             Device {
@@ -1506,7 +1596,10 @@ pub fn md5_hex(input: &str) -> String {
 pub fn uri_user(value: &str) -> Option<String> {
     let start = value.find("sip:")? + 4;
     let rest = &value[start..];
-    let end = rest.find('@').or_else(|| rest.find(' ')).unwrap_or(rest.len());
+    let end = rest
+        .find('@')
+        .or_else(|| rest.find(' '))
+        .unwrap_or(rest.len());
     Some(rest[..end].to_string())
 }
 
@@ -1543,7 +1636,6 @@ impl GbState {
         self.context.as_ref()
     }
 }
-
 
 fn header_value(response: &str, name: &str) -> Option<String> {
     let prefix = format!("{}:", name.to_ascii_lowercase());
@@ -1585,8 +1677,14 @@ mod sip_tests {
     use super::parse_sip_addr;
     #[test]
     fn parses_contact() {
-        assert_eq!(parse_sip_addr("sip:34020000001320000001@127.0.0.1:5070"), Some("127.0.0.1:5070".parse().unwrap()));
-        assert_eq!(parse_sip_addr("<sip:34020000001320000001@127.0.0.1>"), Some("127.0.0.1:5060".parse().unwrap()));
+        assert_eq!(
+            parse_sip_addr("sip:34020000001320000001@127.0.0.1:5070"),
+            Some("127.0.0.1:5070".parse().unwrap())
+        );
+        assert_eq!(
+            parse_sip_addr("<sip:34020000001320000001@127.0.0.1>"),
+            Some("127.0.0.1:5060".parse().unwrap())
+        );
     }
 }
 fn header_param(line: &str, key: &str) -> Option<String> {
@@ -1618,12 +1716,22 @@ mod invite_tests {
     use tokio::time::{Duration, timeout};
     struct Null;
     impl StreamApi for Null {
-        fn stream(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> { None }
-        fn get(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> { None }
-        fn list(&self) -> Vec<m7s_sdk::StreamInfo> { Vec::new() }
-        fn count(&self) -> usize { 0 }
+        fn stream(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> {
+            None
+        }
+        fn get(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> {
+            None
+        }
+        fn list(&self) -> Vec<m7s_sdk::StreamInfo> {
+            Vec::new()
+        }
+        fn count(&self) -> usize {
+            0
+        }
     }
-    fn null_streams() -> Arc<dyn StreamApi> { Arc::new(Null) }
+    fn null_streams() -> Arc<dyn StreamApi> {
+        Arc::new(Null)
+    }
     #[test]
     fn invite_sends_sdp_with_digest() {
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -1681,12 +1789,22 @@ mod broadcast_tests {
     use tokio::time::{Duration, timeout};
     struct Null;
     impl StreamApi for Null {
-        fn stream(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> { None }
-        fn get(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> { None }
-        fn list(&self) -> Vec<m7s_sdk::StreamInfo> { Vec::new() }
-        fn count(&self) -> usize { 0 }
+        fn stream(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> {
+            None
+        }
+        fn get(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> {
+            None
+        }
+        fn list(&self) -> Vec<m7s_sdk::StreamInfo> {
+            Vec::new()
+        }
+        fn count(&self) -> usize {
+            0
+        }
     }
-    fn null_streams() -> Arc<dyn StreamApi> { Arc::new(Null) }
+    fn null_streams() -> Arc<dyn StreamApi> {
+        Arc::new(Null)
+    }
     #[test]
     fn broadcast_audio_sends_rtp() {
         let runtime = tokio::runtime::Builder::new_current_thread()

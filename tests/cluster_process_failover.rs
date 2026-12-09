@@ -54,7 +54,10 @@ relay_timeout_secs = 5
 publish_key = ""
 api_token = ""
 "#,
-        std::env::temp_dir().display().to_string().replace('\\', "/")
+        std::env::temp_dir()
+            .display()
+            .to_string()
+            .replace('\\', "/")
     )
 }
 
@@ -119,11 +122,7 @@ fn origin_process_restart_edge_recovers() {
     let dir = std::env::temp_dir();
     let o_cfg = dir.join(format!("m7s-o-{}.toml", std::process::id()));
     let e_cfg = dir.join(format!("m7s-e-{}.toml", std::process::id()));
-    std::fs::write(
-        &o_cfg,
-        config(o_http, o_rtmp, o_rtsp, "origin", ""),
-    )
-    .unwrap();
+    std::fs::write(&o_cfg, config(o_http, o_rtmp, o_rtsp, "origin", "")).unwrap();
     std::fs::write(
         &e_cfg,
         config(

@@ -28,7 +28,9 @@ use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSampl
 use m7s_sdk::{StreamApi, TagStream};
 
 pub async fn run_with_context(listener: TcpListener, ctx: m7s_sdk::EngineContext) -> Result<()> {
-    let streams = ctx.stream_api().ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
+    let streams = ctx
+        .stream_api()
+        .ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
     run(listener, streams).await
 }
 
@@ -102,7 +104,11 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         return respond(&mut socket, 404, "stream not found").await;
     };
     let offer = String::from_utf8(body)?;
-    let cache: Vec<Arc<m7s_codec::FlvTag>> = stream.snapshot().into_iter().map(|t| Arc::new(m7s_codec::FlvTag::new(t.tag_type, t.timestamp, t.data))).collect();
+    let cache: Vec<Arc<m7s_codec::FlvTag>> = stream
+        .snapshot()
+        .into_iter()
+        .map(|t| Arc::new(m7s_codec::FlvTag::new(t.tag_type, t.timestamp, t.data)))
+        .collect();
     let mut rx = stream.tap();
     let (sps, pps) = m7s_codec::avc_config(&cache);
     let vcodec = detect_video_codec(&cache);
@@ -122,10 +128,14 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     let key = format!("{app}/{name}");
     let mut media = MediaEngine::default();
     media.register_default_codecs()?;
-    for typ in [webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Video, webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Audio] {
+    for typ in [
+        webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Video,
+        webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Audio,
+    ] {
         media.register_header_extension(
             webrtc::rtp_transceiver::rtp_codec::RTCRtpHeaderExtensionCapability {
-                uri: "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01".to_string(),
+                uri: "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
+                    .to_string(),
             },
             typ,
             None,
@@ -152,31 +162,35 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     let upper = offer.to_ascii_uppercase();
     let opus_offered = upper.contains("OPUS");
     let pcmu_offered = upper.contains("PCMU");
-    let audio_track: Option<Arc<TrackLocalStaticSample>> = if !has_audio || audio_asc.is_empty() || (!opus_offered && !pcmu_offered) {
-        None
-    } else {
-        let capability = if opus_offered {
-            RTCRtpCodecCapability {
-                mime_type: "audio/opus".to_string(),
-                clock_rate: 48_000,
-                channels: 1,
-                ..Default::default()
-            }
+    let audio_track: Option<Arc<TrackLocalStaticSample>> =
+        if !has_audio || audio_asc.is_empty() || (!opus_offered && !pcmu_offered) {
+            None
         } else {
-            RTCRtpCodecCapability {
-                mime_type: "audio/PCMU".to_string(),
-                clock_rate: 8_000,
-                channels: 1,
-                ..Default::default()
-            }
+            let capability = if opus_offered {
+                RTCRtpCodecCapability {
+                    mime_type: "audio/opus".to_string(),
+                    clock_rate: 48_000,
+                    channels: 1,
+                    ..Default::default()
+                }
+            } else {
+                RTCRtpCodecCapability {
+                    mime_type: "audio/PCMU".to_string(),
+                    clock_rate: 8_000,
+                    channels: 1,
+                    ..Default::default()
+                }
+            };
+            Some(Arc::new(TrackLocalStaticSample::new(
+                capability,
+                "audio".to_string(),
+                "m7s".to_string(),
+            )))
         };
-        Some(Arc::new(TrackLocalStaticSample::new(
-            capability,
-            "audio".to_string(),
-            "m7s".to_string(),
-        )))
-    };
-    log::info!("WHEP offer candidates={}", offer.matches("a=candidate").count());
+    log::info!(
+        "WHEP offer candidates={}",
+        offer.matches("a=candidate").count()
+    );
     pc.set_remote_description(RTCSessionDescription::offer(offer)?)
         .await?;
     for transceiver in pc.get_transceivers().await {
@@ -369,7 +383,11 @@ async fn audio_feed(
     asc: Vec<u8>,
     opus: bool,
 ) {
-    let cache: Vec<Arc<m7s_codec::FlvTag>> = stream.snapshot().into_iter().map(|t| Arc::new(m7s_codec::FlvTag::new(t.tag_type, t.timestamp, t.data))).collect();
+    let cache: Vec<Arc<m7s_codec::FlvTag>> = stream
+        .snapshot()
+        .into_iter()
+        .map(|t| Arc::new(m7s_codec::FlvTag::new(t.tag_type, t.timestamp, t.data)))
+        .collect();
     let mut rx = stream.tap();
     let ffmpeg = std::env::var("M7S_FFMPEG").unwrap_or_else(|_| {
         if std::path::Path::new("node_modules/ffmpeg-static/ffmpeg.exe").exists() {
@@ -378,9 +396,19 @@ async fn audio_feed(
             "ffmpeg".to_string()
         }
     });
-    let mut args = vec!["-hide_banner", "-loglevel", "error", "-f", "aac", "-i", "pipe:0"];
+    let mut args = vec![
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "aac",
+        "-i",
+        "pipe:0",
+    ];
     if opus {
-        args.extend(["-c:a", "libopus", "-b:a", "32k", "-ar", "48000", "-ac", "1", "-f", "opus", "pipe:1"]);
+        args.extend([
+            "-c:a", "libopus", "-b:a", "32k", "-ar", "48000", "-ac", "1", "-f", "opus", "pipe:1",
+        ]);
     } else {
         args.extend(["-f", "s16le", "-ac", "1", "-ar", "8000", "pipe:1"]);
     }
@@ -597,9 +625,21 @@ mod codec_tests {
 
     #[test]
     fn detects_enhanced_codecs() {
-        assert_eq!(detect_video_codec(&tags(vec![0x90, b'v', b'p', b'0', b'9', 1])), VideoCodec::Vp9);
-        assert_eq!(detect_video_codec(&tags(vec![0x90, b'a', b'v', b'0', b'1', 1])), VideoCodec::Av1);
-        assert_eq!(detect_video_codec(&tags(vec![0x90, b'h', b'v', b'c', b'1', 1])), VideoCodec::H265);
-        assert_eq!(detect_video_codec(&tags(vec![0x17, 1, 0, 0, 0])), VideoCodec::H264);
+        assert_eq!(
+            detect_video_codec(&tags(vec![0x90, b'v', b'p', b'0', b'9', 1])),
+            VideoCodec::Vp9
+        );
+        assert_eq!(
+            detect_video_codec(&tags(vec![0x90, b'a', b'v', b'0', b'1', 1])),
+            VideoCodec::Av1
+        );
+        assert_eq!(
+            detect_video_codec(&tags(vec![0x90, b'h', b'v', b'c', b'1', 1])),
+            VideoCodec::H265
+        );
+        assert_eq!(
+            detect_video_codec(&tags(vec![0x17, 1, 0, 0, 0])),
+            VideoCodec::H264
+        );
     }
 }

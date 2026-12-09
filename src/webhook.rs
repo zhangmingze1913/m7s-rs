@@ -25,7 +25,9 @@ fn post(url: &str, body: &str, signature: Option<&str>) -> Result<u16, String> {
         "POST /{path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\n{sig_header}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
     stream.read_to_end(&mut buf).map_err(|e| e.to_string())?;
     let head = String::from_utf8_lossy(&buf);
@@ -45,7 +47,9 @@ pub fn start() {
     if url.is_empty() {
         return;
     }
-    let secret = std::env::var("M7S_WEBHOOK_SECRET").ok().filter(|s| !s.is_empty());
+    let secret = std::env::var("M7S_WEBHOOK_SECRET")
+        .ok()
+        .filter(|s| !s.is_empty());
     tokio::spawn(async move {
         let mut rx = crate::events::subscribe();
         loop {
@@ -63,7 +67,9 @@ pub fn start() {
                         for attempt in 0..3 {
                             match post(&url, &body, sig.as_deref()) {
                                 Ok(status) if (200..300).contains(&status) => return,
-                                Ok(status) => log::warn!("webhook status {status} attempt {}", attempt + 1),
+                                Ok(status) => {
+                                    log::warn!("webhook status {status} attempt {}", attempt + 1)
+                                }
                                 Err(e) => log::warn!("webhook failed attempt {}: {e}", attempt + 1),
                             }
                             std::thread::sleep(Duration::from_secs(1));

@@ -139,7 +139,11 @@ pub struct PluginHost {
 }
 
 impl PluginHost {
-    pub fn start(&mut self, plugin: &mut dyn PluginRuntime, ctx: &EngineContext) -> Result<(), String> {
+    pub fn start(
+        &mut self,
+        plugin: &mut dyn PluginRuntime,
+        ctx: &EngineContext,
+    ) -> Result<(), String> {
         plugin.start(ctx)?;
         self.running.insert(plugin.name().to_string());
         Ok(())
@@ -279,7 +283,8 @@ mod event_tests {
     #[test]
     fn context_emits() {
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let ctx = EngineContext::new("n", "http://x", "rtsp://x").with_events(std::sync::Arc::new(S(log.clone())));
+        let ctx = EngineContext::new("n", "http://x", "rtsp://x")
+            .with_events(std::sync::Arc::new(S(log.clone())));
         assert!(ctx.emit("stream.created", "live/x"));
         assert_eq!(log.lock().unwrap()[0], "stream.created:live/x");
     }

@@ -6,45 +6,46 @@ pub mod cluster;
 pub mod config;
 pub mod dispatcher;
 pub mod dynamic;
-pub mod flv;
-pub mod gb28181;
-pub mod fmp4;
 pub mod events;
+pub mod flv;
+pub mod fmp4;
+pub mod gb28181;
 pub mod grpc;
 pub mod hls;
 pub mod http;
-pub mod http_flv;
 pub mod http_client;
-pub mod webhook;
+pub mod http_flv;
 pub mod license;
 pub mod license_server;
 pub mod media;
-pub mod mp4;
 pub mod meta_db;
-pub mod proc_stats;
-pub mod srt_proxy;
+pub mod mp4;
 pub mod mysql_users;
 pub mod onvif;
 pub mod onvif_api;
 pub mod onvif_pull;
 pub mod plugins;
-pub mod quic_cluster;
+pub mod proc_stats;
 pub mod pull_proxy;
 pub mod push_proxy;
+pub mod quic_cluster;
 pub mod record;
 pub mod recording;
 pub mod ring;
-pub mod rtmp;
 pub mod room_mix;
+pub mod rtmp;
 pub mod rtsp;
 pub mod rtsp_pull;
-pub mod snap;
-pub mod srt;
 pub mod secret;
 pub mod signed_auth;
+pub mod snap;
+pub mod srt;
+pub mod srt_proxy;
 pub mod stream;
+pub mod webhook;
 
-static CONFIG: std::sync::OnceLock<std::sync::RwLock<Option<crate::config::Config>>> = std::sync::OnceLock::new();
+static CONFIG: std::sync::OnceLock<std::sync::RwLock<Option<crate::config::Config>>> =
+    std::sync::OnceLock::new();
 
 pub fn set_config(cfg: crate::config::Config) {
     let lock = CONFIG.get_or_init(|| std::sync::RwLock::new(None));
@@ -69,7 +70,11 @@ pub fn config_value() -> serde_json::Value {
         ["hls", "key"],
     ] {
         if let Some(obj) = v.get_mut(path[0]).and_then(|v| v.as_object_mut()) {
-            if obj.get(path[1]).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()) {
+            if obj
+                .get(path[1])
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| !s.is_empty())
+            {
                 obj.insert(path[1].to_string(), serde_json::json!("***"));
             }
         }
@@ -94,10 +99,10 @@ pub mod tenant;
 pub mod time;
 pub mod tls;
 pub mod transcode;
-pub mod users;
 pub mod ts;
-pub mod webrtc;
+pub mod users;
 pub mod wasm_plugin;
+pub mod webrtc;
 pub mod webtransport;
 pub mod whip;
 

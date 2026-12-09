@@ -50,11 +50,15 @@ mod tests {
     fn enforces_limit() {
         let base = ACTIVE.load(Ordering::SeqCst);
         let _ = base;
-        unsafe { std::env::set_var("M7S_MAX_CONNECTIONS", "1"); }
+        unsafe {
+            std::env::set_var("M7S_MAX_CONNECTIONS", "1");
+        }
         let a = try_acquire().unwrap();
         assert!(try_acquire().is_none());
         drop(a);
         assert!(try_acquire().is_some());
-        unsafe { std::env::remove_var("M7S_MAX_CONNECTIONS"); }
+        unsafe {
+            std::env::remove_var("M7S_MAX_CONNECTIONS");
+        }
     }
 }

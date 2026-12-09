@@ -56,20 +56,32 @@ pub fn insert_sei(annexb: &[u8], uuid: [u8; 16], payload: &[u8]) -> Vec<u8> {
     out
 }
 
-pub fn is_sei(nal: &[u8]) -> bool { nal.first().is_some_and(|b| b & 0x1f == 6) }
+pub fn is_sei(nal: &[u8]) -> bool {
+    nal.first().is_some_and(|b| b & 0x1f == 6)
+}
 
 pub fn find_sei(annexb: &[u8]) -> Vec<&[u8]> {
-    let mut out = Vec::new(); let mut i = 0;
+    let mut out = Vec::new();
+    let mut i = 0;
     while i + 3 < annexb.len() {
-        if annexb[i] == 0 && annexb[i+1] == 0 && annexb[i+2] == 1 {
-            let start = i + 3; let mut end = annexb.len(); let mut j = start;
+        if annexb[i] == 0 && annexb[i + 1] == 0 && annexb[i + 2] == 1 {
+            let start = i + 3;
+            let mut end = annexb.len();
+            let mut j = start;
             while j + 3 < annexb.len() {
-                if annexb[j] == 0 && annexb[j+1] == 0 && annexb[j+2] == 1 { end = j; break; }
+                if annexb[j] == 0 && annexb[j + 1] == 0 && annexb[j + 2] == 1 {
+                    end = j;
+                    break;
+                }
                 j += 1;
             }
-            if start < end && is_sei(&annexb[start..end]) { out.push(&annexb[start..end]); }
+            if start < end && is_sei(&annexb[start..end]) {
+                out.push(&annexb[start..end]);
+            }
             i = end;
-        } else { i += 1; }
+        } else {
+            i += 1;
+        }
     }
     out
 }

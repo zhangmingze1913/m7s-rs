@@ -55,7 +55,10 @@ async fn handle(mut socket: TcpStream) -> std::io::Result<()> {
     let path = head.split_whitespace().nth(1).unwrap_or("/").to_string();
     let len = head
         .lines()
-        .find_map(|l| l.strip_prefix("Content-Length:").or_else(|| l.strip_prefix("content-length:")))
+        .find_map(|l| {
+            l.strip_prefix("Content-Length:")
+                .or_else(|| l.strip_prefix("content-length:"))
+        })
         .and_then(|v| v.trim().parse::<usize>().ok())
         .unwrap_or(0);
     while buf.len() < head_end + len {

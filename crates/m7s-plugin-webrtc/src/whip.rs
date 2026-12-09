@@ -15,7 +15,9 @@ use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
 use m7s_sdk::StreamApi;
 
 pub async fn run_with_context(listener: TcpListener, ctx: m7s_sdk::EngineContext) -> Result<()> {
-    let streams = ctx.stream_api().ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
+    let streams = ctx
+        .stream_api()
+        .ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
     run(listener, streams).await
 }
 
@@ -89,7 +91,8 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     media.register_default_codecs()?;
     media.register_header_extension(
         webrtc::rtp_transceiver::rtp_codec::RTCRtpHeaderExtensionCapability {
-            uri: "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01".to_string(),
+            uri: "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
+                .to_string(),
         },
         webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Video,
         None,
@@ -177,14 +180,24 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             let stats = pc_stats.get_stats().await;
-            let nacks: u64 = stats.reports.values().filter_map(|r| {
-                if let webrtc::stats::StatsReportType::InboundRTP(s) = r { Some(s.nack_count) } else { None }
-            }).sum();
+            let nacks: u64 = stats
+                .reports
+                .values()
+                .filter_map(|r| {
+                    if let webrtc::stats::StatsReportType::InboundRTP(s) = r {
+                        Some(s.nack_count)
+                    } else {
+                        None
+                    }
+                })
+                .sum();
             let delta = nacks.saturating_sub(last);
             last = nacks;
             let cur = crate::rid_for(&key_stats, None).unwrap_or_default();
             let next = crate::auto_rid(delta, 0.0, &cur);
-            if next != cur { crate::set_rid(&key_stats, &next); }
+            if next != cur {
+                crate::set_rid(&key_stats, &next);
+            }
         }
     });
 

@@ -55,7 +55,10 @@ fn whip_media_plane() {
                 "whip".to_string(),
             ));
             pc.add_track(track.clone()).await.unwrap();
-            pc.get_transceivers().await.first().unwrap()
+            pc.get_transceivers()
+                .await
+                .first()
+                .unwrap()
                 .set_direction(RTCRtpTransceiverDirection::Sendonly)
                 .await;
 
@@ -83,8 +86,8 @@ fn whip_media_plane() {
             assert!(connected, "WHIP ICE not connected");
 
             let annexb = vec![
-                0, 0, 0, 1, 0x67, 0x42, 0, 0x1e, 0xE1, 0x01, 0x40, 0, 0, 0, 1, 0x68, 0xCE, 0x3C, 0x80,
-                0, 0, 0, 1, 0x65, 0x88, 0x84, 0x00,
+                0, 0, 0, 1, 0x67, 0x42, 0, 0x1e, 0xE1, 0x01, 0x40, 0, 0, 0, 1, 0x68, 0xCE, 0x3C,
+                0x80, 0, 0, 0, 1, 0x65, 0x88, 0x84, 0x00,
             ];
             for n in 0..40u8 {
                 let mut data = annexb.clone();

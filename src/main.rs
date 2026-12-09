@@ -13,6 +13,7 @@ use m7s_rs::cluster::Cluster;
 use m7s_rs::config::Config;
 use m7s_rs::flv::FlvTag;
 use m7s_rs::gb28181;
+use m7s_rs::grpc;
 use m7s_rs::hls::HlsManager;
 use m7s_rs::http::{AppState, run as http_run, run_tls};
 use m7s_rs::onvif;
@@ -25,7 +26,6 @@ use m7s_rs::stream::StreamManager;
 use m7s_rs::tls;
 use m7s_rs::webrtc;
 use m7s_rs::webtransport;
-use m7s_rs::grpc;
 use m7s_rs::whip;
 
 #[derive(Debug, Parser)]
@@ -81,7 +81,10 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         .format_timestamp_millis()
         .try_init()
         .ok();
-    let workers = std::env::var("M7S_DISPATCHER_WORKERS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let workers = std::env::var("M7S_DISPATCHER_WORKERS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     m7s_rs::dispatcher::init_pool(workers);
     if let Ok(v) = std::env::var("M7S_WASM_HOT_RELOAD") {
         m7s_rs::wasm_plugin::start_watcher(v.parse().unwrap_or(5));
@@ -164,7 +167,14 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             log::error!("RTMP server stopped: {e:#}");
         }
     });
-    let mut ctx = m7s_sdk::EngineContext::new(&cfg.cluster.node_id, &format!("http://{}", cfg.server.http_bind), &format!("rtsp://{}", cfg.rtsp.bind)).with_streams(state.streams.clone()).with_events(std::sync::Arc::new(CtxEvents)).with_http(std::sync::Arc::new(m7s_rs::http_client::HttpClientImpl));
+    let mut ctx = m7s_sdk::EngineContext::new(
+        &cfg.cluster.node_id,
+        &format!("http://{}", cfg.server.http_bind),
+        &format!("rtsp://{}", cfg.rtsp.bind),
+    )
+    .with_streams(state.streams.clone())
+    .with_events(std::sync::Arc::new(CtxEvents))
+    .with_http(std::sync::Arc::new(m7s_rs::http_client::HttpClientImpl));
     if let Some(db) = m7s_rs::meta_db::global() {
         ctx = ctx.with_meta(db.clone());
     }
@@ -184,7 +194,8 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
                 log::error!("GB28181 stopped: {e:#}");
             }
         });
-        let media = tokio::net::UdpSocket::bind(format!("0.0.0.0:{}", cfg.gb28181.media_port)).await?;
+        let media =
+            tokio::net::UdpSocket::bind(format!("0.0.0.0:{}", cfg.gb28181.media_port)).await?;
         let media_state = state.clone();
         tokio::spawn(async move {
             if let Err(e) = gb28181::run_media(media, media_state).await {
@@ -267,7 +278,11 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     if m7s_rs::plugins::enabled("grpc") {
         let grpc_listener = bind_listener("0.0.0.0:50051", cfg.server.backlog)?;
         let grpc_ctx = ctx.clone();
-        let grpc_tls = if cfg.tls.enabled && cfg.tls.grpc { tls_acceptor.clone() } else { None };
+        let grpc_tls = if cfg.tls.enabled && cfg.tls.grpc {
+            tls_acceptor.clone()
+        } else {
+            None
+        };
         tokio::spawn(async move {
             let result = if let Some(acceptor) = grpc_tls {
                 grpc::run_tls_with_context(grpc_listener, grpc_ctx, acceptor).await

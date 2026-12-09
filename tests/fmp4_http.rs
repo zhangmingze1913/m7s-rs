@@ -19,13 +19,23 @@ fn fmp4_playlist_blocking_reload() {
             let port = listener.local_addr().unwrap().port();
             let streams = StreamManager::new(10);
             let stream = streams.get_or_create("live", "fm");
-            let cfg = vec![0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4, 0x68, 1, 2, 3];
+            let cfg = vec![
+                0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4,
+                0x68, 1, 2, 3,
+            ];
             stream.push(Arc::new(FlvTag::new(9, 0, cfg)));
-            stream.push(Arc::new(FlvTag::new(9, 0, vec![0x17, 1, 0, 0, 0, 0, 0, 0, 0x65, 1, 2])));
+            stream.push(Arc::new(FlvTag::new(
+                9,
+                0,
+                vec![0x17, 1, 0, 0, 0, 0, 0, 0, 0x65, 1, 2],
+            )));
             let state = AppState {
                 streams: streams.clone(),
                 cluster: Cluster::new(
-                    ClusterConfig { enabled: false, ..ClusterConfig::default() },
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
                     StreamManager::new(10),
                 ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
@@ -50,7 +60,6 @@ fn fmp4_playlist_blocking_reload() {
         });
 }
 
-
 async fn get(port: u16, path: &str) -> (u16, Vec<u8>) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     s.write_all(format!("GET {path} HTTP/1.1\r\nHost: t\r\n\r\n").as_bytes())
@@ -59,7 +68,11 @@ async fn get(port: u16, path: &str) -> (u16, Vec<u8>) {
     let mut buf = Vec::new();
     s.read_to_end(&mut buf).await.unwrap();
     let text = String::from_utf8_lossy(&buf);
-    let status = text.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let status = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     let body = buf
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
@@ -84,7 +97,13 @@ fn fmp4_audio_only() {
             stream.push(Arc::new(FlvTag::new(8, 23, vec![0xAF, 0x01, 5, 6, 7])));
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(10),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "t".to_string(),
                 api_token: String::new(),
@@ -119,12 +138,25 @@ fn fmp4_hls_part_blocking() {
             let port = listener.local_addr().unwrap().port();
             let streams = StreamManager::new(10);
             let stream = streams.get_or_create("live", "fmblock");
-            let cfg = vec![0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4, 0x68, 1, 2, 3];
+            let cfg = vec![
+                0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4,
+                0x68, 1, 2, 3,
+            ];
             stream.push(Arc::new(FlvTag::new(9, 0, cfg)));
-            stream.push(Arc::new(FlvTag::new(9, 0, vec![0x17, 1, 0, 0, 0, 0, 0, 0, 0x65, 1, 2])));
+            stream.push(Arc::new(FlvTag::new(
+                9,
+                0,
+                vec![0x17, 1, 0, 0, 0, 0, 0, 0, 0x65, 1, 2],
+            )));
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(10),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "t".to_string(),
                 api_token: String::new(),
@@ -135,7 +167,11 @@ fn fmp4_hls_part_blocking() {
                 get(port, "/fmp4/live/fmblock/index.m3u8?_HLS_msn=1&_HLS_part=0").await
             });
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-            stream.push(Arc::new(FlvTag::new(9, 3000, vec![0x17, 1, 0, 0, 0, 0, 0, 0, 0x65, 3, 4])));
+            stream.push(Arc::new(FlvTag::new(
+                9,
+                3000,
+                vec![0x17, 1, 0, 0, 0, 0, 0, 0, 0x65, 3, 4],
+            )));
             let (status, body) = pending.await.unwrap();
             assert_eq!(status, 200);
             let text = String::from_utf8_lossy(&body);
@@ -152,7 +188,11 @@ async fn get_range(port: u16, path: &str, range: &str) -> (u16, Vec<u8>) {
     let mut buf = Vec::new();
     s.read_to_end(&mut buf).await.unwrap();
     let text = String::from_utf8_lossy(&buf);
-    let status = text.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let status = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     let body = buf
         .windows(4)
         .position(|w| w == b"\r\n\r\n")

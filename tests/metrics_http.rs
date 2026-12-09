@@ -23,7 +23,10 @@ fn metrics_expose_streams_and_dropped() {
             let state = AppState {
                 streams: streams.clone(),
                 cluster: Cluster::new(
-                    ClusterConfig { enabled: false, ..ClusterConfig::default() },
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
                     StreamManager::new(10),
                 ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
@@ -36,8 +39,14 @@ fn metrics_expose_streams_and_dropped() {
             assert_eq!(status, 200);
             let text = String::from_utf8_lossy(&body);
             assert!(text.contains("m7s_streams 1"), "{text}");
-            assert!(text.contains("m7s_stream_bytes{key=\"live/metrics\"}"), "{text}");
-            assert!(text.contains("m7s_stream_subscribers{key=\"live/metrics\"}"), "{text}");
+            assert!(
+                text.contains("m7s_stream_bytes{key=\"live/metrics\"}"),
+                "{text}"
+            );
+            assert!(
+                text.contains("m7s_stream_subscribers{key=\"live/metrics\"}"),
+                "{text}"
+            );
             assert!(text.contains("m7s_dispatch_dropped_total"), "{text}");
             assert!(text.contains("m7s_active_connections"), "{text}");
             assert!(text.contains("m7s_max_connections"), "{text}");

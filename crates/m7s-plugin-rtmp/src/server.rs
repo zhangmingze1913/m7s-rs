@@ -8,10 +8,10 @@ use tokio::net::TcpListener;
 
 use tokio_rustls::TlsAcceptor;
 
-use m7s_codec::FlvTag;
-use m7s_sdk::{StreamApi, TagStream};
 use crate::amf0::{self, Amf0};
 use crate::chunk::{self, ChunkReader, ChunkWriter, RtmpMessage};
+use m7s_codec::FlvTag;
+use m7s_sdk::{StreamApi, TagStream};
 
 pub async fn run(
     listener: TcpListener,
@@ -193,7 +193,9 @@ where
                             bail!("stream seat limit exceeded");
                         };
                         publishing = Some(stream);
-                        if let Some(recorder) = &recorder { recorder.ensure(&app, &name); }
+                        if let Some(recorder) = &recorder {
+                            recorder.ensure(&app, &name);
+                        }
                         write_on_status(
                             &mut out,
                             &mut writer,
@@ -399,7 +401,12 @@ fn signed_publish_ok(app: &str, name: &str, query: &str) -> bool {
     let Ok(expire) = u64::from_str_radix(expire, 16) else {
         return false;
     };
-    if expire < std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) {
+    if expire
+        < std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    {
         return false;
     }
     use md5::{Digest, Md5};

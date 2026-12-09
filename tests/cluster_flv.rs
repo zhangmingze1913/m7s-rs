@@ -90,7 +90,9 @@ fn edge_pulls_flv_from_origin() {
             if tokio::time::Instant::now() >= deadline {
                 break;
             }
-            let n = match tokio::time::timeout(Duration::from_millis(500), client.read(&mut chunk)).await {
+            let n = match tokio::time::timeout(Duration::from_millis(500), client.read(&mut chunk))
+                .await
+            {
                 Ok(Ok(n)) => n,
                 _ => continue,
             };

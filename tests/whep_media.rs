@@ -2,8 +2,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use m7s_rs::stream::StreamManager;
 use m7s_plugin_webrtc::whep;
+use m7s_rs::stream::StreamManager;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use webrtc::api::APIBuilder;
@@ -12,13 +12,14 @@ use webrtc::api::media_engine::MediaEngine;
 use webrtc::api::setting_engine::SettingEngine;
 use webrtc::interceptor::registry::Registry;
 use webrtc::peer_connection::configuration::RTCConfiguration;
+use webrtc::rtp_transceiver::RTCRtpTransceiverInit;
 use webrtc::rtp_transceiver::rtp_codec::RTPCodecType;
 use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection;
-use webrtc::rtp_transceiver::RTCRtpTransceiverInit;
 
 #[test]
 fn whep_media_plane() {
-    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).try_init();
+    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
+        .try_init();
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

@@ -19,11 +19,7 @@ fn hls_jobs() -> &'static Mutex<std::collections::HashMap<u64, Arc<AtomicBool>>>
 }
 
 /// Start an incremental HLS recorder; returns a job id.
-pub fn start_hls(
-    hls: Arc<crate::hls::HlsManager>,
-    app: String,
-    name: String,
-) -> u64 {
+pub fn start_hls(hls: Arc<crate::hls::HlsManager>, app: String, name: String) -> u64 {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let stop = Arc::new(AtomicBool::new(false));
     hls_jobs()
@@ -45,11 +41,14 @@ pub fn start_hls(
                 if !seen.insert(seg.seq) {
                     continue;
                 }
-                let _ = std::fs::write(dir.join(format!("seg-{}.ts", seg.seq)), seg.data.as_slice());
+                let _ =
+                    std::fs::write(dir.join(format!("seg-{}.ts", seg.seq)), seg.data.as_slice());
                 durations.insert(seg.seq, seg.duration);
                 total_ms += (seg.duration * 1000.0) as u64;
             }
-            let mut playlist = String::from("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:8\n#EXT-X-MEDIA-SEQUENCE:0\n");
+            let mut playlist = String::from(
+                "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:8\n#EXT-X-MEDIA-SEQUENCE:0\n",
+            );
             let mut seqs: Vec<_> = durations.keys().copied().collect();
             seqs.sort_unstable();
             for seq in &seqs {
@@ -59,7 +58,12 @@ pub fn start_hls(
             let _ = std::fs::write(dir.join("index.m3u8"), playlist);
         }
         let size = std::fs::read_dir(&dir)
-            .map(|rd| rd.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum())
+            .map(|rd| {
+                rd.flatten()
+                    .filter_map(|e| e.metadata().ok())
+                    .map(|m| m.len())
+                    .sum()
+            })
             .unwrap_or(0);
         if let Some(db) = crate::meta_db::global() {
             let _ = db.insert_record(
@@ -105,10 +109,7 @@ pub fn start_mp4box(
         .insert(id, stop.clone());
     tokio::spawn(async move {
         let _ = record_mp4_box_until(&streams, &app, &name, secs, Some(stop)).await;
-        jobs()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&id);
+        jobs().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     });
     id
 }
@@ -127,10 +128,7 @@ pub fn start_flv(
         .insert(id, stop.clone());
     tokio::spawn(async move {
         let _ = record_flv_until(&streams, &app, &name, secs, Some(stop)).await;
-        jobs()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&id);
+        jobs().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     });
     id
 }
@@ -157,14 +155,18 @@ pub fn start_fmp4(
                 let end = crate::time::now_ms() as u64;
                 let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                 if let Some(db) = crate::meta_db::global() {
-                    let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "fmp4", start, end, size);
+                    let _ = db.insert_record(
+                        &format!("{app}/{name}"),
+                        &path.display().to_string(),
+                        "fmp4",
+                        start,
+                        end,
+                        size,
+                    );
                 }
             }
         }
-        jobs()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&id);
+        jobs().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     });
     id
 }
@@ -192,7 +194,10 @@ fn pack_write(tags: &[crate::flv::SharedTag], app: &str, name: &str) -> Result<P
     } else {
         return Err("no audio/video keyframe".to_string());
     };
-    let path = PathBuf::from(format!("data/mp4/{app}_{name}_{}.mp4", crate::time::now_ms()));
+    let path = PathBuf::from(format!(
+        "data/mp4/{app}_{name}_{}.mp4",
+        crate::time::now_ms()
+    ));
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -208,7 +213,9 @@ async fn record_segmented(
     stop: Arc<AtomicBool>,
 ) -> Result<(), String> {
     use tokio::time::{Duration, Instant, timeout};
-    let stream = streams.get(app, name).ok_or_else(|| "stream not found".to_string())?;
+    let stream = streams
+        .get(app, name)
+        .ok_or_else(|| "stream not found".to_string())?;
     let (cache, mut rx) = stream.subscribe();
     let mut tags = cache;
     let deadline = Instant::now() + Duration::from_secs(secs.clamp(1, 3600) as u64);
@@ -221,17 +228,29 @@ async fn record_segmented(
         }
         match timeout(Duration::from_millis(200), rx.recv()).await {
             Ok(Ok(tag)) => {
-                let key = tag.tag_type == 9 && tag.data.len() > 5 && tag.data[1] == 1 && tag.data[0] >> 4 == 1;
+                let key = tag.tag_type == 9
+                    && tag.data.len() > 5
+                    && tag.data[1] == 1
+                    && tag.data[0] >> 4 == 1;
                 if key && Instant::now() >= next_flush {
                     if let Ok(path) = pack_write(&tags, app, name) {
                         let end = crate::time::now_ms() as u64;
                         let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                         if let Some(db) = crate::meta_db::global() {
-                            let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "fmp4", seg_start, end, size);
+                            let _ = db.insert_record(
+                                &format!("{app}/{name}"),
+                                &path.display().to_string(),
+                                "fmp4",
+                                seg_start,
+                                end,
+                                size,
+                            );
                         }
                         written += 1;
                     }
-                    tags.retain(|t| (t.tag_type == 9 || t.tag_type == 8) && t.data.len() > 1 && t.data[1] == 0);
+                    tags.retain(|t| {
+                        (t.tag_type == 9 || t.tag_type == 8) && t.data.len() > 1 && t.data[1] == 0
+                    });
                     seg_start = crate::time::now_ms() as u64;
                     next_flush = Instant::now() + Duration::from_secs(2);
                 }
@@ -246,7 +265,14 @@ async fn record_segmented(
             let end = crate::time::now_ms() as u64;
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             if let Some(db) = crate::meta_db::global() {
-                let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "fmp4", seg_start, end, size);
+                let _ = db.insert_record(
+                    &format!("{app}/{name}"),
+                    &path.display().to_string(),
+                    "fmp4",
+                    seg_start,
+                    end,
+                    size,
+                );
             }
         }
     }
@@ -289,7 +315,9 @@ pub async fn record_event(
     post_secs: u32,
 ) -> Result<PathBuf, String> {
     use tokio::time::{Duration, Instant, timeout};
-    let stream = streams.get(app, name).ok_or_else(|| "stream not found".to_string())?;
+    let stream = streams
+        .get(app, name)
+        .ok_or_else(|| "stream not found".to_string())?;
     let mut tags = stream.cache_snapshot_all();
     if tags.is_empty() {
         return Err("no cached tags".to_string());
@@ -315,7 +343,14 @@ pub async fn record_event(
     let end = crate::time::now_ms() as u64;
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     if let Some(db) = crate::meta_db::global() {
-        let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "event", start, end, size);
+        let _ = db.insert_record(
+            &format!("{app}/{name}"),
+            &path.display().to_string(),
+            "event",
+            start,
+            end,
+            size,
+        );
     }
     Ok(path)
 }
@@ -339,14 +374,20 @@ pub async fn record_flv_until(
 ) -> Result<PathBuf, String> {
     use std::io::Write;
     use tokio::time::{Duration, Instant, timeout};
-    let stream = streams.get(app, name).ok_or_else(|| "stream not found".to_string())?;
+    let stream = streams
+        .get(app, name)
+        .ok_or_else(|| "stream not found".to_string())?;
     let (cache, mut rx) = stream.subscribe();
-    let path = PathBuf::from(format!("data/flv/{app}_{name}_{}.flv", crate::time::now_ms()));
+    let path = PathBuf::from(format!(
+        "data/flv/{app}_{name}_{}.flv",
+        crate::time::now_ms()
+    ));
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let mut file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
-    file.write_all(&crate::flv::flv_header(true, true)).map_err(|e| e.to_string())?;
+    file.write_all(&crate::flv::flv_header(true, true))
+        .map_err(|e| e.to_string())?;
     for tag in &cache {
         file.write_all(&tag.to_bytes()).map_err(|e| e.to_string())?;
     }
@@ -411,7 +452,9 @@ pub async fn record_hls(
     if streams.get(app, name).is_none() {
         return Err("stream not found".to_string());
     }
-    let stream = hls.ensure(app, name).ok_or_else(|| "HLS disabled".to_string())?;
+    let stream = hls
+        .ensure(app, name)
+        .ok_or_else(|| "HLS disabled".to_string())?;
     tokio::time::sleep(std::time::Duration::from_secs(secs.clamp(1, 300) as u64)).await;
     let segments = stream.segments();
     if segments.is_empty() {
@@ -419,16 +462,27 @@ pub async fn record_hls(
     }
     let dir = PathBuf::from(format!("data/hls/{app}_{name}_{}", crate::time::now_ms()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let mut playlist = String::from("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:8\n#EXT-X-MEDIA-SEQUENCE:0\n");
+    let mut playlist = String::from(
+        "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:8\n#EXT-X-MEDIA-SEQUENCE:0\n",
+    );
     for seg in &segments {
-        std::fs::write(dir.join(format!("seg-{}.ts", seg.seq)), seg.data.as_slice()).map_err(|e| e.to_string())?;
-        playlist.push_str(&format!("#EXTINF:{:.3},\nseg-{}.ts\n", seg.duration, seg.seq));
+        std::fs::write(dir.join(format!("seg-{}.ts", seg.seq)), seg.data.as_slice())
+            .map_err(|e| e.to_string())?;
+        playlist.push_str(&format!(
+            "#EXTINF:{:.3},\nseg-{}.ts\n",
+            seg.duration, seg.seq
+        ));
     }
     playlist.push_str("#EXT-X-ENDLIST\n");
     std::fs::write(dir.join("index.m3u8"), playlist).map_err(|e| e.to_string())?;
     if let Some(db) = crate::meta_db::global() {
         let size = std::fs::read_dir(&dir)
-            .map(|rd| rd.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum())
+            .map(|rd| {
+                rd.flatten()
+                    .filter_map(|e| e.metadata().ok())
+                    .map(|m| m.len())
+                    .sum()
+            })
             .unwrap_or(0);
         let _ = db.insert_record(
             &format!("{app}/{name}"),
@@ -501,7 +555,10 @@ fn sps_dimensions(sps: &[u8]) -> Option<(u16, u16)> {
     r.bits(8)?;
     r.bits(8)?;
     r.ue()?;
-    if matches!(profile, 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135) {
+    if matches!(
+        profile,
+        100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135
+    ) {
         let chroma = r.ue()?;
         if chroma == 3 {
             r.bit()?;
@@ -556,7 +613,8 @@ fn sps_dimensions(sps: &[u8]) -> Option<(u16, u16)> {
         crop_b = r.ue()?;
     }
     let width = (w_mbs * 16).saturating_sub((crop_l + crop_r) * 2) as u16;
-    let height = ((2 - frame_only) * h_map * 16).saturating_sub((crop_t + crop_b) * 2 * (2 - frame_only)) as u16;
+    let height = ((2 - frame_only) * h_map * 16)
+        .saturating_sub((crop_t + crop_b) * 2 * (2 - frame_only)) as u16;
     if width == 0 || height == 0 {
         None
     } else {
@@ -583,7 +641,9 @@ pub async fn record_mp4_box_until(
 ) -> Result<PathBuf, String> {
     use mp4::{AvcConfig, Mp4Config, Mp4Sample, Mp4Writer, TrackConfig};
     use tokio::time::{Duration, Instant, timeout};
-    let stream = streams.get(app, name).ok_or_else(|| "stream not found".to_string())?;
+    let stream = streams
+        .get(app, name)
+        .ok_or_else(|| "stream not found".to_string())?;
     let (cache, mut rx) = stream.subscribe();
     let mut tags = cache;
     let deadline = Instant::now() + Duration::from_secs(secs.clamp(1, 300) as u64);
@@ -600,31 +660,58 @@ pub async fn record_mp4_box_until(
     stream.leave();
     let plain: Vec<crate::flv::FlvTag> = tags.iter().map(|t| (**t).clone()).collect();
     if let Some(out) = crate::fmp4::pack_mp4_hevc(&plain) {
-        let path = PathBuf::from(format!("data/mp4/{app}_{name}_{}.mp4", crate::time::now_ms()));
+        let path = PathBuf::from(format!(
+            "data/mp4/{app}_{name}_{}.mp4",
+            crate::time::now_ms()
+        ));
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         std::fs::write(&path, &out).map_err(|e| e.to_string())?;
         let end = crate::time::now_ms() as u64;
         if let Some(db) = crate::meta_db::global() {
-            let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "mp4", end - secs as u64 * 1000, end, out.len() as u64);
+            let _ = db.insert_record(
+                &format!("{app}/{name}"),
+                &path.display().to_string(),
+                "mp4",
+                end - secs as u64 * 1000,
+                end,
+                out.len() as u64,
+            );
         }
         return Ok(path);
     }
-    if let Some(out) = crate::fmp4::pack_mp4_av1(&plain).or_else(|| crate::fmp4::pack_mp4_vp9(&plain)) {
-        let path = PathBuf::from(format!("data/mp4/{app}_{name}_{}.mp4", crate::time::now_ms()));
+    if let Some(out) =
+        crate::fmp4::pack_mp4_av1(&plain).or_else(|| crate::fmp4::pack_mp4_vp9(&plain))
+    {
+        let path = PathBuf::from(format!(
+            "data/mp4/{app}_{name}_{}.mp4",
+            crate::time::now_ms()
+        ));
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         std::fs::write(&path, &out).map_err(|e| e.to_string())?;
         let end = crate::time::now_ms() as u64;
         if let Some(db) = crate::meta_db::global() {
-            let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "mp4", end - secs as u64 * 1000, end, out.len() as u64);
+            let _ = db.insert_record(
+                &format!("{app}/{name}"),
+                &path.display().to_string(),
+                "mp4",
+                end - secs as u64 * 1000,
+                end,
+                out.len() as u64,
+            );
         }
         return Ok(path);
     }
-    let cfg_tag = tags.iter().find(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 0).cloned();
-    let Some(cfg_tag) = cfg_tag else { return Err("no AVC config".to_string()) };
+    let cfg_tag = tags
+        .iter()
+        .find(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 0)
+        .cloned();
+    let Some(cfg_tag) = cfg_tag else {
+        return Err("no AVC config".to_string());
+    };
     let cfg = &cfg_tag.data[5..];
     if cfg.len() < 8 {
         return Err("bad AVC config".to_string());
@@ -639,7 +726,10 @@ pub async fn record_mp4_box_until(
         return Err("bad PPS".to_string());
     }
     let pps = cfg[8 + sps_len + 3..8 + sps_len + 3 + pps_len].to_vec();
-    let path = PathBuf::from(format!("data/mp4/{app}_{name}_{}.mp4", crate::time::now_ms()));
+    let path = PathBuf::from(format!(
+        "data/mp4/{app}_{name}_{}.mp4",
+        crate::time::now_ms()
+    ));
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -647,15 +737,28 @@ pub async fn record_mp4_box_until(
     let config = Mp4Config {
         major_brand: "isom".parse().map_err(|_| "brand".to_string())?,
         minor_version: 512,
-        compatible_brands: vec!["isom".parse().unwrap(), "avc1".parse().unwrap(), "mp41".parse().unwrap()],
+        compatible_brands: vec![
+            "isom".parse().unwrap(),
+            "avc1".parse().unwrap(),
+            "mp41".parse().unwrap(),
+        ],
         timescale: 1000,
     };
-    let mut writer = Mp4Writer::write_start(std::io::BufWriter::new(file), &config).map_err(|e| e.to_string())?;
+    let mut writer = Mp4Writer::write_start(std::io::BufWriter::new(file), &config)
+        .map_err(|e| e.to_string())?;
     let (width, height) = sps_dimensions(&sps).unwrap_or((320, 240));
     writer
-        .add_track(&TrackConfig::from(AvcConfig { width, height, seq_param_set: sps, pic_param_set: pps }))
+        .add_track(&TrackConfig::from(AvcConfig {
+            width,
+            height,
+            seq_param_set: sps,
+            pic_param_set: pps,
+        }))
         .map_err(|e| e.to_string())?;
-    let audio_cfg = tags.iter().find(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 0).cloned();
+    let audio_cfg = tags
+        .iter()
+        .find(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 0)
+        .cloned();
     let audio_track = if let Some(cfg) = audio_cfg {
         let asc = &cfg.data[2..];
         if asc.len() >= 2 {
@@ -689,9 +792,15 @@ pub async fn record_mp4_box_until(
     } else {
         false
     };
-    let video: Vec<_> = tags.iter().filter(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 1).collect();
+    let video: Vec<_> = tags
+        .iter()
+        .filter(|t| t.tag_type == 9 && t.data.len() > 5 && t.data[1] == 1)
+        .collect();
     for (i, tag) in video.iter().enumerate() {
-        let next = video.get(i + 1).map(|t| t.timestamp).unwrap_or(tag.timestamp + 40);
+        let next = video
+            .get(i + 1)
+            .map(|t| t.timestamp)
+            .unwrap_or(tag.timestamp + 40);
         let duration = next.saturating_sub(tag.timestamp).max(1);
         writer
             .write_sample(
@@ -707,9 +816,15 @@ pub async fn record_mp4_box_until(
             .map_err(|e| e.to_string())?;
     }
     if audio_track {
-        let audio: Vec<_> = tags.iter().filter(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 1).collect();
+        let audio: Vec<_> = tags
+            .iter()
+            .filter(|t| t.tag_type == 8 && t.data.len() > 2 && t.data[1] == 1)
+            .collect();
         for (i, tag) in audio.iter().enumerate() {
-            let next = audio.get(i + 1).map(|t| t.timestamp).unwrap_or(tag.timestamp + 21);
+            let next = audio
+                .get(i + 1)
+                .map(|t| t.timestamp)
+                .unwrap_or(tag.timestamp + 21);
             let duration = next.saturating_sub(tag.timestamp).max(1);
             writer
                 .write_sample(
@@ -732,7 +847,14 @@ pub async fn record_mp4_box_until(
     let end = crate::time::now_ms() as u64;
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     if let Some(db) = crate::meta_db::global() {
-        let _ = db.insert_record(&format!("{app}/{name}"), &path.display().to_string(), "mp4", end - secs as u64 * 1000, end, size);
+        let _ = db.insert_record(
+            &format!("{app}/{name}"),
+            &path.display().to_string(),
+            "mp4",
+            end - secs as u64 * 1000,
+            end,
+            size,
+        );
     }
     Ok(path)
 }
@@ -797,7 +919,10 @@ pub async fn record_fmp4_until(
     if out.is_empty() {
         return Err("empty fmp4".to_string());
     }
-    let path = PathBuf::from(format!("data/mp4/{app}_{name}_{}.mp4", crate::time::now_ms()));
+    let path = PathBuf::from(format!(
+        "data/mp4/{app}_{name}_{}.mp4",
+        crate::time::now_ms()
+    ));
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -810,7 +935,9 @@ mod sps_tests {
     use super::sps_dimensions;
     #[test]
     fn parses_baseline_sps() {
-        let sps = [0x67u8, 0x42, 0x00, 0x1e, 0x95, 0xa8, 0x28, 0x0f, 0x00, 0x44, 0xfc, 0xb8, 0x08];
+        let sps = [
+            0x67u8, 0x42, 0x00, 0x1e, 0x95, 0xa8, 0x28, 0x0f, 0x00, 0x44, 0xfc, 0xb8, 0x08,
+        ];
         let (w, h) = sps_dimensions(&sps).expect("dims");
         assert!(w > 0 && h > 0);
     }

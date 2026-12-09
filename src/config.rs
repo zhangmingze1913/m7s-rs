@@ -269,4 +269,3 @@ mod tests {
         assert!(cfg.validate().is_err());
     }
 }
-

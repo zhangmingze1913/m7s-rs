@@ -21,7 +21,13 @@ fn hls_master_lists_variants() {
             streams.get_or_create("live", "other_9999");
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(10),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "hls".to_string(),
                 api_token: String::new(),
@@ -50,7 +56,11 @@ async fn get(port: u16, path: &str) -> (u16, Vec<u8>) {
     let mut buf = Vec::new();
     s.read_to_end(&mut buf).await.unwrap();
     let text = String::from_utf8_lossy(&buf);
-    let status = text.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let status = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     let body = buf
         .windows(4)
         .position(|w| w == b"\r\n\r\n")

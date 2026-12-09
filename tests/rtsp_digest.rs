@@ -61,9 +61,7 @@ fn rtsp_digest_auth() {
 }
 
 async fn request(socket: &mut TcpStream, method: &str, extra: &str) -> String {
-    let req = format!(
-        "{method} rtsp://127.0.0.1/live/auth RTSP/1.0\r\nCSeq: 1\r\n{extra}\r\n"
-    );
+    let req = format!("{method} rtsp://127.0.0.1/live/auth RTSP/1.0\r\nCSeq: 1\r\n{extra}\r\n");
     socket.write_all(req.as_bytes()).await.unwrap();
     let mut buf = [0u8; 8192];
     let n = socket.read(&mut buf).await.unwrap();

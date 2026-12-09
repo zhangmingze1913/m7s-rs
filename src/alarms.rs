@@ -119,7 +119,13 @@ pub fn list_rules() -> Vec<AlarmRule> {
         .collect()
 }
 
-pub fn add_rule(stream: &str, metric: &str, threshold: f64, duration_secs: u64, severity: &str) -> AlarmRule {
+pub fn add_rule(
+    stream: &str,
+    metric: &str,
+    threshold: f64,
+    duration_secs: u64,
+    severity: &str,
+) -> AlarmRule {
     let mut rule = AlarmRule {
         id: NEXT_RULE_ID.fetch_add(1, Ordering::Relaxed),
         stream: stream.to_string(),
@@ -129,17 +135,22 @@ pub fn add_rule(stream: &str, metric: &str, threshold: f64, duration_secs: u64, 
         severity: severity.to_string(),
     };
     if let Some(db) = crate::meta_db::global() {
-        if let Ok(id) = db.insert_alarm_rule(stream, metric, threshold, duration_secs.max(1), severity) {
+        if let Ok(id) =
+            db.insert_alarm_rule(stream, metric, threshold, duration_secs.max(1), severity)
+        {
             rule.id = id as u64;
         }
     }
-    rules().lock().unwrap_or_else(|e| e.into_inner()).push(RuleState {
-        rule: rule.clone(),
-        prev_bytes: 0,
-        prev_time: 0,
-        low_since: None,
-        triggered: false,
-    });
+    rules()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(RuleState {
+            rule: rule.clone(),
+            prev_bytes: 0,
+            prev_time: 0,
+            low_since: None,
+            triggered: false,
+        });
     rule
 }
 
@@ -155,8 +166,12 @@ pub fn delete_rule(id: u64) -> bool {
 
 /// Load persisted alarm rules from SQLite at startup.
 pub fn restore() {
-    let Some(db) = crate::meta_db::global() else { return; };
-    let Ok(rows) = db.list_alarm_rules() else { return; };
+    let Some(db) = crate::meta_db::global() else {
+        return;
+    };
+    let Ok(rows) = db.list_alarm_rules() else {
+        return;
+    };
     let mut list = rules().lock().unwrap_or_else(|e| e.into_inner());
     for (id, stream, metric, threshold, duration, severity) in rows {
         if list.iter().any(|s| s.rule.id == id as u64) {
@@ -196,7 +211,9 @@ fn evaluate(streams: &std::sync::Arc<crate::stream::StreamManager>) {
     let list = streams.list();
     let mut guard = rules().lock().unwrap_or_else(|e| e.into_inner());
     for state in guard.iter_mut() {
-        let entry = list.iter().find(|s| s["key"].as_str() == Some(state.rule.stream.as_str()));
+        let entry = list
+            .iter()
+            .find(|s| s["key"].as_str() == Some(state.rule.stream.as_str()));
         let value = if state.rule.metric == "online" {
             if entry.is_some() { 1.0 } else { 0.0 }
         } else {
@@ -229,18 +246,29 @@ fn evaluate(streams: &std::sync::Arc<crate::stream::StreamManager>) {
                 add(
                     "low_threshold",
                     &state.rule.severity,
-                    &format!("{} {} {:.2} < {:.2}", state.rule.stream, state.rule.metric, value, state.rule.threshold),
+                    &format!(
+                        "{} {} {:.2} < {:.2}",
+                        state.rule.stream, state.rule.metric, value, state.rule.threshold
+                    ),
                     &state.rule.stream,
                 );
                 if std::env::var("M7S_EVENT_RECORD_ON_ALARM").as_deref() == Ok("1") {
                     if let Some((app, name)) = state.rule.stream.split_once('/') {
-                        let pre = std::env::var("M7S_EVENT_RECORD_PRE").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(5);
-                        let post = std::env::var("M7S_EVENT_RECORD_POST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(5);
+                        let pre = std::env::var("M7S_EVENT_RECORD_PRE")
+                            .ok()
+                            .and_then(|v| v.parse::<u32>().ok())
+                            .unwrap_or(5);
+                        let post = std::env::var("M7S_EVENT_RECORD_POST")
+                            .ok()
+                            .and_then(|v| v.parse::<u32>().ok())
+                            .unwrap_or(5);
                         let streams = streams.clone();
                         let (app, name) = (app.to_string(), name.to_string());
                         tokio::spawn(async move {
                             for attempt in 0..5 {
-                                match crate::mp4::record_event(&streams, &app, &name, pre, post).await {
+                                match crate::mp4::record_event(&streams, &app, &name, pre, post)
+                                    .await
+                                {
                                     Ok(_) => {
                                         log::info!("auto event recorded {app}/{name}");
                                         break;

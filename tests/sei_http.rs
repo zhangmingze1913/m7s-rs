@@ -20,10 +20,20 @@ fn sei_http_inserts_user_data() {
             let port = listener.local_addr().unwrap().port();
             let streams = StreamManager::new(5);
             let stream = streams.get_or_create("live", "sei");
-            stream.push(Arc::new(FlvTag::new(9, 0, vec![0x17, 0, 0, 0, 0, 1, 0x42, 1, 2, 3])));
+            stream.push(Arc::new(FlvTag::new(
+                9,
+                0,
+                vec![0x17, 0, 0, 0, 0, 1, 0x42, 1, 2, 3],
+            )));
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(5)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(5),
+                ),
                 hls: HlsManager::new(streams.clone(), HlsConfig::default()),
                 node_id: "sei".to_string(),
                 api_token: String::new(),

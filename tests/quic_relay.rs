@@ -6,7 +6,8 @@ use m7s_rs::stream::StreamManager;
 
 #[test]
 fn quic_relay_delivers_flv_tags() {
-    let cfg_path = std::env::temp_dir().join(format!("m7s-quic-toggle-{}.json", std::process::id()));
+    let cfg_path =
+        std::env::temp_dir().join(format!("m7s-quic-toggle-{}.json", std::process::id()));
     unsafe { std::env::set_var("M7S_PLUGIN_CONFIG", &cfg_path) };
     std::fs::write(&cfg_path, b"[]").unwrap();
     tokio::runtime::Builder::new_current_thread()
@@ -21,9 +22,8 @@ fn quic_relay_delivers_flv_tags() {
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
 
             let mut roots = rustls::RootCertStore::empty();
-            let mut ca = std::io::BufReader::new(
-                std::fs::File::open("tests/fixtures/ca.pem").unwrap(),
-            );
+            let mut ca =
+                std::io::BufReader::new(std::fs::File::open("tests/fixtures/ca.pem").unwrap());
             for cert in rustls_pemfile::certs(&mut ca) {
                 roots.add(cert.unwrap()).unwrap();
             }

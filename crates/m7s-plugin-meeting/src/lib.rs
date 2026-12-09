@@ -8,25 +8,44 @@ pub struct Meeting {
     hands: HashSet<(String, String)>,
 }
 impl Meeting {
-    pub fn join(&mut self, room: &str, user: &str) { self.rooms.entry(room.into()).or_default().insert(user.into()); }
+    pub fn join(&mut self, room: &str, user: &str) {
+        self.rooms
+            .entry(room.into())
+            .or_default()
+            .insert(user.into());
+    }
     pub fn leave(&mut self, room: &str, user: &str) {
-        if let Some(r)=self.rooms.get_mut(room) { r.remove(user); }
+        if let Some(r) = self.rooms.get_mut(room) {
+            r.remove(user);
+        }
         self.publishing.remove(&(room.into(), user.into()));
     }
     pub fn publish(&mut self, room: &str, user: &str, on: bool) {
-        let k=(room.into(), user.into());
-        if on { self.publishing.insert(k); } else { self.publishing.remove(&k); }
+        let k = (room.into(), user.into());
+        if on {
+            self.publishing.insert(k);
+        } else {
+            self.publishing.remove(&k);
+        }
     }
     pub fn set_muted(&mut self, room: &str, user: &str, muted: bool) {
         let k = (room.to_string(), user.to_string());
-        if muted { self.muted.insert(k); } else { self.muted.remove(&k); }
+        if muted {
+            self.muted.insert(k);
+        } else {
+            self.muted.remove(&k);
+        }
     }
     pub fn is_muted(&self, room: &str, user: &str) -> bool {
         self.muted.contains(&(room.to_string(), user.to_string()))
     }
     pub fn raise_hand(&mut self, room: &str, user: &str, up: bool) {
         let k = (room.to_string(), user.to_string());
-        if up { self.hands.insert(k); } else { self.hands.remove(&k); }
+        if up {
+            self.hands.insert(k);
+        } else {
+            self.hands.remove(&k);
+        }
     }
     pub fn hands(&self, room: &str) -> usize {
         self.hands.iter().filter(|(r, _)| r == room).count()
@@ -36,10 +55,26 @@ impl Meeting {
         self.muted.remove(&(room.to_string(), user.to_string()));
         self.hands.remove(&(room.to_string(), user.to_string()));
     }
-    pub fn members(&self, room: &str) -> usize { self.rooms.get(room).map(|r| r.len()).unwrap_or(0) }
-    pub fn publishers(&self, room: &str) -> usize { self.publishing.iter().filter(|(r,_)| r==room).count() }
+    pub fn members(&self, room: &str) -> usize {
+        self.rooms.get(room).map(|r| r.len()).unwrap_or(0)
+    }
+    pub fn publishers(&self, room: &str) -> usize {
+        self.publishing.iter().filter(|(r, _)| r == room).count()
+    }
 }
-#[cfg(test)] mod tests { use super::*; #[test] fn publish() { let mut m=Meeting::default(); m.join("r","a"); m.publish("r","a",true); assert_eq!(m.publishers("r"),1); m.leave("r","a"); assert_eq!(m.publishers("r"),0); } }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn publish() {
+        let mut m = Meeting::default();
+        m.join("r", "a");
+        m.publish("r", "a", true);
+        assert_eq!(m.publishers("r"), 1);
+        m.leave("r", "a");
+        assert_eq!(m.publishers("r"), 0);
+    }
+}
 
 static MEETING: std::sync::OnceLock<std::sync::Mutex<Meeting>> = std::sync::OnceLock::new();
 
@@ -48,23 +83,45 @@ fn meeting() -> &'static std::sync::Mutex<Meeting> {
 }
 
 pub fn join_room(room: &str, user: &str) {
-    meeting().lock().unwrap_or_else(|e| e.into_inner()).join(room, user);
+    meeting()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .join(room, user);
 }
 pub fn leave_room(room: &str, user: &str) {
-    meeting().lock().unwrap_or_else(|e| e.into_inner()).leave(room, user);
+    meeting()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .leave(room, user);
 }
 pub fn publish(room: &str, user: &str, on: bool) {
-    meeting().lock().unwrap_or_else(|e| e.into_inner()).publish(room, user, on);
+    meeting()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish(room, user, on);
 }
 pub fn room_names() -> Vec<String> {
-    meeting().lock().unwrap_or_else(|e| e.into_inner()).rooms.iter().filter(|(_, v)| !v.is_empty()).map(|(k, _)| k.clone()).collect()
+    meeting()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .rooms
+        .iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, _)| k.clone())
+        .collect()
 }
 
 pub fn members(room: &str) -> usize {
-    meeting().lock().unwrap_or_else(|e| e.into_inner()).members(room)
+    meeting()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .members(room)
 }
 pub fn publishers(room: &str) -> usize {
-    meeting().lock().unwrap_or_else(|e| e.into_inner()).publishers(room)
+    meeting()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publishers(room)
 }
 
 #[cfg(test)]
@@ -81,18 +138,26 @@ mod api_tests {
     }
 }
 
-static STREAMS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::OnceLock::new();
+static STREAMS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::OnceLock::new();
 
 fn streams() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
     STREAMS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
 pub fn set_stream(room: &str, stream: &str) {
-    streams().lock().unwrap_or_else(|e| e.into_inner()).insert(room.to_string(), stream.to_string());
+    streams()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(room.to_string(), stream.to_string());
 }
 
 pub fn stream_for(room: &str) -> Option<String> {
-    streams().lock().unwrap_or_else(|e| e.into_inner()).get(room).cloned()
+    streams()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(room)
+        .cloned()
 }
 
 #[cfg(test)]
@@ -107,22 +172,43 @@ mod map_tests {
 }
 
 pub fn set_muted(room: &str, user: &str, muted: bool) {
-    meeting().lock().unwrap_or_else(|e| e.into_inner()).set_muted(room, user, muted);
+    meeting()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_muted(room, user, muted);
 }
 pub fn muted_count(room: &str) -> usize {
-    meeting().lock().unwrap_or_else(|e| e.into_inner()).muted.iter().filter(|(r, _)| r == room).count()
+    meeting()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .muted
+        .iter()
+        .filter(|(r, _)| r == room)
+        .count()
 }
 pub fn is_muted(room: &str, user: &str) -> bool {
-    meeting().lock().unwrap_or_else(|e| e.into_inner()).is_muted(room, user)
+    meeting()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_muted(room, user)
 }
 pub fn raise_hand(room: &str, user: &str, up: bool) {
-    meeting().lock().unwrap_or_else(|e| e.into_inner()).raise_hand(room, user, up);
+    meeting()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .raise_hand(room, user, up);
 }
 pub fn hands(room: &str) -> usize {
-    meeting().lock().unwrap_or_else(|e| e.into_inner()).hands(room)
+    meeting()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .hands(room)
 }
 pub fn kick(room: &str, user: &str) {
-    meeting().lock().unwrap_or_else(|e| e.into_inner()).kick(room, user);
+    meeting()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .kick(room, user);
 }
 
 #[cfg(test)]

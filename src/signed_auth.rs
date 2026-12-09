@@ -31,11 +31,15 @@ pub fn check(key: &str, stream_path: &str, expire_hex: &str, secret: &str) -> bo
 
 /// `None` when subscribe auth is disabled.
 pub fn subscribe_key() -> Option<String> {
-    std::env::var("M7S_SUBSCRIBE_KEY").ok().filter(|k| !k.is_empty())
+    std::env::var("M7S_SUBSCRIBE_KEY")
+        .ok()
+        .filter(|k| !k.is_empty())
 }
 
 pub fn publish_key() -> Option<String> {
-    std::env::var("M7S_PUBLISH_KEY").ok().filter(|k| !k.is_empty())
+    std::env::var("M7S_PUBLISH_KEY")
+        .ok()
+        .filter(|k| !k.is_empty())
 }
 
 /// Parse `expire=...&secret=...` from a request target query.
@@ -59,7 +63,12 @@ mod tests {
         let secret = sign("key", "live/test", expire);
         assert_eq!(secret.len(), 32);
         assert!(check("key", "live/test", &format!("{expire:x}"), &secret));
-        assert!(!check("other", "live/test", &format!("{expire:x}"), &secret));
+        assert!(!check(
+            "other",
+            "live/test",
+            &format!("{expire:x}"),
+            &secret
+        ));
         assert!(!check("key", "live/other", &format!("{expire:x}"), &secret));
     }
 

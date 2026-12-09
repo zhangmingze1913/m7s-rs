@@ -17,10 +17,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::Mutex as AsyncMutex;
 
-use m7s_sdk::ClusterOptions;
 use m7s_codec::{FlvReader, flv_header};
+use m7s_sdk::ClusterOptions;
 use m7s_sdk::StreamApi;
-
 
 #[derive(Debug, Clone)]
 pub struct RelayInfo {
@@ -183,7 +182,12 @@ impl Cluster {
                 }
                 retries += 1;
                 idx += 1;
-                let subscribers = streams.list().iter().find(|s| s.key == relay_key).map(|s| s.subscribers).unwrap_or(0);
+                let subscribers = streams
+                    .list()
+                    .iter()
+                    .find(|s| s.key == relay_key)
+                    .map(|s| s.subscribers)
+                    .unwrap_or(0);
                 if !should_retry(subscribers, idx, origins.len(), retries) {
                     break;
                 }
@@ -200,8 +204,8 @@ impl Cluster {
     }
 
     async fn wait_for_stream(&self, app: &str, name: &str) -> bool {
-        let deadline =
-            tokio::time::Instant::now() + Duration::from_secs(self.cfg_snapshot().relay_timeout_secs.max(1));
+        let deadline = tokio::time::Instant::now()
+            + Duration::from_secs(self.cfg_snapshot().relay_timeout_secs.max(1));
         while tokio::time::Instant::now() < deadline {
             if self.streams.get(app, name).is_some() {
                 return true;
@@ -214,11 +218,8 @@ impl Cluster {
     async fn find_origins(&self, app: &str, name: &str) -> Result<Vec<String>> {
         let mut origins = Vec::new();
         for seed in &self.cfg_snapshot().seeds {
-            match tokio::time::timeout(
-                Duration::from_millis(250),
-                quic_sessions(seed, app, name),
-            )
-            .await
+            match tokio::time::timeout(Duration::from_millis(250), quic_sessions(seed, app, name))
+                .await
             {
                 Ok(Ok(urls)) if !urls.is_empty() => {
                     for url in urls {
@@ -271,7 +272,9 @@ async fn quic_sessions(seed: &str, app: &str, name: &str) -> Result<Vec<String>>
         .split(':')
         .next()
         .unwrap_or("127.0.0.1");
-    let addr: std::net::SocketAddr = format!("{host}:9443").parse().context("QUIC control addr")?;
+    let addr: std::net::SocketAddr = format!("{host}:9443")
+        .parse()
+        .context("QUIC control addr")?;
     let mut roots = rustls::RootCertStore::empty();
     let mut ca = std::io::BufReader::new(std::fs::File::open("tests/fixtures/ca.pem")?);
     for cert in rustls_pemfile::certs(&mut ca) {
@@ -505,7 +508,10 @@ pub fn now() -> i64 {
 }
 
 fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 fn rfc3339(ms: i64) -> String {
@@ -522,7 +528,12 @@ fn rfc3339(ms: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = y + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", sod / 3600, (sod % 3600) / 60, sod % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        sod / 3600,
+        (sod % 3600) / 60,
+        sod % 60
+    )
 }
 
 pub(crate) fn should_retry(subscribers: usize, idx: usize, origins: usize, retries: u32) -> bool {

@@ -112,12 +112,23 @@ fn hls_aes128_playlist_and_key() {
         let port = listener.local_addr().unwrap().port();
         let streams = StreamManager::new(100);
         let stream = streams.get_or_create("live", "enc");
-        let config = vec![0x01, 0x42, 0x00, 0x1e, 0xff, 0xe1, 0x00, 0x04, 0x67, 0x42, 0x00, 0x1e, 0x01, 0x00, 0x03, 0x68, 0xce, 0x06, 0xe2];
+        let config = vec![
+            0x01, 0x42, 0x00, 0x1e, 0xff, 0xe1, 0x00, 0x04, 0x67, 0x42, 0x00, 0x1e, 0x01, 0x00,
+            0x03, 0x68, 0xce, 0x06, 0xe2,
+        ];
         let mut seq = vec![0x17, 0, 0, 0, 0];
         seq.extend_from_slice(&config);
         stream.push(Arc::new(FlvTag::new(9, 0, seq)));
-        stream.push(Arc::new(FlvTag::new(9, 0, vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, 0x65, 1, 2, 3])));
-        stream.push(Arc::new(FlvTag::new(9, 1500, vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, 0x65, 4, 5, 6])));
+        stream.push(Arc::new(FlvTag::new(
+            9,
+            0,
+            vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, 0x65, 1, 2, 3],
+        )));
+        stream.push(Arc::new(FlvTag::new(
+            9,
+            1500,
+            vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, 0x65, 4, 5, 6],
+        )));
         let key = "000102030405060708090a0b0c0d0e0f".to_string();
         let hls = HlsManager::new(
             streams.clone(),
@@ -133,7 +144,13 @@ fn hls_aes128_playlist_and_key() {
         tokio::time::sleep(Duration::from_millis(300)).await;
         let state = AppState {
             streams,
-            cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+            cluster: Cluster::new(
+                ClusterConfig {
+                    enabled: false,
+                    ..ClusterConfig::default()
+                },
+                StreamManager::new(10),
+            ),
             hls,
             node_id: "test".to_string(),
             api_token: String::new(),
@@ -143,7 +160,10 @@ fn hls_aes128_playlist_and_key() {
         let (status, body) = http_get(port, "/hls/live/enc/index.m3u8").await;
         assert_eq!(status, 200);
         let playlist = String::from_utf8_lossy(&body);
-        assert!(playlist.contains("EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\""), "{playlist}");
+        assert!(
+            playlist.contains("EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\""),
+            "{playlist}"
+        );
 
         let (status, key_body) = http_get(port, "/hls/live/enc/key.bin").await;
         assert_eq!(status, 200);
@@ -170,13 +190,24 @@ fn hls_audio_only_ts() {
         }
         let hls = HlsManager::new(
             streams.clone(),
-            HlsConfig { enabled: true, segment_secs: 1, max_segments: 4, ..Default::default() },
+            HlsConfig {
+                enabled: true,
+                segment_secs: 1,
+                max_segments: 4,
+                ..Default::default()
+            },
         );
         hls.ensure("live", "aud");
         tokio::time::sleep(Duration::from_millis(300)).await;
         let state = AppState {
             streams,
-            cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+            cluster: Cluster::new(
+                ClusterConfig {
+                    enabled: false,
+                    ..ClusterConfig::default()
+                },
+                StreamManager::new(10),
+            ),
             hls,
             node_id: "test".to_string(),
             api_token: String::new(),

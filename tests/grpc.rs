@@ -1,9 +1,8 @@
-
 use bytes::Bytes;
 use http::Request;
 use m7s_rs::grpc::{StreamList, run as grpc_run};
-use prost::Message;
 use m7s_rs::stream::StreamManager;
+use prost::Message;
 use tokio::net::{TcpListener, TcpStream};
 
 #[test]
@@ -51,7 +50,9 @@ fn grpc_list_streams() {
                     .any(|s| s.app == "live" && s.name == "grpc")
             );
 
-            let get = m7s_rs::grpc::GetStreamRequest { key: "live/grpc".to_string() };
+            let get = m7s_rs::grpc::GetStreamRequest {
+                key: "live/grpc".to_string(),
+            };
             let mut payload = Vec::new();
             get.encode(&mut payload).unwrap();
             let mut framed = vec![0u8];
@@ -102,14 +103,17 @@ fn grpc_list_streams() {
                 .body(())
                 .unwrap();
             let (response, mut body) = send_request.send_request(req, false).unwrap();
-            body.send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), true).unwrap();
+            body.send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), true)
+                .unwrap();
             let response = response.await.unwrap();
             let mut resp_body = response.into_body();
             let mut data = Vec::new();
             while let Some(chunk) = resp_body.data().await {
                 data.extend_from_slice(&chunk.unwrap());
             }
-            let del = m7s_rs::grpc::GetStreamRequest { key: "live/grpc".to_string() };
+            let del = m7s_rs::grpc::GetStreamRequest {
+                key: "live/grpc".to_string(),
+            };
             let mut payload = Vec::new();
             del.encode(&mut payload).unwrap();
             let mut framed = vec![0u8];
@@ -133,7 +137,9 @@ fn grpc_list_streams() {
             let reply = m7s_rs::grpc::RoomReply::decode(&del_data[5..]).unwrap();
             assert!(reply.ok, "delete stream failed");
             let plugins = m7s_rs::grpc::PluginList::decode(&data[5..]).unwrap();
-            let create = m7s_rs::grpc::GetStreamRequest { key: "live/new".to_string() };
+            let create = m7s_rs::grpc::GetStreamRequest {
+                key: "live/new".to_string(),
+            };
             let mut payload = Vec::new();
             create.encode(&mut payload).unwrap();
             let mut framed = vec![0u8];
@@ -157,9 +163,17 @@ fn grpc_list_streams() {
             let reply = m7s_rs::grpc::RoomReply::decode(&cdata[5..]).unwrap();
             assert!(reply.ok, "create stream failed");
             assert_eq!(plugins.plugins.len(), 26);
-            assert!(plugins.plugins.iter().any(|p| p.name == "rtmp" && p.enabled));
+            assert!(
+                plugins
+                    .plugins
+                    .iter()
+                    .any(|p| p.name == "rtmp" && p.enabled)
+            );
 
-            let room = m7s_rs::grpc::RoomRequest { room: "grpc-room".to_string(), user: "u".to_string() };
+            let room = m7s_rs::grpc::RoomRequest {
+                room: "grpc-room".to_string(),
+                user: "u".to_string(),
+            };
             let mut payload = Vec::new();
             room.encode(&mut payload).unwrap();
             let mut framed = vec![0u8];
@@ -209,7 +223,8 @@ fn grpc_list_streams() {
                 .body(())
                 .unwrap();
             let (response, mut body) = send_request.send_request(req, false).unwrap();
-            body.send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), true).unwrap();
+            body.send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), true)
+                .unwrap();
             let response = response.await.unwrap();
             let mut resp_body = response.into_body();
             let mut data = Vec::new();
@@ -259,7 +274,9 @@ fn grpc_watch_streams() {
 
             let socket = TcpStream::connect(addr).await.unwrap();
             let (mut send_request, conn) = h2::client::handshake(socket).await.unwrap();
-            tokio::spawn(async move { let _ = conn.await; });
+            tokio::spawn(async move {
+                let _ = conn.await;
+            });
             let req = Request::builder()
                 .method("POST")
                 .uri("/m7s.StreamService/WatchStreams")
@@ -268,7 +285,8 @@ fn grpc_watch_streams() {
                 .body(())
                 .unwrap();
             let (response, mut body) = send_request.send_request(req, false).unwrap();
-            body.send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), true).unwrap();
+            body.send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), true)
+                .unwrap();
             let response = response.await.unwrap();
             let mut resp = response.into_body();
             let mut frames = 0;

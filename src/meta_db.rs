@@ -23,14 +23,24 @@ impl MetaDb {
         }
         let conn = Connection::open(path).map_err(|e| e.to_string())?;
         migrate(&conn)?;
-        Ok(Self { conn: std::sync::Mutex::new(conn) })
+        Ok(Self {
+            conn: std::sync::Mutex::new(conn),
+        })
     }
     pub fn schema_version(&self) -> i64 {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        c.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap_or(0)
+        c.query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap_or(0)
     }
 
-    pub fn upsert_stream(&self, key: &str, app: &str, name: &str, bytes: u64, subscribers: u64) -> Result<(), String> {
+    pub fn upsert_stream(
+        &self,
+        key: &str,
+        app: &str,
+        name: &str,
+        bytes: u64,
+        subscribers: u64,
+    ) -> Result<(), String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         c.execute(
             "INSERT INTO m7s_streams(key,app,name,bytes,subscribers) VALUES(?1,?2,?3,?4,?5)
@@ -57,10 +67,17 @@ impl MetaDb {
                 ))
             })
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
-    pub fn upsert_room(&self, name: &str, title: &str, created: u64, closed: bool) -> Result<(), String> {
+    pub fn upsert_room(
+        &self,
+        name: &str,
+        title: &str,
+        created: u64,
+        closed: bool,
+    ) -> Result<(), String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         c.execute(
             "INSERT INTO m7s_rooms(name,title,created,closed) VALUES(?1,?2,?3,?4)
@@ -86,7 +103,8 @@ impl MetaDb {
                 ))
             })
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -97,7 +115,9 @@ pub fn global() -> Option<&'static std::sync::Arc<MetaDb>> {
     GLOBAL
         .get_or_init(|| {
             let path = std::env::var("M7S_META_DB").ok()?;
-            MetaDb::open(std::path::Path::new(&path)).ok().map(std::sync::Arc::new)
+            MetaDb::open(std::path::Path::new(&path))
+                .ok()
+                .map(std::sync::Arc::new)
         })
         .as_ref()
 }
@@ -138,7 +158,6 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 }
-
 
 fn migrate(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn
@@ -306,7 +325,14 @@ impl MetaDb {
         c.execute(
             "INSERT INTO m7s_records(stream_path,file_path,type,start_ms,end_ms,size)
              VALUES(?1,?2,?3,?4,?5,?6)",
-            params![stream_path, file_path, kind, start_ms as i64, end_ms as i64, size as i64],
+            params![
+                stream_path,
+                file_path,
+                kind,
+                start_ms as i64,
+                end_ms as i64,
+                size as i64
+            ],
         )
         .map_err(|e| e.to_string())?;
         Ok(c.last_insert_rowid())
@@ -330,13 +356,16 @@ impl MetaDb {
                 ))
             })
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn delete_record(&self, id: i64) -> Result<Option<String>, String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let path: Option<String> = c
-            .query_row("SELECT file_path FROM m7s_records WHERE id=?1", [id], |r| r.get(0))
+            .query_row("SELECT file_path FROM m7s_records WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
             .ok();
         c.execute("DELETE FROM m7s_records WHERE id=?1", [id])
             .map_err(|e| e.to_string())?;
@@ -398,12 +427,15 @@ impl MetaDb {
                 ))
             })
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn clear_alarms(&self) -> Result<usize, String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let n = c.execute("DELETE FROM m7s_alarms", []).map_err(|e| e.to_string())?;
+        let n = c
+            .execute("DELETE FROM m7s_alarms", [])
+            .map_err(|e| e.to_string())?;
         Ok(n)
     }
 
@@ -480,7 +512,9 @@ impl MetaDb {
     pub fn list_tenants(&self) -> Result<Vec<TenantRow>, String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = c
-            .prepare("SELECT name,token,max_streams,max_viewers,created FROM m7s_tenants ORDER BY name")
+            .prepare(
+                "SELECT name,token,max_streams,max_viewers,created FROM m7s_tenants ORDER BY name",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
@@ -544,7 +578,8 @@ impl MetaDb {
         let rows = stmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn delete_proxy(&self, stream: &str) -> Result<(), String> {
@@ -579,13 +614,17 @@ impl MetaDb {
                 ))
             })
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn delete_onvif(&self, endpoint: &str) -> Result<(), String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        c.execute("DELETE FROM m7s_onvif_devices WHERE endpoint=?1", [endpoint])
-            .map_err(|e| e.to_string())?;
+        c.execute(
+            "DELETE FROM m7s_onvif_devices WHERE endpoint=?1",
+            [endpoint],
+        )
+        .map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -607,7 +646,8 @@ impl MetaDb {
         let rows = stmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn delete_push_proxy(&self, stream: &str) -> Result<(), String> {
@@ -632,7 +672,9 @@ impl m7s_sdk::MetaStore for MetaDb {
 
     fn get(&self, key: &str) -> Result<Option<String>, String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stmt = c.prepare("SELECT value FROM m7s_kv WHERE key=?1").map_err(|e| e.to_string())?;
+        let mut stmt = c
+            .prepare("SELECT value FROM m7s_kv WHERE key=?1")
+            .map_err(|e| e.to_string())?;
         let mut rows = stmt.query(params![key]).map_err(|e| e.to_string())?;
         if let Some(row) = rows.next().map_err(|e| e.to_string())? {
             Ok(Some(row.get(0).map_err(|e| e.to_string())?))
@@ -643,7 +685,8 @@ impl m7s_sdk::MetaStore for MetaDb {
 
     fn delete(&self, key: &str) -> Result<(), String> {
         let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        c.execute("DELETE FROM m7s_kv WHERE key=?1", params![key]).map_err(|e| e.to_string())?;
+        c.execute("DELETE FROM m7s_kv WHERE key=?1", params![key])
+            .map_err(|e| e.to_string())?;
         Ok(())
     }
 }

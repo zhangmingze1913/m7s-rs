@@ -11,10 +11,14 @@ fn simple_http_client_get() {
         let (mut s, _) = listener.accept().unwrap();
         let mut buf = [0u8; 4096];
         let _ = s.read(&mut buf);
-        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nhello-http")
-            .unwrap();
+        s.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nhello-http",
+        )
+        .unwrap();
     });
-    let body = HttpClientImpl.get(&format!("http://127.0.0.1:{port}/probe")).unwrap();
+    let body = HttpClientImpl
+        .get(&format!("http://127.0.0.1:{port}/probe"))
+        .unwrap();
     assert_eq!(body, b"hello-http");
     server.join().unwrap();
 

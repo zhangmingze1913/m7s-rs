@@ -26,34 +26,49 @@ fn grpc_room_matches_http_surface() {
 
             let room = format!("grpc-room-{}", std::process::id());
             let mut join = Vec::new();
-            RoomRequest { room: room.clone(), user: "alice".into() }
-                .encode(&mut join)
-                .unwrap();
+            RoomRequest {
+                room: room.clone(),
+                user: "alice".into(),
+            }
+            .encode(&mut join)
+            .unwrap();
             let data = unary(&mut send, "/m7s.RoomService/JoinRoom", join).await;
             assert!(RoomReply::decode(&data[..]).unwrap().ok);
 
             let mut status = Vec::new();
-            RoomRequest { room: room.clone(), user: String::new() }
-                .encode(&mut status)
-                .unwrap();
+            RoomRequest {
+                room: room.clone(),
+                user: String::new(),
+            }
+            .encode(&mut status)
+            .unwrap();
             let data = unary(&mut send, "/m7s.RoomService/GetRoom", status).await;
             let status = RoomStatus::decode(&data[..]).unwrap();
             assert_eq!(status.room, room);
             assert_eq!(status.members, 1);
 
             let mut chat = Vec::new();
-            ChatRequest { room: room.clone(), user: "alice".into(), text: "hello".into() }
-                .encode(&mut chat)
-                .unwrap();
+            ChatRequest {
+                room: room.clone(),
+                user: "alice".into(),
+                text: "hello".into(),
+            }
+            .encode(&mut chat)
+            .unwrap();
             let data = unary(&mut send, "/m7s.RoomService/SendChat", chat).await;
             let chat = ChatReply::decode(&data[..]).unwrap();
             assert!(chat.ok, "{}", chat.error);
             assert_eq!(chat.text, "hello");
 
             let mut gift = Vec::new();
-            GiftRequest { room: room.clone(), user: "alice".into(), gift: 7, count: 2 }
-                .encode(&mut gift)
-                .unwrap();
+            GiftRequest {
+                room: room.clone(),
+                user: "alice".into(),
+                gift: 7,
+                count: 2,
+            }
+            .encode(&mut gift)
+            .unwrap();
             let data = unary(&mut send, "/m7s.RoomService/SendGift", gift).await;
             assert!(GiftReply::decode(&data[..]).unwrap().total >= 2);
         });

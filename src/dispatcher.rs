@@ -1,8 +1,8 @@
 //! Per-stream Dispatcher: one push, N bounded subscriber channels, drop on full.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::sync::{broadcast, mpsc};
 
@@ -106,7 +106,6 @@ impl DispatchReader {
     }
 }
 
-
 /// Sharded dispatcher pool: publisher frames are routed to a worker by stream key.
 pub struct DispatcherPool {
     workers: Vec<mpsc::Sender<(Arc<Dispatcher>, SharedTag)>>,
@@ -143,8 +142,7 @@ impl DispatcherPool {
     /// Publish with a precomputed shard index (hot path avoids re-hashing the key).
     pub fn push_at(&self, idx: usize, d: Arc<Dispatcher>, tag: SharedTag) {
         let idx = idx % self.workers.len();
-        if let Err(mpsc::error::TrySendError::Full((d, tag))) =
-            self.workers[idx].try_send((d, tag))
+        if let Err(mpsc::error::TrySendError::Full((d, tag))) = self.workers[idx].try_send((d, tag))
         {
             // Slow worker: fall back to inline dispatch instead of dropping.
             d.push(tag);

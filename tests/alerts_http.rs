@@ -23,7 +23,13 @@ fn alerts_endpoint() {
             streams.get_or_create("live", "alert");
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(10),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "alerts".to_string(),
                 api_token: String::new(),
@@ -31,7 +37,9 @@ fn alerts_endpoint() {
             tokio::spawn(http_run(listener, state));
 
             let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-            s.write_all(b"GET /api/alerts HTTP/1.1\r\nHost: t\r\n\r\n").await.unwrap();
+            s.write_all(b"GET /api/alerts HTTP/1.1\r\nHost: t\r\n\r\n")
+                .await
+                .unwrap();
             let mut buf = Vec::new();
             s.read_to_end(&mut buf).await.unwrap();
             let text = String::from_utf8_lossy(&buf);
@@ -51,14 +59,22 @@ fn alerts_sse_stream() {
             let streams = StreamManager::new(5);
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(5)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(5),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "sse".to_string(),
                 api_token: String::new(),
             };
             tokio::spawn(http_run(listener, state));
             let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-            s.write_all(b"GET /api/alerts/stream?count=3 HTTP/1.1\r\nHost: t\r\n\r\n").await.unwrap();
+            s.write_all(b"GET /api/alerts/stream?count=3 HTTP/1.1\r\nHost: t\r\n\r\n")
+                .await
+                .unwrap();
             let mut buf = Vec::new();
             s.read_to_end(&mut buf).await.unwrap();
             let text = String::from_utf8_lossy(&buf);

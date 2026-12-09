@@ -41,7 +41,8 @@ impl HlsStream {
 
     fn push(&self, mut segment: Segment) {
         if self.encrypt {
-            segment.data = std::sync::Arc::new(encrypt_segment(&segment.data, &self.key, segment.seq));
+            segment.data =
+                std::sync::Arc::new(encrypt_segment(&segment.data, &self.key, segment.seq));
         }
         let mut segments = self.segments.write().unwrap_or_else(|e| e.into_inner());
         segments.push_back(segment);
@@ -54,7 +55,10 @@ impl HlsStream {
         let segments = self.segments.read().unwrap_or_else(|e| e.into_inner());
         let items: Vec<m7s_plugin_hls::PlaylistSegment> = segments
             .iter()
-            .map(|s| m7s_plugin_hls::PlaylistSegment { seq: s.seq, duration: s.duration })
+            .map(|s| m7s_plugin_hls::PlaylistSegment {
+                seq: s.seq,
+                duration: s.duration,
+            })
             .collect();
         let mut out = m7s_plugin_hls::playlist(&items, target_secs);
         if self.encrypt {
@@ -116,7 +120,10 @@ impl HlsManager {
     /// new/restarted playlists use the new segment/encryption settings.
     pub fn reload(&self, cfg: HlsConfig) {
         *self.cfg.write().unwrap_or_else(|e| e.into_inner()) = cfg;
-        self.playlists.write().unwrap_or_else(|e| e.into_inner()).clear();
+        self.playlists
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     pub fn encrypt(&self) -> bool {
@@ -136,9 +143,9 @@ impl HlsManager {
             let mut map = self.playlists.write().unwrap_or_else(|e| e.into_inner());
             map.entry(key.clone())
                 .or_insert_with(|| {
-                let cfg = self.cfg.read().unwrap_or_else(|e| e.into_inner());
-                Arc::new(HlsStream::new(cfg.max_segments, cfg.encrypt, &cfg.key))
-            })
+                    let cfg = self.cfg.read().unwrap_or_else(|e| e.into_inner());
+                    Arc::new(HlsStream::new(cfg.max_segments, cfg.encrypt, &cfg.key))
+                })
                 .clone()
         };
         if hls
@@ -150,7 +157,11 @@ impl HlsManager {
                 hls.running.store(false, Ordering::Release);
                 return Some(hls);
             };
-            let target = self.cfg.read().unwrap_or_else(|e| e.into_inner()).segment_secs;
+            let target = self
+                .cfg
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .segment_secs;
             let hls_task = hls.clone();
             tokio::spawn(async move {
                 segment_loop(stream, hls_task.clone(), target).await;
@@ -186,10 +197,10 @@ async fn segment_loop(stream: Arc<crate::stream::Stream>, hls: Arc<HlsStream>, t
 
 #[cfg(test)]
 mod tests {
-    use m7s_plugin_hls::adts_frame;
-    use crate::flv::FlvTag;
     use super::*;
+    use crate::flv::FlvTag;
     use crate::stream::StreamManager;
+    use m7s_plugin_hls::adts_frame;
     use std::sync::Arc;
 
     #[test]

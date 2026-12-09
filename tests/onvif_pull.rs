@@ -27,9 +27,16 @@ fn onvif_stream_uri_to_rtsp_pull() {
             src.push(Arc::new(FlvTag::new(
                 9,
                 0,
-                vec![0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4, 0x68, 1, 2, 3],
+                vec![
+                    0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1,
+                    0, 4, 0x68, 1, 2, 3,
+                ],
             )));
-            src.push(Arc::new(FlvTag::new(9, 40, vec![0x17, 1, 0, 0, 0, 0, 0, 0, 0x65, 1, 2])));
+            src.push(Arc::new(FlvTag::new(
+                9,
+                40,
+                vec![0x17, 1, 0, 0, 0, 0, 0, 0, 0x65, 1, 2],
+            )));
             tokio::spawn(rtsp_run(rtsp_listener, streams.clone()));
 
             let onvif_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -39,7 +46,17 @@ fn onvif_stream_uri_to_rtsp_pull() {
 
             let pull_streams = streams.clone();
             tokio::spawn(async move {
-                if let Err(e) = pull(&endpoint, "profile1", "", "", pull_streams, "live", "pulled").await {
+                if let Err(e) = pull(
+                    &endpoint,
+                    "profile1",
+                    "",
+                    "",
+                    pull_streams,
+                    "live",
+                    "pulled",
+                )
+                .await
+                {
                     eprintln!("onvif pull: {e:#}");
                 }
             });
@@ -47,6 +64,9 @@ fn onvif_stream_uri_to_rtsp_pull() {
             let dest = streams.get("live", "pulled").expect("pulled stream");
             let tags = dest.cache_snapshot();
             assert!(!tags.is_empty(), "no tags");
-            assert!(tags.iter().any(|t| t.tag_type == 9 && t.data.first() == Some(&0x17)));
+            assert!(
+                tags.iter()
+                    .any(|t| t.tag_type == 9 && t.data.first() == Some(&0x17))
+            );
         });
 }

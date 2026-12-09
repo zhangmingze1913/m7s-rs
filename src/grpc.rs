@@ -64,7 +64,9 @@ pub struct StreamList {
 }
 
 pub async fn run_with_context(listener: TcpListener, ctx: m7s_sdk::EngineContext) -> Result<()> {
-    let streams = ctx.stream_api().ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
+    let streams = ctx
+        .stream_api()
+        .ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
     run(listener, streams).await
 }
 
@@ -72,7 +74,9 @@ pub async fn run(listener: TcpListener, streams: Arc<dyn StreamApi>) -> Result<(
     log::info!("gRPC listening on {}", listener.local_addr()?);
     loop {
         let (socket, _) = listener.accept().await?;
-        let Some(guard) = m7s_sdk::connections::try_acquire() else { continue };
+        let Some(guard) = m7s_sdk::connections::try_acquire() else {
+            continue;
+        };
         let streams = streams.clone();
         tokio::spawn(async move {
             let _guard = guard;
@@ -88,7 +92,9 @@ pub async fn run_tls_with_context(
     ctx: m7s_sdk::EngineContext,
     acceptor: tokio_rustls::TlsAcceptor,
 ) -> Result<()> {
-    let streams = ctx.stream_api().ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
+    let streams = ctx
+        .stream_api()
+        .ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
     run_tls(listener, streams, acceptor).await
 }
 
@@ -100,12 +106,16 @@ pub async fn run_tls(
     log::info!("gRPC TLS listening on {}", listener.local_addr()?);
     loop {
         let (socket, _) = listener.accept().await?;
-        let Some(guard) = m7s_sdk::connections::try_acquire() else { continue };
+        let Some(guard) = m7s_sdk::connections::try_acquire() else {
+            continue;
+        };
         let streams = streams.clone();
         let acceptor = acceptor.clone();
         tokio::spawn(async move {
             let _guard = guard;
-            let Ok(socket) = acceptor.accept(socket).await else { return };
+            let Ok(socket) = acceptor.accept(socket).await else {
+                return;
+            };
             if let Err(e) = serve(socket, streams).await {
                 log::debug!("gRPC TLS connection: {e:#}");
             }
@@ -138,7 +148,11 @@ async fn handle(
     if let Ok(token) = std::env::var("M7S_GRPC_TOKEN") {
         if !token.is_empty() {
             let expected = format!("Bearer {token}");
-            let ok = request.headers().get("authorization").and_then(|v| v.to_str().ok()) == Some(expected.as_str());
+            let ok = request
+                .headers()
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                == Some(expected.as_str());
             if !ok {
                 return send_grpc_status(respond, "16").await;
             }
@@ -153,12 +167,23 @@ async fn handle(
     let payload = grpc_payload(&buf);
     if path == "/m7s.StreamService/WatchStreams" {
         let mut response = Response::new(());
-        response.headers_mut().insert("content-type", HeaderValue::from_static("application/grpc"));
+        response
+            .headers_mut()
+            .insert("content-type", HeaderValue::from_static("application/grpc"));
         *response.status_mut() = http::StatusCode::OK;
         let mut send = respond.send_response(response, false)?;
         for _ in 0..3 {
             let list = StreamList {
-                streams: streams.list().into_iter().map(|s| Stream { app: s.app, name: s.name, subscribers: s.subscribers as u64, bytes: s.bytes }).collect(),
+                streams: streams
+                    .list()
+                    .into_iter()
+                    .map(|s| Stream {
+                        app: s.app,
+                        name: s.name,
+                        subscribers: s.subscribers as u64,
+                        bytes: s.bytes,
+                    })
+                    .collect(),
             };
             let mut body = Vec::new();
             prost::Message::encode(&list, &mut body)?;
@@ -210,7 +235,8 @@ async fn handle(
             frame(&body)
         }
         "/m7s.StreamService/GetStream" => {
-            let req: GetStreamRequest = prost::Message::decode(payload).unwrap_or(GetStreamRequest { key: String::new() });
+            let req: GetStreamRequest =
+                prost::Message::decode(payload).unwrap_or(GetStreamRequest { key: String::new() });
             let info = streams.list().into_iter().find(|s| s.key == req.key);
             let stream = info
                 .map(|s| Stream {
@@ -219,26 +245,38 @@ async fn handle(
                     subscribers: s.subscribers as u64,
                     bytes: s.bytes,
                 })
-                .unwrap_or(Stream { app: String::new(), name: String::new(), subscribers: 0, bytes: 0 });
+                .unwrap_or(Stream {
+                    app: String::new(),
+                    name: String::new(),
+                    subscribers: 0,
+                    bytes: 0,
+                });
             let mut body = Vec::new();
             prost::Message::encode(&stream, &mut body)?;
             frame(&body)
         }
         "/m7s.RoomService/ListRooms" => {
-            let list = RoomList { rooms: m7s_plugin_live::room_names() };
+            let list = RoomList {
+                rooms: m7s_plugin_live::room_names(),
+            };
             let mut body = Vec::new();
             prost::Message::encode(&list, &mut body)?;
             frame(&body)
         }
         "/m7s.RoomService/GetRoom" => {
-            let req: RoomRequest = prost::Message::decode(payload)
-                .unwrap_or(RoomRequest { room: String::new(), user: String::new() });
+            let req: RoomRequest = prost::Message::decode(payload).unwrap_or(RoomRequest {
+                room: String::new(),
+                user: String::new(),
+            });
             let status = RoomStatus {
                 room: req.room.clone(),
                 members: m7s_plugin_live::members(&req.room) as u64,
                 robots: m7s_plugin_live::robots(&req.room) as u64,
                 gifts: m7s_plugin_live::gift_total(&req.room),
-                seats: m7s_plugin_live::seats(&req.room).into_iter().flatten().collect(),
+                seats: m7s_plugin_live::seats(&req.room)
+                    .into_iter()
+                    .flatten()
+                    .collect(),
             };
             let mut body = Vec::new();
             prost::Message::encode(&status, &mut body)?;
@@ -284,39 +322,64 @@ async fn handle(
             frame(&body)
         }
         "/m7s.RoomService/CreateRoom" => {
-            let req: RoomRequest = prost::Message::decode(payload).unwrap_or(RoomRequest { room: String::new(), user: String::new() });
+            let req: RoomRequest = prost::Message::decode(payload).unwrap_or(RoomRequest {
+                room: String::new(),
+                user: String::new(),
+            });
             let ok = m7s_plugin_live::create_room(&req.room, &req.user);
-            let reply = RoomReply { ok, members: m7s_plugin_live::members(&req.room) as u64 };
+            let reply = RoomReply {
+                ok,
+                members: m7s_plugin_live::members(&req.room) as u64,
+            };
             let mut body = Vec::new();
             prost::Message::encode(&reply, &mut body)?;
             frame(&body)
         }
         "/m7s.RoomService/JoinRoom" => {
-            let req: RoomRequest = prost::Message::decode(payload).unwrap_or(RoomRequest { room: String::new(), user: String::new() });
+            let req: RoomRequest = prost::Message::decode(payload).unwrap_or(RoomRequest {
+                room: String::new(),
+                user: String::new(),
+            });
             let ok = m7s_plugin_live::join_room(&req.room, &req.user);
-            let reply = RoomReply { ok, members: m7s_plugin_live::members(&req.room) as u64 };
+            let reply = RoomReply {
+                ok,
+                members: m7s_plugin_live::members(&req.room) as u64,
+            };
             let mut body = Vec::new();
             prost::Message::encode(&reply, &mut body)?;
             frame(&body)
         }
         "/m7s.RoomService/LeaveRoom" => {
-            let req: RoomRequest = prost::Message::decode(payload).unwrap_or(RoomRequest { room: String::new(), user: String::new() });
+            let req: RoomRequest = prost::Message::decode(payload).unwrap_or(RoomRequest {
+                room: String::new(),
+                user: String::new(),
+            });
             m7s_plugin_live::leave_room(&req.room, &req.user);
-            let reply = RoomReply { ok: true, members: m7s_plugin_live::members(&req.room) as u64 };
+            let reply = RoomReply {
+                ok: true,
+                members: m7s_plugin_live::members(&req.room) as u64,
+            };
             let mut body = Vec::new();
             prost::Message::encode(&reply, &mut body)?;
             frame(&body)
         }
         "/m7s.RoomService/CloseRoom" => {
-            let req: RoomRequest = prost::Message::decode(payload).unwrap_or(RoomRequest { room: String::new(), user: String::new() });
+            let req: RoomRequest = prost::Message::decode(payload).unwrap_or(RoomRequest {
+                room: String::new(),
+                user: String::new(),
+            });
             let ok = m7s_plugin_live::close_room(&req.room);
-            let reply = RoomReply { ok, members: m7s_plugin_live::members(&req.room) as u64 };
+            let reply = RoomReply {
+                ok,
+                members: m7s_plugin_live::members(&req.room) as u64,
+            };
             let mut body = Vec::new();
             prost::Message::encode(&reply, &mut body)?;
             frame(&body)
         }
         "/m7s.StreamService/DeleteStream" => {
-            let req: GetStreamRequest = prost::Message::decode(payload).unwrap_or(GetStreamRequest { key: String::new() });
+            let req: GetStreamRequest =
+                prost::Message::decode(payload).unwrap_or(GetStreamRequest { key: String::new() });
             let (app, name) = req.key.split_once('/').unwrap_or(("", ""));
             let ok = streams.remove(app, name);
             let reply = RoomReply { ok, members: 0 };
@@ -325,7 +388,8 @@ async fn handle(
             frame(&body)
         }
         "/m7s.StreamService/CreateStream" => {
-            let req: GetStreamRequest = prost::Message::decode(payload).unwrap_or(GetStreamRequest { key: String::new() });
+            let req: GetStreamRequest =
+                prost::Message::decode(payload).unwrap_or(GetStreamRequest { key: String::new() });
             let (app, name) = req.key.split_once('/').unwrap_or(("", ""));
             let ok = streams.stream(app, name).is_some();
             let reply = RoomReply { ok, members: 0 };
@@ -350,10 +414,9 @@ async fn handle(
         }
         _ => {
             let mut response = Response::new(());
-            response.headers_mut().insert(
-                "content-type",
-                HeaderValue::from_static("application/grpc"),
-            );
+            response
+                .headers_mut()
+                .insert("content-type", HeaderValue::from_static("application/grpc"));
             *response.status_mut() = http::StatusCode::OK;
             let mut send = respond.send_response(response, false)?;
             let mut trailers = HeaderMap::new();

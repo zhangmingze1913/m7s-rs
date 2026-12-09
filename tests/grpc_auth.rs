@@ -1,4 +1,3 @@
-
 use bytes::Bytes;
 use h2::client;
 use http::Request;
@@ -22,7 +21,9 @@ fn grpc_token_auth() {
 
             let socket = TcpStream::connect(addr).await.unwrap();
             let (mut send_request, conn) = client::handshake(socket).await.unwrap();
-            tokio::spawn(async move { let _ = conn.await; });
+            tokio::spawn(async move {
+                let _ = conn.await;
+            });
 
             let (status, body) = call(&mut send_request, None).await;
             assert_eq!(status, "16");
@@ -48,7 +49,8 @@ async fn call(
     }
     let req = builder.body(()).unwrap();
     let (response, mut body) = send_request.send_request(req, false).unwrap();
-    body.send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), true).unwrap();
+    body.send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), true)
+        .unwrap();
     let response = response.await.unwrap();
     let mut resp_body = response.into_body();
     let mut data = Vec::new();
@@ -57,7 +59,10 @@ async fn call(
     }
     let trailers = resp_body.trailers().await.unwrap();
     let status = trailers
-        .and_then(|t| t.get("grpc-status").and_then(|v| v.to_str().ok().map(str::to_string)))
+        .and_then(|t| {
+            t.get("grpc-status")
+                .and_then(|v| v.to_str().ok().map(str::to_string))
+        })
         .unwrap_or_default();
     (status, data)
 }

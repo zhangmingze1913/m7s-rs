@@ -40,7 +40,8 @@ async fn pull_once(url: &str, streams: Arc<StreamManager>, app: &str, name: &str
     if !describe.0.contains(" 200 ") {
         bail!("DESCRIBE: {}", describe.0.lines().next().unwrap_or(""));
     }
-    let (sps, pps) = parse_sprop(&describe.1).with_context(|| format!("SDP missing sprop: {}", describe.1))?;
+    let (sps, pps) =
+        parse_sprop(&describe.1).with_context(|| format!("SDP missing sprop: {}", describe.1))?;
     let asc = parse_audio_config(&describe.1);
     let setup = request(
         &mut socket,
@@ -67,7 +68,9 @@ async fn pull_once(url: &str, streams: Arc<StreamManager>, app: &str, name: &str
         }
         let mut header = vec![0xAF, 0x00];
         header.extend_from_slice(asc);
-        streams.get_or_create(app, name).push(Arc::new(FlvTag::new(8, 0, header)));
+        streams
+            .get_or_create(app, name)
+            .push(Arc::new(FlvTag::new(8, 0, header)));
     }
     let play = request(&mut socket, "PLAY", &path, 4, "Session: m7s\r\n\r\n").await?;
     if !play.0.contains(" 200 ") {
@@ -98,7 +101,12 @@ async fn pull_once(url: &str, streams: Arc<StreamManager>, app: &str, name: &str
     Ok(())
 }
 
-async fn drain_frames(acc: &mut Vec<u8>, fu: &mut Vec<u8>, stream: &crate::stream::Stream, socket: &mut TcpStream) {
+async fn drain_frames(
+    acc: &mut Vec<u8>,
+    fu: &mut Vec<u8>,
+    stream: &crate::stream::Stream,
+    socket: &mut TcpStream,
+) {
     loop {
         if acc.len() < 4 || acc[0] != b'$' {
             if let Some(pos) = acc.iter().position(|b| *b == b'$') {
@@ -192,21 +200,41 @@ async fn request(
         }
         body.extend_from_slice(&buf[..n]);
     }
-    let payload = if body.len() >= content_len { body[..content_len].to_vec() } else { body.clone() };
-    let leftover = if body.len() > content_len { body[content_len..].to_vec() } else { Vec::new() };
-    Ok((head, String::from_utf8_lossy(&payload).to_string(), leftover))
+    let payload = if body.len() >= content_len {
+        body[..content_len].to_vec()
+    } else {
+        body.clone()
+    };
+    let leftover = if body.len() > content_len {
+        body[content_len..].to_vec()
+    } else {
+        Vec::new()
+    };
+    Ok((
+        head,
+        String::from_utf8_lossy(&payload).to_string(),
+        leftover,
+    ))
 }
 
 fn parse_sprop(sdp: &str) -> Option<(Vec<u8>, Vec<u8>)> {
     let value = sdp.split("sprop-parameter-sets=").nth(1)?;
     let value = value.split([';', '\r', '\n']).next()?;
     let (sps, pps) = value.split_once(',')?;
-    let dec = |s: &str| base64::engine::general_purpose::STANDARD.decode(s.trim()).ok();
+    let dec = |s: &str| {
+        base64::engine::general_purpose::STANDARD
+            .decode(s.trim())
+            .ok()
+    };
     Some((dec(sps)?, dec(pps)?))
 }
 
 fn parse_audio_config(sdp: &str) -> Option<Vec<u8>> {
-    let value = sdp.split("config=").nth(1)?.split([';', '\r', '\n']).next()?;
+    let value = sdp
+        .split("config=")
+        .nth(1)?
+        .split([';', '\r', '\n'])
+        .next()?;
     let value = value.trim();
     if value.len() % 2 != 0 {
         return None;
@@ -323,7 +351,9 @@ fn parse_sr(packet: &[u8]) -> Option<u32> {
     if packet.len() < 28 || packet[1] != 200 {
         return None;
     }
-    Some(u32::from_be_bytes([packet[4], packet[5], packet[6], packet[7]]))
+    Some(u32::from_be_bytes([
+        packet[4], packet[5], packet[6], packet[7],
+    ]))
 }
 
 fn build_rr(sender_ssrc: u32) -> [u8; 32] {

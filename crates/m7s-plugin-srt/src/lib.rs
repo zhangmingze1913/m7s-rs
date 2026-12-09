@@ -6,18 +6,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use m7s_plugin_hls::Segmenter;
 use sapflow_srt::crypto::{CryptoConfig, KeySize};
 use sapflow_srt::{Caller, CallerConfig, Config, Event, Listener};
-use m7s_plugin_hls::Segmenter;
 use tokio::net::UdpSocket;
 
 use m7s_sdk::{StreamApi, TagSink, TagStream};
 
-
 const TS: usize = 188;
 
 pub async fn run_with_context(bind: &str, ctx: m7s_sdk::EngineContext) -> Result<()> {
-    let streams = ctx.stream_api().ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
+    let streams = ctx
+        .stream_api()
+        .ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
     run(bind, streams).await
 }
 
@@ -344,7 +345,10 @@ impl TsDemux {
                 let profile = (data[i + 2] >> 6) & 0x03;
                 let freq = (data[i + 2] >> 2) & 0x0f;
                 let channels = ((data[i + 2] & 0x01) << 2) | (data[i + 3] >> 6);
-                let asc = [(profile << 3) | (freq >> 1), ((freq & 1) << 7) | (channels << 3)];
+                let asc = [
+                    (profile << 3) | (freq >> 1),
+                    ((freq & 1) << 7) | (channels << 3),
+                ];
                 let mut cfg = vec![0xaf, 0];
                 cfg.extend_from_slice(&asc);
                 self.sink.push_tag(8, 0, cfg);
@@ -376,7 +380,10 @@ fn avc_config(sps: &[u8], pps: &[u8]) -> Vec<u8> {
 pub async fn push(stream: Arc<dyn TagStream>, target: &str, stream_id: &str) -> Result<()> {
     let peer: std::net::SocketAddr = target.strip_prefix("srt://").unwrap_or(target).parse()?;
     let socket = UdpSocket::bind("0.0.0.0:0").await?;
-    let cfg = CallerConfig { stream_id: stream_id.to_string(), ..CallerConfig::default() };
+    let cfg = CallerConfig {
+        stream_id: stream_id.to_string(),
+        ..CallerConfig::default()
+    };
     let mut caller = Caller::new(cfg, peer, Instant::now())?;
     let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(64);
 
@@ -452,8 +459,7 @@ mod demux_tests {
         let mut ts = Vec::new();
         mux.write_tables(&mut ts);
         let annexb = vec![
-            0, 0, 0, 1, 0x67, 0x42, 0, 0x1e, 0xE1, 0x01, 0x40,
-            0, 0, 0, 1, 0x68, 0xCE, 0x3C, 0x80,
+            0, 0, 0, 1, 0x67, 0x42, 0, 0x1e, 0xE1, 0x01, 0x40, 0, 0, 0, 1, 0x68, 0xCE, 0x3C, 0x80,
             0, 0, 0, 1, 0x65, 0x88, 0x84, 0x00,
         ];
         mux.write_video(&mut ts, &annexb, 0, 0);
@@ -466,4 +472,3 @@ mod demux_tests {
         assert!(tags.iter().any(|t| t.0 == 9));
     }
 }
-

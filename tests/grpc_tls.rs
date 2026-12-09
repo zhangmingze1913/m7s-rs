@@ -25,9 +25,12 @@ fn grpc_tls_roundtrip() {
             let chain: Vec<_> = rustls_pemfile::certs(&mut chain_reader)
                 .collect::<Result<_, _>>()
                 .unwrap();
-            let mut key_reader =
-                std::io::BufReader::new(std::fs::File::open("tests/fixtures/server-key.pem").unwrap());
-            let key = rustls_pemfile::private_key(&mut key_reader).unwrap().unwrap();
+            let mut key_reader = std::io::BufReader::new(
+                std::fs::File::open("tests/fixtures/server-key.pem").unwrap(),
+            );
+            let key = rustls_pemfile::private_key(&mut key_reader)
+                .unwrap()
+                .unwrap();
             let server = rustls::ServerConfig::builder()
                 .with_no_client_auth()
                 .with_single_cert(chain, key)
@@ -49,7 +52,9 @@ fn grpc_tls_roundtrip() {
             let server_name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
             let tls = connector.connect(server_name, tcp).await.unwrap();
             let (mut send_request, conn) = client::handshake(tls).await.unwrap();
-            tokio::spawn(async move { let _ = conn.await; });
+            tokio::spawn(async move {
+                let _ = conn.await;
+            });
 
             let req = Request::builder()
                 .method("POST")
@@ -59,7 +64,8 @@ fn grpc_tls_roundtrip() {
                 .body(())
                 .unwrap();
             let (response, mut body) = send_request.send_request(req, false).unwrap();
-            body.send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), true).unwrap();
+            body.send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), true)
+                .unwrap();
             let response = response.await.unwrap();
             let mut resp_body = response.into_body();
             let mut data = Vec::new();

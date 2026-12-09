@@ -27,7 +27,10 @@ fn save_disabled(path: &std::path::Path, list: &[String]) -> std::io::Result<()>
 
 pub fn enabled(name: &str) -> bool {
     let disabled = std::env::var("M7S_PLUGINS_DISABLED").unwrap_or_default();
-    if load_disabled(&config_path()).iter().any(|n| n.eq_ignore_ascii_case(name)) {
+    if load_disabled(&config_path())
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(name))
+    {
         return false;
     }
     !disabled
@@ -51,28 +54,36 @@ pub fn list() -> Value {
     let disabled = std::env::var("M7S_PLUGINS_DISABLED").unwrap_or_default();
     let file_disabled = load_disabled(&config_path());
     let is_disabled = |name: &str| {
-        file_disabled
-            .iter()
-            .any(|n| n.eq_ignore_ascii_case(name) || (name.starts_with("onvif") && n.eq_ignore_ascii_case("onvif")))
-            || disabled.split(',').map(str::trim).any(|n| {
-                !n.is_empty()
-                    && (n.eq_ignore_ascii_case(name)
-                        || (name.starts_with("onvif") && n.eq_ignore_ascii_case("onvif")))
-            })
+        file_disabled.iter().any(|n| {
+            n.eq_ignore_ascii_case(name)
+                || (name.starts_with("onvif") && n.eq_ignore_ascii_case("onvif"))
+        }) || disabled.split(',').map(str::trim).any(|n| {
+            !n.is_empty()
+                && (n.eq_ignore_ascii_case(name)
+                    || (name.starts_with("onvif") && n.eq_ignore_ascii_case("onvif")))
+        })
     };
     let plugins = [
         ("alsa", "ALSA audio capture", "m7s-plugin-alsa"),
         ("cluster", "Origin/Edge cluster relay", "m7s-plugin-cluster"),
         ("crontab", "Interval/scheduled tasks", "m7s-plugin-crontab"),
         ("crypto", "AES/HMAC media helpers", "m7s-plugin-crypto"),
-        ("debug", "Process and stream debug snapshots", "m7s-plugin-debug"),
+        (
+            "debug",
+            "Process and stream debug snapshots",
+            "m7s-plugin-debug",
+        ),
         ("flv", "FLV mux/demux", "m7s-plugin-flv"),
         ("gb28181", "GB28181 SIP and PS/RTP", "m7s-plugin-gb28181"),
         ("hls", "HLS segmenter and playlist", "m7s-plugin-hls"),
         ("homekit", "HomeKit accessory bridge", "m7s-plugin-homekit"),
         ("live", "Live rooms and seats", "m7s-plugin-live"),
         ("logrotate", "Log rotation", "m7s-plugin-logrotate"),
-        ("meeting", "Meeting rooms and playback", "m7s-plugin-meeting"),
+        (
+            "meeting",
+            "Meeting rooms and playback",
+            "m7s-plugin-meeting",
+        ),
         ("mix", "Stream mixing", "m7s-plugin-mix"),
         ("mp4", "MP4 recording and muxing", "m7s-plugin-mp4"),
         ("onvif", "ONVIF device/media/discovery", "m7s-plugin-onvif"),
@@ -86,7 +97,11 @@ pub fn list() -> Value {
         ("transcode", "Transcoding bridge", "m7s-plugin-transcode"),
         ("v4l2", "V4L2 camera capture", "m7s-plugin-v4l2"),
         ("webrtc", "WebRTC WHIP/WHEP", "m7s-plugin-webrtc"),
-        ("webtransport", "WebTransport QUIC/HTTP3", "m7s-plugin-webtransport"),
+        (
+            "webtransport",
+            "WebTransport QUIC/HTTP3",
+            "m7s-plugin-webtransport",
+        ),
     ];
     let mut registry = m7s_sdk::Registry::new();
     for (name, desc, module) in plugins {
@@ -95,8 +110,17 @@ pub fn list() -> Value {
         registry.register(spec);
     }
     let helpers = [
-        "alsa", "crontab", "crypto", "debug", "flv", "homekit", "logrotate", "mp4", "report",
-        "test", "v4l2",
+        "alsa",
+        "crontab",
+        "crypto",
+        "debug",
+        "flv",
+        "homekit",
+        "logrotate",
+        "mp4",
+        "report",
+        "test",
+        "v4l2",
     ];
     let plugins: Vec<Value> = registry
         .list()
@@ -125,7 +149,8 @@ mod tests {
 
     #[test]
     fn config_roundtrip() {
-        let path = std::path::PathBuf::from(format!("target/m7s-plugins-{}.json", std::process::id()));
+        let path =
+            std::path::PathBuf::from(format!("target/m7s-plugins-{}.json", std::process::id()));
         super::save_disabled(&path, &["srt".to_string()]).unwrap();
         assert_eq!(super::load_disabled(&path), vec!["srt".to_string()]);
         let _ = std::fs::remove_file(path);
@@ -138,7 +163,8 @@ mod enabled_file_tests {
 
     #[test]
     fn toggle_affects_enabled() {
-        let path = std::env::temp_dir().join(format!("m7s-plugin-enabled-{}.json", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("m7s-plugin-enabled-{}.json", std::process::id()));
         unsafe { std::env::set_var("M7S_PLUGIN_CONFIG", &path) };
         set_enabled("hls", false).unwrap();
         assert!(!enabled("hls"));

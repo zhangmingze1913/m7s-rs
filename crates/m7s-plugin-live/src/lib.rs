@@ -9,15 +9,33 @@ pub struct Live {
     robots: HashMap<String, u32>,
 }
 impl Live {
-    pub fn new(capacity: usize) -> Self { Self { rooms: HashMap::new(), capacity: capacity.max(1), seats: HashMap::new(), muted: HashSet::new(), robots: HashMap::new() } }
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            rooms: HashMap::new(),
+            capacity: capacity.max(1),
+            seats: HashMap::new(),
+            muted: HashSet::new(),
+            robots: HashMap::new(),
+        }
+    }
     pub fn join(&mut self, room: &str, user: &str) -> bool {
         let r = self.rooms.entry(room.to_string()).or_default();
-        if r.len() >= self.capacity && !r.contains(user) { return false; }
+        if r.len() >= self.capacity && !r.contains(user) {
+            return false;
+        }
         r.insert(user.to_string())
     }
-    pub fn leave(&mut self, room: &str, user: &str) { if let Some(r)=self.rooms.get_mut(room) { r.remove(user); } }
-    pub fn members(&self, room: &str) -> usize { self.rooms.get(room).map(|r| r.len()).unwrap_or(0) }
-    pub fn rooms(&self) -> usize { self.rooms.len() }
+    pub fn leave(&mut self, room: &str, user: &str) {
+        if let Some(r) = self.rooms.get_mut(room) {
+            r.remove(user);
+        }
+    }
+    pub fn members(&self, room: &str) -> usize {
+        self.rooms.get(room).map(|r| r.len()).unwrap_or(0)
+    }
+    pub fn rooms(&self) -> usize {
+        self.rooms.len()
+    }
 
     pub fn seat_count(&self, room: &str) -> usize {
         self.seats.get(room).map(|s| s.len()).unwrap_or(8)
@@ -31,7 +49,10 @@ impl Live {
     }
 
     pub fn take_seat(&mut self, room: &str, user: &str, index: usize) -> bool {
-        let seats = self.seats.entry(room.to_string()).or_insert_with(|| vec![None; 8]);
+        let seats = self
+            .seats
+            .entry(room.to_string())
+            .or_insert_with(|| vec![None; 8]);
         if index >= seats.len() {
             return false;
         }
@@ -47,12 +68,17 @@ impl Live {
             }
         }
         seats[index] = Some(user.to_string());
-        self.rooms.entry(room.to_string()).or_default().insert(user.to_string());
+        self.rooms
+            .entry(room.to_string())
+            .or_default()
+            .insert(user.to_string());
         true
     }
 
     pub fn leave_seat(&mut self, room: &str, user: &str) -> bool {
-        let Some(seats) = self.seats.get_mut(room) else { return false };
+        let Some(seats) = self.seats.get_mut(room) else {
+            return false;
+        };
         let mut found = false;
         for slot in seats.iter_mut() {
             if slot.as_deref() == Some(user) {
@@ -90,7 +116,11 @@ impl Live {
     }
 
     pub fn muted_users(&self, room: &str) -> Vec<String> {
-        self.muted.iter().filter(|(r, _)| r == room).map(|(_, u)| u.clone()).collect()
+        self.muted
+            .iter()
+            .filter(|(r, _)| r == room)
+            .map(|(_, u)| u.clone())
+            .collect()
     }
 
     pub fn is_muted(&self, room: &str, user: &str) -> bool {
@@ -132,7 +162,9 @@ impl Live {
                 if let Some(arr) = members.as_array() {
                     let set = live.rooms.entry(room.clone()).or_default();
                     for m in arr {
-                        if let Some(u) = m.as_str() { set.insert(u.to_string()); }
+                        if let Some(u) = m.as_str() {
+                            set.insert(u.to_string());
+                        }
                     }
                 }
             }
@@ -141,12 +173,16 @@ impl Live {
     }
 
     pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
         std::fs::write(path, self.to_json())
     }
 
     pub fn load(path: &std::path::Path) -> Self {
-        std::fs::read_to_string(path).map(|s| Self::from_json(&s)).unwrap_or_else(|_| Self::new(1000))
+        std::fs::read_to_string(path)
+            .map(|s| Self::from_json(&s))
+            .unwrap_or_else(|_| Self::new(1000))
     }
 }
 #[cfg(test)]
@@ -171,7 +207,18 @@ mod seat_tests {
     }
 }
 
-#[cfg(test)] mod tests { use super::*; #[test] fn cap() { let mut l=Live::new(1); assert!(l.join("r","a")); assert!(!l.join("r","b")); l.leave("r","a"); assert!(l.join("r","b")); } }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cap() {
+        let mut l = Live::new(1);
+        assert!(l.join("r", "a"));
+        assert!(!l.join("r", "b"));
+        l.leave("r", "a");
+        assert!(l.join("r", "b"));
+    }
+}
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Gifts {
@@ -258,7 +305,11 @@ impl Gifts {
 
     pub fn ranking_since(&self, room: &str, since: u64) -> Vec<(String, u64)> {
         let mut map: HashMap<String, u64> = HashMap::new();
-        for e in self.events.iter().filter(|e| e.room == room && e.ts >= since) {
+        for e in self
+            .events
+            .iter()
+            .filter(|e| e.room == room && e.ts >= since)
+        {
             *map.entry(e.user.clone()).or_default() += e.count as u64;
         }
         let mut out: Vec<(String, u64)> = map.into_iter().collect();
@@ -279,7 +330,11 @@ pub struct Pk {
 impl Pk {
     pub fn add(&mut self, room: &str, side: u8, points: u32) {
         let e = self.scores.entry(room.to_string()).or_default();
-        if side == 0 { e.0 += points } else { e.1 += points }
+        if side == 0 {
+            e.0 += points
+        } else {
+            e.1 += points
+        }
     }
 
     pub fn score(&self, room: &str) -> (u32, u32) {
@@ -349,45 +404,88 @@ fn pk() -> &'static std::sync::Mutex<Pk> {
 }
 
 pub fn join_room(room: &str, user: &str) -> bool {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).join(room, user)
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .join(room, user)
 }
 pub fn leave_room(room: &str, user: &str) {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).leave(room, user);
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .leave(room, user);
 }
 pub fn room_names() -> Vec<String> {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).rooms.iter().filter(|(_, v)| !v.is_empty()).map(|(k, _)| k.clone()).collect()
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .rooms
+        .iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, _)| k.clone())
+        .collect()
 }
 
 pub fn take_seat(room: &str, user: &str, index: usize) -> bool {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).take_seat(room, user, index)
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take_seat(room, user, index)
 }
 pub fn leave_seat(room: &str, user: &str) -> bool {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).leave_seat(room, user)
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .leave_seat(room, user)
 }
 pub fn seats(room: &str) -> Vec<Option<String>> {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).seat_list(room)
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .seat_list(room)
 }
 pub fn kick(room: &str, user: &str) -> bool {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).kick(room, user)
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .kick(room, user)
 }
 pub fn set_muted(room: &str, user: &str, muted: bool) -> bool {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).set_muted(room, user, muted)
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_muted(room, user, muted)
 }
 pub fn muted_users(room: &str) -> Vec<String> {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).muted_users(room)
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .muted_users(room)
 }
 pub fn is_muted(room: &str, user: &str) -> bool {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).is_muted(room, user)
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_muted(room, user)
 }
 pub fn add_robots(room: &str, count: u32) -> u32 {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).add_robots(room, count)
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .add_robots(room, count)
 }
 pub fn robots(room: &str) -> u32 {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).robots(room)
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .robots(room)
 }
 
 pub fn members(room: &str) -> usize {
-    rooms().lock().unwrap_or_else(|e| e.into_inner()).members(room)
+    rooms()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .members(room)
 }
 pub fn send_gift(room: &str, user: &str, gift: u32, count: u32) -> u64 {
     let mut guard = gifts().lock().unwrap_or_else(|e| e.into_inner());
@@ -397,10 +495,17 @@ pub fn send_gift(room: &str, user: &str, gift: u32, count: u32) -> u64 {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
             use std::io::Write;
             let _ = writeln!(file, "{}", serde_json::to_string(event).unwrap_or_default());
-            let max = std::env::var("M7S_GIFT_EVENT_MAX").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(1_000_000);
+            let max = std::env::var("M7S_GIFT_EVENT_MAX")
+                .ok()
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1_000_000);
             if max > 0 {
                 trim_jsonl(&path, max);
             }
@@ -410,10 +515,15 @@ pub fn send_gift(room: &str, user: &str, gift: u32, count: u32) -> u64 {
     total
 }
 pub fn gift_total(room: &str) -> u64 {
-    gifts().lock().unwrap_or_else(|e| e.into_inner()).total(room)
+    gifts()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .total(room)
 }
 pub fn pk_add(room: &str, side: u8, points: u32) {
-    pk().lock().unwrap_or_else(|e| e.into_inner()).add(room, side, points);
+    pk().lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .add(room, side, points);
 }
 pub fn pk_score(room: &str) -> (u32, u32) {
     pk().lock().unwrap_or_else(|e| e.into_inner()).score(room)
@@ -464,8 +574,9 @@ pub struct RoomInfo {
     pub closed: bool,
 }
 
-static ROOM_INFOS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, RoomInfo>>> =
-    std::sync::OnceLock::new();
+static ROOM_INFOS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, RoomInfo>>,
+> = std::sync::OnceLock::new();
 
 fn room_infos() -> &'static std::sync::Mutex<std::collections::HashMap<String, RoomInfo>> {
     ROOM_INFOS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
@@ -507,7 +618,12 @@ pub fn close_room(name: &str) -> bool {
     if room_names().iter().any(|r| r == name) {
         infos.insert(
             name.to_string(),
-            RoomInfo { name: name.to_string(), title: String::new(), created: now_secs(), closed: true },
+            RoomInfo {
+                name: name.to_string(),
+                title: String::new(),
+                created: now_secs(),
+                closed: true,
+            },
         );
         return true;
     }
@@ -533,7 +649,11 @@ mod lifecycle_tests {
         let name = format!("life-{}", std::process::id());
         assert!(create_room(&name, "Title"));
         assert!(!create_room(&name, "Again"));
-        assert!(room_infos_list().iter().any(|r| r.name == name && r.title == "Title" && !r.closed));
+        assert!(
+            room_infos_list()
+                .iter()
+                .any(|r| r.name == name && r.title == "Title" && !r.closed)
+        );
         assert!(close_room(&name));
         assert!(!close_room(&name));
         assert!(room_infos_list().iter().any(|r| r.name == name && r.closed));
@@ -547,15 +667,27 @@ pub struct ChatMessage {
     pub ts: u64,
 }
 
-fn chats() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::collections::VecDeque<ChatMessage>>> {
-    static CHATS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::collections::VecDeque<ChatMessage>>>> = std::sync::OnceLock::new();
+fn chats() -> &'static std::sync::Mutex<
+    std::collections::HashMap<String, std::collections::VecDeque<ChatMessage>>,
+> {
+    static CHATS: std::sync::OnceLock<
+        std::sync::Mutex<
+            std::collections::HashMap<String, std::collections::VecDeque<ChatMessage>>,
+        >,
+    > = std::sync::OnceLock::new();
     CHATS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
 fn banned_words() -> Vec<String> {
     let extra = std::env::var("M7S_LIVE_BANNED_WORDS").unwrap_or_default();
     let mut words = vec!["badword".to_string(), "forbidden".to_string()];
-    words.extend(extra.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string));
+    words.extend(
+        extra
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+    );
     words
 }
 
@@ -570,7 +702,10 @@ pub fn send_chat(room: &str, user: &str, text: &str) -> Result<ChatMessage, Stri
         return Err("user muted".to_string());
     }
     let lower = text.to_lowercase();
-    if banned_words().iter().any(|w| lower.contains(&w.to_lowercase())) {
+    if banned_words()
+        .iter()
+        .any(|w| lower.contains(&w.to_lowercase()))
+    {
         return Err("banned word".to_string());
     }
     let msg = ChatMessage {
@@ -599,7 +734,10 @@ pub fn chat_history(room: &str, limit: usize) -> Vec<ChatMessage> {
 }
 
 pub fn clear_chat(room: &str) {
-    chats().lock().unwrap_or_else(|e| e.into_inner()).remove(room);
+    chats()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(room);
 }
 
 #[cfg(test)]
@@ -640,12 +778,7 @@ impl Drop for BotHandle {
     }
 }
 
-pub fn start_bot(
-    room: &str,
-    user: &str,
-    messages: Vec<String>,
-    interval_ms: u64,
-) -> BotHandle {
+pub fn start_bot(room: &str, user: &str, messages: Vec<String>, interval_ms: u64) -> BotHandle {
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let flag = stop.clone();
     let room = room.to_string();
@@ -669,7 +802,9 @@ pub fn start_bot(
 }
 
 fn bots() -> &'static std::sync::Mutex<std::collections::HashMap<String, BotHandle>> {
-    static BOTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, BotHandle>>> = std::sync::OnceLock::new();
+    static BOTS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, BotHandle>>,
+    > = std::sync::OnceLock::new();
     BOTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
@@ -700,7 +835,12 @@ mod bot_tests {
     fn bot_posts_and_stops() {
         let room = format!("bot-{}", std::process::id());
         clear_chat(&room);
-        assert!(start_bot_room(&room, "bot1", vec!["hello".to_string(), "world".to_string()], 10));
+        assert!(start_bot_room(
+            &room,
+            "bot1",
+            vec!["hello".to_string(), "world".to_string()],
+            10
+        ));
         std::thread::sleep(std::time::Duration::from_millis(500));
         let history = chat_history(&room, 20);
         assert!(history.len() >= 2, "{history:?}");
@@ -712,7 +852,13 @@ mod bot_tests {
     fn bot_actions() {
         let room = format!("bota-{}", std::process::id());
         clear_chat(&room);
-        let msgs = vec!["join".to_string(), "seat:1".to_string(), "like:5".to_string(), "gift:1,2".to_string(), "hello".to_string()];
+        let msgs = vec![
+            "join".to_string(),
+            "seat:1".to_string(),
+            "like:5".to_string(),
+            "gift:1,2".to_string(),
+            "hello".to_string(),
+        ];
         assert!(start_bot_room(&room, "bot2", msgs, 10));
         std::thread::sleep(std::time::Duration::from_millis(500));
         assert_eq!(members(&room), 1);
@@ -738,10 +884,12 @@ pub fn parse_bot_script(script: &str) -> Vec<BotStep> {
         .split([';', '\n'])
         .map(str::trim)
         .filter(|s| !s.is_empty() && !s.starts_with('#'))
-        .map(|s| match s.strip_prefix("wait:").or_else(|| s.strip_prefix("sleep:")) {
-            Some(ms) => BotStep::Wait(ms.parse().unwrap_or(100).min(60_000)),
-            None => BotStep::Action(s.to_string()),
-        })
+        .map(
+            |s| match s.strip_prefix("wait:").or_else(|| s.strip_prefix("sleep:")) {
+                Some(ms) => BotStep::Wait(ms.parse().unwrap_or(100).min(60_000)),
+                None => BotStep::Action(s.to_string()),
+            },
+        )
         .collect()
 }
 
@@ -784,20 +932,32 @@ fn apply_bot_action(room: &str, user: &str, action: &str) {
 }
 
 pub fn gift_ranking(room: &str) -> Vec<(String, u64)> {
-    gifts().lock().unwrap_or_else(|e| e.into_inner()).ranking(room)
+    gifts()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .ranking(room)
 }
 
 pub fn gift_ranking_value(room: &str) -> Vec<(String, u64)> {
-    gifts().lock().unwrap_or_else(|e| e.into_inner()).ranking_value(room)
+    gifts()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .ranking_value(room)
 }
 
 pub fn gift_ranking_period(room: &str, period_ms: u64) -> Vec<(String, u64)> {
     let since = now_ms().saturating_sub(period_ms);
-    gifts().lock().unwrap_or_else(|e| e.into_inner()).ranking_since(room, since)
+    gifts()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .ranking_since(room, since)
 }
 
 pub fn gift_events(room: &str, limit: usize) -> Vec<GiftEvent> {
-    gifts().lock().unwrap_or_else(|e| e.into_inner()).recent_events(room, limit)
+    gifts()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .recent_events(room, limit)
 }
 
 fn event_log_path() -> std::path::PathBuf {
@@ -808,7 +968,10 @@ fn event_log_path() -> std::path::PathBuf {
 
 pub fn gift_events_period(room: &str, period_ms: u64, limit: usize) -> Vec<GiftEvent> {
     let since = now_ms().saturating_sub(period_ms);
-    gifts().lock().unwrap_or_else(|e| e.into_inner()).events_since(room, since, limit)
+    gifts()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .events_since(room, since, limit)
 }
 
 fn trim_jsonl(path: &std::path::Path, max: usize) {
@@ -877,7 +1040,12 @@ mod bot_script_tests {
 
         let room = format!("bots-{}", std::process::id());
         clear_chat(&room);
-        assert!(start_bot_room_script(&room, "bot3", "join; seat:2; like:3; gift:1,2; say:hello", 10));
+        assert!(start_bot_room_script(
+            &room,
+            "bot3",
+            "join; seat:2; like:3; gift:1,2; say:hello",
+            10
+        ));
         std::thread::sleep(std::time::Duration::from_millis(500));
         assert_eq!(members(&room), 1);
         assert_eq!(seats(&room)[2].as_deref(), Some("bot3"));

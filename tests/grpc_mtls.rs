@@ -39,7 +39,9 @@ fn grpc_mtls_requires_client_cert() {
             let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
             let tls = connector.connect(name, tcp).await.unwrap();
             let (mut send_request, conn) = client::handshake(tls).await.unwrap();
-            tokio::spawn(async move { let _ = conn.await; });
+            tokio::spawn(async move {
+                let _ = conn.await;
+            });
             let req = Request::builder()
                 .method("POST")
                 .uri("/m7s.StreamService/ListStreams")
@@ -48,9 +50,9 @@ fn grpc_mtls_requires_client_cert() {
                 .body(())
                 .unwrap();
             let (response, mut body) = send_request.send_request(req, false).unwrap();
-            body.send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), true).unwrap();
+            body.send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), true)
+                .unwrap();
             let response = response.await.unwrap();
             assert_eq!(response.status(), 200);
-
         });
 }

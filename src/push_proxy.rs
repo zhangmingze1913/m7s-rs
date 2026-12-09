@@ -1,7 +1,7 @@
 //! RTMP push proxies: republish a local stream to a remote RTMP server.
 
 use m7s_plugin_rtmp::amf0::{self, Amf0};
-use m7s_plugin_rtmp::chunk::{client_handshake, ChunkWriter, RtmpMessage};
+use m7s_plugin_rtmp::chunk::{ChunkWriter, RtmpMessage, client_handshake};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -162,18 +162,26 @@ pub fn start(
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         }
     });
-    map().lock().unwrap_or_else(|e| e.into_inner()).insert(id, Entry {
-        info,
-        task,
-        last_bytes: 0,
-        last_ms: 0,
-        bitrate_kbps: 0,
-    });
+    map().lock().unwrap_or_else(|e| e.into_inner()).insert(
+        id,
+        Entry {
+            info,
+            task,
+            last_bytes: 0,
+            last_ms: 0,
+            bitrate_kbps: 0,
+        },
+    );
     Some(id)
 }
 
 pub fn list() -> Vec<PushProxy> {
-    map().lock().unwrap_or_else(|e| e.into_inner()).values().map(|e| e.info.clone()).collect()
+    map()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .map(|e| e.info.clone())
+        .collect()
 }
 
 /// Sample source-stream bytes and bitrate; returns id -> (bytes, subscribers, kbps).

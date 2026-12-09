@@ -45,9 +45,8 @@ pub fn start(
     if let Some(db) = crate::meta_db::global() {
         let _ = db.upsert_proxy(&url, &stream_path);
     }
-    let record_id = record.then(|| {
-        crate::mp4::start_fmp4(streams.clone(), app.clone(), name.clone(), 3600, true)
-    });
+    let record_id = record
+        .then(|| crate::mp4::start_fmp4(streams.clone(), app.clone(), name.clone(), 3600, true));
     let info = PullProxy {
         id,
         url: url.clone(),
@@ -76,10 +75,7 @@ pub fn start(
                 }
             }
         }
-        map()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&id);
+        map().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     });
     let monitor = if idle_secs > 0 {
         let streams2 = streams.clone();
@@ -105,10 +101,17 @@ pub fn start(
     } else {
         None
     };
-    map()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(id, Entry { info, task, monitor, last_bytes: 0, last_ms: 0, bitrate_kbps: 0 });
+    map().lock().unwrap_or_else(|e| e.into_inner()).insert(
+        id,
+        Entry {
+            info,
+            task,
+            monitor,
+            last_bytes: 0,
+            last_ms: 0,
+            bitrate_kbps: 0,
+        },
+    );
     id
 }
 
@@ -121,21 +124,13 @@ pub fn get(id: u64) -> Option<PullProxy> {
 }
 
 fn set_status(id: u64, status: &str) {
-    if let Some(e) = map()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_mut(&id)
-    {
+    if let Some(e) = map().lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id) {
         e.info.status = status.to_string();
     }
 }
 
 fn set_rtt(id: u64, rtt_ms: u64) {
-    if let Some(e) = map()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_mut(&id)
-    {
+    if let Some(e) = map().lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id) {
         e.info.rtt_ms = rtt_ms;
     }
 }
@@ -149,10 +144,13 @@ async fn measure_rtt(url: &str) -> Option<u64> {
         format!("{host_port}:554")
     };
     let start = std::time::Instant::now();
-    tokio::time::timeout(std::time::Duration::from_secs(3), tokio::net::TcpStream::connect(&addr))
-        .await
-        .ok()?
-        .ok()?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        tokio::net::TcpStream::connect(&addr),
+    )
+    .await
+    .ok()?
+    .ok()?;
     Some((start.elapsed().as_millis() as u64).max(1))
 }
 
@@ -192,10 +190,7 @@ pub fn sample(streams: &crate::stream::StreamManager) -> HashMap<u64, (u64, usiz
 }
 
 pub fn stop(id: u64, streams: &crate::stream::StreamManager) -> bool {
-    let entry = map()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&id);
+    let entry = map().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     let Some(entry) = entry else {
         return false;
     };
@@ -225,7 +220,14 @@ pub fn restore(streams: &Arc<crate::stream::StreamManager>) {
     };
     for (url, stream) in rows {
         if let Some((app, name)) = stream.split_once('/') {
-            start(streams.clone(), app.to_string(), name.to_string(), url, false, 0);
+            start(
+                streams.clone(),
+                app.to_string(),
+                name.to_string(),
+                url,
+                false,
+                0,
+            );
         }
     }
 }

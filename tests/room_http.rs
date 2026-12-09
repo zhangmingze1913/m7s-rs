@@ -19,7 +19,10 @@ fn room_create_list_close() {
             let state = AppState {
                 streams: streams.clone(),
                 cluster: Cluster::new(
-                    ClusterConfig { enabled: false, ..ClusterConfig::default() },
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
                     StreamManager::new(10),
                 ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
@@ -76,7 +79,13 @@ fn live_seats_mute_kick() {
             let streams = StreamManager::new(10);
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(10),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "seat".to_string(),
                 api_token: String::new(),
@@ -85,7 +94,11 @@ fn live_seats_mute_kick() {
 
             let (_, body) = get(port, "/api/live/join?room=seat-room&user=alice").await;
             assert!(String::from_utf8_lossy(&body).contains("\"joined\":true"));
-            let (_, body) = get(port, "/api/live/seat/take?room=seat-room&user=alice&index=1").await;
+            let (_, body) = get(
+                port,
+                "/api/live/seat/take?room=seat-room&user=alice&index=1",
+            )
+            .await;
             let text = String::from_utf8_lossy(&body);
             assert!(text.contains("\"ok\":true"), "{text}");
             assert!(text.contains("alice"), "{text}");
@@ -118,21 +131,39 @@ fn live_chat_moderation_http() {
             let streams = StreamManager::new(10);
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(10),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "chat".to_string(),
                 api_token: String::new(),
             };
             tokio::spawn(http_run(listener, state));
 
-            let (_, body) = get(port, "/api/live/chat/send?room=chat-room&user=alice&text=hello").await;
+            let (_, body) = get(
+                port,
+                "/api/live/chat/send?room=chat-room&user=alice&text=hello",
+            )
+            .await;
             assert!(String::from_utf8_lossy(&body).contains("\"text\":\"hello\""));
             let (_, body) = get(port, "/api/live/chat/list?room=chat-room").await;
             assert!(String::from_utf8_lossy(&body).contains("hello"));
-            let (_, body) = get(port, "/api/live/chat/send?room=chat-room&user=alice&text=badword").await;
+            let (_, body) = get(
+                port,
+                "/api/live/chat/send?room=chat-room&user=alice&text=badword",
+            )
+            .await;
             assert!(String::from_utf8_lossy(&body).contains("\"code\":403"));
             let (_, _) = get(port, "/api/live/mute?room=chat-room&user=alice&on=1").await;
-            let (_, body) = get(port, "/api/live/chat/send?room=chat-room&user=alice&text=again").await;
+            let (_, body) = get(
+                port,
+                "/api/live/chat/send?room=chat-room&user=alice&text=again",
+            )
+            .await;
             assert!(String::from_utf8_lossy(&body).contains("muted"));
         });
 }
@@ -149,13 +180,23 @@ fn mix_http_generates_mp4() {
             let streams = StreamManager::new(10);
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(10),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "mix".to_string(),
                 api_token: String::new(),
             };
             tokio::spawn(http_run(listener, state));
-            let (status, body) = get(port, "/api/mix?input=lavfi:color=red:s=64x64:d=1,lavfi:color=blue:s=64x64:d=1&secs=1").await;
+            let (status, body) = get(
+                port,
+                "/api/mix?input=lavfi:color=red:s=64x64:d=1,lavfi:color=blue:s=64x64:d=1&secs=1",
+            )
+            .await;
             let text = String::from_utf8_lossy(&body);
             assert_eq!(status, 200, "{text}");
             assert!(text.contains("\"code\":0"), "{text}");
@@ -177,17 +218,30 @@ fn room_auto_mix_uses_room_streams() {
             let streams = StreamManager::new(10);
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(10),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "room-mix".to_string(),
                 api_token: String::new(),
             };
             tokio::spawn(http_run(listener, state));
-            let (status, body) = get(port, "/api/live/mix?room=mix-room-a&other=mix-room-b&secs=1").await;
+            let (status, body) = get(
+                port,
+                "/api/live/mix?room=mix-room-a&other=mix-room-b&secs=1",
+            )
+            .await;
             let text = String::from_utf8_lossy(&body);
             assert_eq!(status, 200, "{text}");
             assert!(text.contains("\"code\":0"), "{text}");
-            assert!(text.contains("data/mix") && text.contains("room-"), "{text}");
+            assert!(
+                text.contains("data/mix") && text.contains("room-"),
+                "{text}"
+            );
         });
 }
 
@@ -203,7 +257,13 @@ fn meeting_moderation_http() {
             let streams = StreamManager::new(5);
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(5)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(5),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "meet".to_string(),
                 api_token: String::new(),
@@ -234,7 +294,13 @@ fn gift_ranking_http() {
             let streams = StreamManager::new(5);
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(5)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(5),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "gift".to_string(),
                 api_token: String::new(),

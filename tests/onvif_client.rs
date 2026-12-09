@@ -21,8 +21,15 @@ fn onvif_client_against_mock() {
             assert!(uri.starts_with("rtsp://"), "{uri}");
             let moved = client.continuous_move(0.5, -0.5, 0.0).await.unwrap();
             assert!(moved.contains("ContinuousMoveResponse"), "{moved}");
-            let authed = OnvifClient::new(&format!("http://127.0.0.1:{port}/onvif/device_service")).with_auth("admin", "pw");
-            assert!(authed.get_device_information().await.unwrap().contains("m7s-rs"));
+            let authed = OnvifClient::new(&format!("http://127.0.0.1:{port}/onvif/device_service"))
+                .with_auth("admin", "pw");
+            assert!(
+                authed
+                    .get_device_information()
+                    .await
+                    .unwrap()
+                    .contains("m7s-rs")
+            );
             let stopped = client.ptz_stop().await.unwrap();
             assert!(stopped.contains("StopResponse"), "{stopped}");
         });

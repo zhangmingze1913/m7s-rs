@@ -79,11 +79,22 @@ pub fn client(endpoint: &str) -> Option<m7s_plugin_onvif::client::OnvifClient> {
     Some(m7s_plugin_onvif::client::OnvifClient::new(endpoint).with_auth(&d.user, &d.password))
 }
 pub fn restore() {
-    let Some(db) = crate::meta_db::global() else { return; };
-    let Ok(rows) = db.list_onvif() else { return; };
+    let Some(db) = crate::meta_db::global() else {
+        return;
+    };
+    let Ok(rows) = db.list_onvif() else {
+        return;
+    };
     let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     for (endpoint, user, password) in rows {
-        if list.iter().any(|d| d.endpoint == endpoint) { continue; }
-        list.push(OnvifDevice { endpoint, user, password: crate::secret::decrypt(&password), added: crate::time::now_ms() as u64 });
+        if list.iter().any(|d| d.endpoint == endpoint) {
+            continue;
+        }
+        list.push(OnvifDevice {
+            endpoint,
+            user,
+            password: crate::secret::decrypt(&password),
+            added: crate::time::now_ms() as u64,
+        });
     }
 }

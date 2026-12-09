@@ -9,7 +9,8 @@ use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
 
 #[test]
 fn loopback_ice_connects() {
-    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("debug")).try_init();
+    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("debug"))
+        .try_init();
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -24,8 +25,14 @@ fn loopback_ice_connects() {
                 .with_media_engine(media)
                 .with_interceptor_registry(registry)
                 .build();
-            let a = api.new_peer_connection(RTCConfiguration::default()).await.unwrap();
-            let b = api.new_peer_connection(RTCConfiguration::default()).await.unwrap();
+            let a = api
+                .new_peer_connection(RTCConfiguration::default())
+                .await
+                .unwrap();
+            let b = api
+                .new_peer_connection(RTCConfiguration::default())
+                .await
+                .unwrap();
             a.create_data_channel("t", None).await.unwrap();
             let offer = a.create_offer(None).await.unwrap();
             let mut ga = a.gathering_complete_promise().await;

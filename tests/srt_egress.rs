@@ -25,7 +25,10 @@ fn srt_egress_pushes_stream() {
 
             let source = StreamManager::new(10);
             let source_stream = source.get_or_create("live", "src");
-            let cfg = vec![0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4, 0x68, 1, 2, 3];
+            let cfg = vec![
+                0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4,
+                0x68, 1, 2, 3,
+            ];
             source_stream.push(Arc::new(FlvTag::new(9, 0, cfg)));
             let target = format!("127.0.0.1:{port}");
             let src = source_stream.clone();
@@ -34,8 +37,29 @@ fn srt_egress_pushes_stream() {
             });
             tokio::time::sleep(Duration::from_millis(200)).await;
 
-            for (ts, idr) in [(0u32, true), (500, false), (1000, true), (1500, false), (2000, true), (2500, false)] {
-                let mut data = vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, if idr { 0x65 } else { 0x41 }, 1, 2, 3];
+            for (ts, idr) in [
+                (0u32, true),
+                (500, false),
+                (1000, true),
+                (1500, false),
+                (2000, true),
+                (2500, false),
+            ] {
+                let mut data = vec![
+                    0x17,
+                    1,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    4,
+                    if idr { 0x65 } else { 0x41 },
+                    1,
+                    2,
+                    3,
+                ];
                 if !idr {
                     data[8] = 4;
                 }

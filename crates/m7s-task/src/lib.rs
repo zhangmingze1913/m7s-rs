@@ -9,7 +9,9 @@ pub struct TaskGroup {
 
 impl TaskGroup {
     pub fn new() -> Self {
-        Self { set: JoinSet::new() }
+        Self {
+            set: JoinSet::new(),
+        }
     }
 
     pub fn spawn<F>(&mut self, fut: F) -> tokio::task::AbortHandle

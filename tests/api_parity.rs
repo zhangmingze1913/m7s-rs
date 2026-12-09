@@ -23,7 +23,13 @@ fn grpc_http_stream_parity() {
             let http_port = http_listener.local_addr().unwrap().port();
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(10),
+                ),
                 hls: HlsManager::new(streams.clone(), HlsConfig::default()),
                 node_id: "parity".to_string(),
                 api_token: String::new(),
@@ -35,21 +41,34 @@ fn grpc_http_stream_parity() {
 
             let socket = TcpStream::connect(grpc_addr).await.unwrap();
             let (mut send_request, conn) = client::handshake(socket).await.unwrap();
-            tokio::spawn(async move { let _ = conn.await; });
+            tokio::spawn(async move {
+                let _ = conn.await;
+            });
 
             let list = grpc_list(&mut send_request).await;
             assert!(list.streams.is_empty());
             let body = http_get(http_port, "/api/streams").await;
             assert!(String::from_utf8_lossy(&body).contains("\"streams\":[]"));
 
-            let create = GetStreamRequest { key: "live/parity".to_string() };
+            let create = GetStreamRequest {
+                key: "live/parity".to_string(),
+            };
             let mut payload = Vec::new();
             create.encode(&mut payload).unwrap();
-            let reply = grpc_call(&mut send_request, "/m7s.StreamService/CreateStream", &payload).await;
+            let reply = grpc_call(
+                &mut send_request,
+                "/m7s.StreamService/CreateStream",
+                &payload,
+            )
+            .await;
             assert!(reply[0] != 0 || reply.len() > 5);
 
             let list = grpc_list(&mut send_request).await;
-            assert!(list.streams.iter().any(|s| s.app == "live" && s.name == "parity"));
+            assert!(
+                list.streams
+                    .iter()
+                    .any(|s| s.app == "live" && s.name == "parity")
+            );
             let body = http_get(http_port, "/api/streams").await;
             assert!(String::from_utf8_lossy(&body).contains("live/parity"));
 
@@ -61,11 +80,7 @@ fn grpc_http_stream_parity() {
         });
 }
 
-async fn grpc_call(
-    send: &mut client::SendRequest<Bytes>,
-    path: &str,
-    payload: &[u8],
-) -> Vec<u8> {
+async fn grpc_call(send: &mut client::SendRequest<Bytes>, path: &str, payload: &[u8]) -> Vec<u8> {
     let mut framed = vec![0u8];
     framed.extend_from_slice(&(payload.len() as u32).to_be_bytes());
     framed.extend_from_slice(payload);

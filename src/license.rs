@@ -94,9 +94,8 @@ pub fn seats_available(used: u32) -> bool {
     if !enforced() {
         return true;
     }
-    active_claims().is_some_and(|c| {
-        matches!(c.edition.as_str(), "pro" | "enterprise") && used < c.seats
-    })
+    active_claims()
+        .is_some_and(|c| matches!(c.edition.as_str(), "pro" | "enterprise") && used < c.seats)
 }
 
 pub fn cluster_allowed() -> bool {
@@ -197,7 +196,9 @@ mod edition_tests {
 }
 
 pub async fn activate_remote(server: &str, token: &str) -> Result<Claims, String> {
-    let rest = server.strip_prefix("http://").ok_or("only http:// license server")?;
+    let rest = server
+        .strip_prefix("http://")
+        .ok_or("only http:// license server")?;
     let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
     let path = format!("/{path}");
     let mut socket = tokio::net::TcpStream::connect(host)
@@ -208,13 +209,22 @@ pub async fn activate_remote(server: &str, token: &str) -> Result<Claims, String
         token.len()
     );
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    socket.write_all(req.as_bytes()).await.map_err(|e| e.to_string())?;
+    socket
+        .write_all(req.as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
-    socket.read_to_end(&mut buf).await.map_err(|e| e.to_string())?;
+    socket
+        .read_to_end(&mut buf)
+        .await
+        .map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&buf);
     let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
     if !head.starts_with("HTTP/1.1 200") && !head.starts_with("HTTP/1.0 200") {
-        return Err(format!("license server: {}", head.lines().next().unwrap_or("")));
+        return Err(format!(
+            "license server: {}",
+            head.lines().next().unwrap_or("")
+        ));
     }
     let issued = body.trim();
     let final_token = if issued.is_empty() { token } else { issued };

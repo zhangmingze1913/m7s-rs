@@ -36,13 +36,21 @@ fn tenant_token_isolates_stream_namespace() {
             };
             tokio::spawn(http_run(listener, state));
 
-            let create = get(port, "/api/tenants/create?name=t1&token=tenant-token&max_viewers=1", None).await;
+            let create = get(
+                port,
+                "/api/tenants/create?name=t1&token=tenant-token&max_viewers=1",
+                None,
+            )
+            .await;
             assert!(create.contains("\"created\":true"), "{create}");
             let list = get(port, "/api/tenants", None).await;
             assert!(list.contains("t1"), "{list}");
 
             let denied = get(port, "/flv/other/x.flv", Some("tenant-token")).await;
-            assert!(denied.contains("403") && denied.contains("tenant stream isolation"), "{denied}");
+            assert!(
+                denied.contains("403") && denied.contains("tenant stream isolation"),
+                "{denied}"
+            );
 
             let allowed = get(port, "/flv/t1/x.flv", Some("tenant-token")).await;
             assert!(allowed.contains("404"), "{allowed}");
@@ -59,7 +67,9 @@ async fn get(port: u16, path: &str, tenant: Option<&str>) -> String {
         None => "X-API-Token: admin\r\n".to_string(),
     };
     socket
-        .write_all(format!("GET {path} HTTP/1.1\r\nHost: t\r\n{auth}Connection: close\r\n\r\n").as_bytes())
+        .write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: t\r\n{auth}Connection: close\r\n\r\n").as_bytes(),
+        )
         .await
         .unwrap();
     let mut buf = Vec::new();

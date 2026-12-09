@@ -9,8 +9,8 @@ where
 {
     eprintln!("testing {name}");
     let streams = StreamManager::new(5);
-    let ctx = EngineContext::new("limit", "http://127.0.0.1", "rtsp://127.0.0.1")
-        .with_streams(streams);
+    let ctx =
+        EngineContext::new("limit", "http://127.0.0.1", "rtsp://127.0.0.1").with_streams(streams);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let task = start(listener, ctx);
@@ -40,17 +40,28 @@ fn protocol_accepts_reject_over_limit() {
         .build()
         .unwrap()
         .block_on(async {
-            rejected_when_full("grpc", |l, c| tokio::spawn(async move { let _ = m7s_rs::grpc::run_with_context(l, c).await; })).await;
+            rejected_when_full("grpc", |l, c| {
+                tokio::spawn(async move {
+                    let _ = m7s_rs::grpc::run_with_context(l, c).await;
+                })
+            })
+            .await;
             rejected_when_full("whep", |l, c| {
-                tokio::spawn(async move { let _ = m7s_plugin_webrtc::whep::run_with_context(l, c).await; })
+                tokio::spawn(async move {
+                    let _ = m7s_plugin_webrtc::whep::run_with_context(l, c).await;
+                })
             })
             .await;
             rejected_when_full("whip", |l, c| {
-                tokio::spawn(async move { let _ = m7s_plugin_webrtc::whip::run_with_context(l, c).await; })
+                tokio::spawn(async move {
+                    let _ = m7s_plugin_webrtc::whip::run_with_context(l, c).await;
+                })
             })
             .await;
             rejected_when_full("onvif", |l, c| {
-                tokio::spawn(async move { let _ = m7s_plugin_onvif::run_with_context(l, c).await; })
+                tokio::spawn(async move {
+                    let _ = m7s_plugin_onvif::run_with_context(l, c).await;
+                })
             })
             .await;
         });

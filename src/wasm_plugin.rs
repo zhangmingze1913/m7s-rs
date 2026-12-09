@@ -38,7 +38,6 @@ impl AvFrame {
     }
 }
 pub struct WasmPlugin {
-
     store: Store<wasmi::StoreLimits>,
     memory: Memory,
     alloc: TypedFunc<i32, i32>,
@@ -70,7 +69,10 @@ impl WasmPlugin {
             .build();
         let mut store = Store::new(&engine, limits);
         store.limiter(|limits| limits);
-        let fuel = std::env::var("M7S_WASM_FUEL").ok().and_then(|v| v.parse().ok()).unwrap_or(50_000_000);
+        let fuel = std::env::var("M7S_WASM_FUEL")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(50_000_000);
         store.set_fuel(fuel).map_err(|e| e.to_string())?;
         let linker = wasmi::Linker::new(&engine);
         let instance = linker
@@ -128,7 +130,10 @@ impl WasmPlugin {
             .write(&mut self.store, ptr as usize, input)
             .map_err(|e| e.to_string())?;
         let packed = f
-            .call(&mut self.store, (tag_type as i32, timestamp as i32, ptr, input.len() as i32))
+            .call(
+                &mut self.store,
+                (tag_type as i32, timestamp as i32, ptr, input.len() as i32),
+            )
             .map_err(|e| e.to_string())?;
         let out_ptr = ((packed as u64) >> 32) as usize;
         let out_len = (packed as u64 & 0xffff_ffff) as usize;
@@ -246,7 +251,12 @@ mod tests {
         let out = p.process(b"hello").unwrap();
         assert_eq!(out, b"hello");
         assert_eq!(p.process_frame(9, 123, b"xy").unwrap().unwrap(), b"xy");
-        let f = AvFrame { tag_type: 9, keyframe: true, timestamp: 42, data: b"zz".to_vec() };
+        let f = AvFrame {
+            tag_type: 9,
+            keyframe: true,
+            timestamp: 42,
+            data: b"zz".to_vec(),
+        };
         assert_eq!(p.process_av_frame(&f).unwrap().unwrap(), f);
     }
 
@@ -337,7 +347,6 @@ mod runtime_tests {
         host.start(&mut rt, &ctx).unwrap();
         host.stop(&mut rt).unwrap();
     }
-
 }
 
 use std::collections::HashMap;
@@ -365,7 +374,9 @@ pub fn root() -> std::path::PathBuf {
 
 /// Load a `.wasm`/`.wat` file relative to the WASM directory.
 pub fn load_file(name: &str, relative: &str) -> Result<(), String> {
-    let pubkey = std::env::var("M7S_WASM_PUBKEY").ok().and_then(|h| decode_hex_32(&h));
+    let pubkey = std::env::var("M7S_WASM_PUBKEY")
+        .ok()
+        .and_then(|h| decode_hex_32(&h));
     load_file_with_key(name, relative, pubkey.as_ref())
 }
 
@@ -409,7 +420,11 @@ pub fn names() -> Vec<String> {
 }
 
 pub fn unload(name: &str) -> bool {
-    plugins().lock().unwrap_or_else(|e| e.into_inner()).remove(name).is_some()
+    plugins()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(name)
+        .is_some()
 }
 pub fn reload(name: &str) -> Result<(), String> {
     let path = plugins()
@@ -428,16 +443,27 @@ pub fn reload(name: &str) -> Result<(), String> {
 }
 
 pub fn set_enabled(name: &str, enabled: bool) -> bool {
-    if !plugins().lock().unwrap_or_else(|e| e.into_inner()).contains_key(name) {
+    if !plugins()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains_key(name)
+    {
         return false;
     }
     let mut d = disabled().lock().unwrap_or_else(|e| e.into_inner());
-    if enabled { d.remove(name); } else { d.insert(name.to_string()); }
+    if enabled {
+        d.remove(name);
+    } else {
+        d.insert(name.to_string());
+    }
     true
 }
 
 pub fn is_enabled(name: &str) -> bool {
-    !disabled().lock().unwrap_or_else(|e| e.into_inner()).contains(name)
+    !disabled()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(name)
 }
 
 pub fn status() -> Vec<(String, bool)> {
@@ -452,9 +478,10 @@ pub fn status() -> Vec<(String, bool)> {
     out
 }
 
-
 pub fn process_registered(name: &str, input: &[u8]) -> Result<Vec<u8>, String> {
-    if !is_enabled(name) { return Err("wasm plugin disabled".to_string()); }
+    if !is_enabled(name) {
+        return Err("wasm plugin disabled".to_string());
+    }
     let bytes = plugins()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -485,7 +512,9 @@ pub fn process_frame_registered(
 }
 
 pub fn process_av_registered(name: &str, frame: &AvFrame) -> Result<Option<AvFrame>, String> {
-    if !is_enabled(name) { return Err("wasm plugin disabled".to_string()); }
+    if !is_enabled(name) {
+        return Err("wasm plugin disabled".to_string());
+    }
     let bytes = plugins()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -501,8 +530,13 @@ pub fn hex(bytes: &[u8]) -> String {
 }
 
 pub fn unhex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 { return None; }
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
+        .collect()
 }
 
 #[cfg(test)]
@@ -747,7 +781,13 @@ mod chain_tests {
                 let plugin = WasmPlugin::load(WAT.as_bytes()).unwrap();
                 let stop = std::sync::Arc::new(AtomicBool::new(false));
                 let stats = std::sync::Arc::new(ChainStats::default());
-                tokio::spawn(run_chain(plugin, source.clone(), sink.clone(), stop.clone(), stats.clone()));
+                tokio::spawn(run_chain(
+                    plugin,
+                    source.clone(),
+                    sink.clone(),
+                    stop.clone(),
+                    stats.clone(),
+                ));
                 source.push(std::sync::Arc::new(FlvTag::new(9, 11, vec![0x17, 1, 2, 3])));
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 stop.store(true, AtomicOrdering::Relaxed);
@@ -787,7 +827,13 @@ pub fn market() -> Vec<(String, String, u64, bool, bool)> {
             .to_string();
         let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
         let is_installed = installed.iter().any(|n| n == &name);
-        out.push((name.clone(), file.to_string(), size, is_installed, is_enabled(&name)));
+        out.push((
+            name.clone(),
+            file.to_string(),
+            size,
+            is_installed,
+            is_enabled(&name),
+        ));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
@@ -824,11 +870,13 @@ pub fn hot_reload() -> Vec<String> {
 /// Poll the WASM directory and hot-reload changed plugins.
 pub fn start_watcher(interval_secs: u64) {
     let interval = interval_secs.max(1);
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_secs(interval));
-        let changed = hot_reload();
-        if !changed.is_empty() {
-            log::info!("WASM hot reload: {:?}", changed);
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(interval));
+            let changed = hot_reload();
+            if !changed.is_empty() {
+                log::info!("WASM hot reload: {:?}", changed);
+            }
         }
     });
 }
@@ -849,7 +897,9 @@ fn allowed_by(list: &str, name: &str) -> bool {
     if list.is_empty() {
         return true;
     }
-    list.split(',').map(str::trim).any(|n| n.eq_ignore_ascii_case(name))
+    list.split(',')
+        .map(str::trim)
+        .any(|n| n.eq_ignore_ascii_case(name))
 }
 
 pub fn permissions() -> serde_json::Value {

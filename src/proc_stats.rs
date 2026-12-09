@@ -17,7 +17,9 @@ pub fn rss_mb() -> Option<f64> {
     }
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+        use windows_sys::Win32::System::ProcessStatus::{
+            GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+        };
         use windows_sys::Win32::System::Threading::GetCurrentProcess;
         unsafe {
             let mut counters: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
@@ -97,7 +99,14 @@ pub fn cpu_secs() -> Option<f64> {
             let mut exit: FILETIME = std::mem::zeroed();
             let mut kernel: FILETIME = std::mem::zeroed();
             let mut user: FILETIME = std::mem::zeroed();
-            if GetProcessTimes(GetCurrentProcess(), &mut create, &mut exit, &mut kernel, &mut user) == 0 {
+            if GetProcessTimes(
+                GetCurrentProcess(),
+                &mut create,
+                &mut exit,
+                &mut kernel,
+                &mut user,
+            ) == 0
+            {
                 return None;
             }
             let ft = |t: &FILETIME| ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64;

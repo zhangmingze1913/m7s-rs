@@ -70,7 +70,8 @@ fn quic_origin_failover_keeps_viewer() {
 
             // Viewer: edge relays from origin A over QUIC.
             let mut viewer = TcpStream::connect(("127.0.0.1", edge_port)).await.unwrap();
-            let req = "GET /flv/live/qfail.flv HTTP/1.1\r\nHost: edge\r\nConnection: keep-alive\r\n\r\n";
+            let req =
+                "GET /flv/live/qfail.flv HTTP/1.1\r\nHost: edge\r\nConnection: keep-alive\r\n\r\n";
             viewer.write_all(req.as_bytes()).await.unwrap();
             let mut buf = [0u8; 8192];
             let mut header = Vec::new();
@@ -85,8 +86,13 @@ fn quic_origin_failover_keeps_viewer() {
                     break;
                 }
             }
-            assert!(header.starts_with(b"HTTP/1.1 200"), "{}", String::from_utf8_lossy(&header));
-            let mut body = header.split_off(header.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4);
+            assert!(
+                header.starts_with(b"HTTP/1.1 200"),
+                "{}",
+                String::from_utf8_lossy(&header)
+            );
+            let mut body =
+                header.split_off(header.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4);
             while body.len() < 13 {
                 let n = tokio::time::timeout(Duration::from_secs(3), viewer.read(&mut buf))
                     .await
@@ -98,33 +104,28 @@ fn quic_origin_failover_keeps_viewer() {
             assert_eq!(&body[..3], b"FLV");
 
             // Health before kill is OK.
-            let ping = tokio::time::timeout(
-                Duration::from_secs(3),
-                quic_ping("http://127.0.0.1:8180"),
-            )
-            .await
-            .expect("origin A ping timeout")
-            .expect("origin A ping");
+            let ping =
+                tokio::time::timeout(Duration::from_secs(3), quic_ping("http://127.0.0.1:8180"))
+                    .await
+                    .expect("origin A ping timeout")
+                    .expect("origin A ping");
             assert_eq!(ping["status"], "ok");
 
             // Kill origin A; edge must rotate to B without closing the viewer.
             a_task.abort();
             a_push.abort();
             tokio::time::sleep(Duration::from_millis(300)).await;
-            let dead = tokio::time::timeout(
-                Duration::from_secs(2),
-                quic_ping("http://127.0.0.1:8180"),
-            )
-            .await;
-            assert!(
-                dead.is_err() || dead.unwrap().is_err(),
-                "A still alive"
-            );
+            let dead =
+                tokio::time::timeout(Duration::from_secs(2), quic_ping("http://127.0.0.1:8180"))
+                    .await;
+            assert!(dead.is_err() || dead.unwrap().is_err(), "A still alive");
 
             let before = body.len();
             let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
             while tokio::time::Instant::now() < deadline && body.len() <= before + 64 {
-                if let Ok(Ok(n)) = tokio::time::timeout(Duration::from_millis(200), viewer.read(&mut buf)).await {
+                if let Ok(Ok(n)) =
+                    tokio::time::timeout(Duration::from_millis(200), viewer.read(&mut buf)).await
+                {
                     if n == 0 {
                         panic!("edge closed viewer during failover");
                     }
@@ -143,7 +144,11 @@ async fn push_loop(stream: Arc<m7s_rs::stream::Stream>, n: Arc<AtomicCounter>) {
     let mut ts = 0u32;
     loop {
         n.bump();
-        stream.push(Arc::new(FlvTag::new(9, ts, vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, 0x65, 1, 2, 3])));
+        stream.push(Arc::new(FlvTag::new(
+            9,
+            ts,
+            vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, 0x65, 1, 2, 3],
+        )));
         ts = ts.wrapping_add(40);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }

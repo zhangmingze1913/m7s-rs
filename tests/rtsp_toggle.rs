@@ -21,8 +21,8 @@ fn rtsp_runtime_plugin_toggle() {
             let streams = StreamManager::new(10);
             let stream = streams.get_or_create("live", "toggle");
             let mut seq = vec![
-                0x17, 0, 0, 0, 0, 0x01, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e,
-                1, 0, 4, 0x68, 1, 2, 3,
+                0x17, 0, 0, 0, 0, 0x01, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0,
+                4, 0x68, 1, 2, 3,
             ];
             seq.extend_from_slice(&[0x17, 1, 0, 0, 0, 0, 0, 0, 4, 0x65, 1, 2, 3]);
             stream.push(Arc::new(FlvTag::new(9, 0, seq)));

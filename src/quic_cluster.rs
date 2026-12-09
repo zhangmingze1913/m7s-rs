@@ -29,7 +29,10 @@ pub async fn run_on(bind: &str, streams: Arc<StreamManager>, advertise: String) 
     let key = rustls_pemfile::private_key(&mut key_reader)?.context("missing cluster key")?;
     let server_config = quinn::ServerConfig::with_single_cert(chain, key)?;
     let endpoint = quinn::Endpoint::server(server_config, bind.parse()?)?;
-    log::info!("QUIC cluster origin listening on {}", endpoint.local_addr()?);
+    log::info!(
+        "QUIC cluster origin listening on {}",
+        endpoint.local_addr()?
+    );
 
     while let Some(conn) = endpoint.accept().await {
         let Some(guard) = m7s_sdk::connections::try_acquire() else {

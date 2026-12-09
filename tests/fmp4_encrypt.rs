@@ -21,15 +21,32 @@ fn fmp4_aes128() {
             let port = listener.local_addr().unwrap().port();
             let streams = StreamManager::new(10);
             let stream = streams.get_or_create("live", "fme");
-            let cfg = vec![0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4, 0x68, 1, 2, 3];
+            let cfg = vec![
+                0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4,
+                0x68, 1, 2, 3,
+            ];
             stream.push(Arc::new(FlvTag::new(9, 0, cfg)));
-            stream.push(Arc::new(FlvTag::new(9, 0, vec![0x17, 1, 0, 0, 0, 0, 0, 0, 0x65, 1, 2])));
+            stream.push(Arc::new(FlvTag::new(
+                9,
+                0,
+                vec![0x17, 1, 0, 0, 0, 0, 0, 0, 0x65, 1, 2],
+            )));
             stream.push(Arc::new(FlvTag::new(8, 0, vec![0xAF, 0x00, 0x12, 0x10])));
             stream.push(Arc::new(FlvTag::new(8, 0, vec![0xAF, 0x01, 1, 2, 3, 4])));
-            let hls_cfg = HlsConfig { encrypt: true, key: KEY_HEX.to_string(), ..HlsConfig::default() };
+            let hls_cfg = HlsConfig {
+                encrypt: true,
+                key: KEY_HEX.to_string(),
+                ..HlsConfig::default()
+            };
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(10)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(10),
+                ),
                 hls: HlsManager::new(streams, hls_cfg),
                 node_id: "fme".to_string(),
                 api_token: String::new(),
@@ -39,7 +56,10 @@ fn fmp4_aes128() {
             let (status, body) = get(port, "/fmp4/live/fme/av.m3u8").await;
             assert_eq!(status, 200);
             let text = String::from_utf8_lossy(&body);
-            assert!(text.contains("#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\""), "{text}");
+            assert!(
+                text.contains("#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\""),
+                "{text}"
+            );
 
             let (status, key) = get(port, "/fmp4/live/fme/key.bin").await;
             assert_eq!(status, 200);
@@ -48,7 +68,10 @@ fn fmp4_aes128() {
             let (status, enc) = get(port, "/fmp4/live/fme/av-0.m4s").await;
             assert_eq!(status, 200);
             assert_eq!(enc.len() % 16, 0);
-            assert!(!enc.windows(4).any(|w| w == b"moof"), "segment should be encrypted");
+            assert!(
+                !enc.windows(4).any(|w| w == b"moof"),
+                "segment should be encrypted"
+            );
 
             use aes::cipher::block_padding::Pkcs7;
             use aes::cipher::{BlockModeDecrypt, KeyIvInit};
@@ -83,7 +106,11 @@ async fn get(port: u16, path: &str) -> (u16, Vec<u8>) {
     let mut buf = Vec::new();
     s.read_to_end(&mut buf).await.unwrap();
     let text = String::from_utf8_lossy(&buf);
-    let status = text.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let status = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     let body = buf
         .windows(4)
         .position(|w| w == b"\r\n\r\n")

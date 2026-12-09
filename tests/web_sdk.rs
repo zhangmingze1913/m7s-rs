@@ -1,4 +1,3 @@
-
 use m7s_rs::cluster::Cluster;
 use m7s_rs::config::{ClusterConfig, HlsConfig};
 use m7s_rs::hls::HlsManager;
@@ -9,7 +8,11 @@ use tokio::net::{TcpListener, TcpStream};
 
 #[test]
 fn serves_web_sdk() {
-    let gift_file = std::path::PathBuf::from(format!("{}/../../target/web-sdk-gifts-{}.json", env!("CARGO_MANIFEST_DIR"), std::process::id()));
+    let gift_file = std::path::PathBuf::from(format!(
+        "{}/../../target/web-sdk-gifts-{}.json",
+        env!("CARGO_MANIFEST_DIR"),
+        std::process::id()
+    ));
     let _ = std::fs::remove_file(&gift_file);
     unsafe {
         std::env::set_var("M7S_GIFT_FILE", &gift_file);

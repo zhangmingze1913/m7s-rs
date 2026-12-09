@@ -13,15 +13,12 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use md5::{Digest, Md5};
 use base64::Engine;
-
-
+use md5::{Digest, Md5};
 
 use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, BufWriter, ReadHalf, split};
 
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
-
 
 fn multicast_interface() -> std::net::Ipv4Addr {
     if let Ok(v) = std::env::var("M7S_RTSP_MULTICAST_IF") {
@@ -42,8 +39,8 @@ fn multicast_interface() -> std::net::Ipv4Addr {
 static MULTICAST_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 use m7s_codec::FlvTag;
 
-use m7s_sdk::{StreamApi, TagStream};
 use super::{rtcp_sr, sdp, sdp_hevc};
+use m7s_sdk::{StreamApi, TagStream};
 
 pub type SharedTag = Arc<FlvTag>;
 
@@ -54,15 +51,20 @@ pub struct RtspAuth {
 }
 
 pub async fn run(listener: TcpListener, streams: Arc<dyn StreamApi>) -> Result<()> {
-    let auth = std::env::var("M7S_RTSP_PASSWORD").ok().filter(|p| !p.is_empty()).map(|password| RtspAuth {
-        user: std::env::var("M7S_RTSP_USER").unwrap_or_else(|_| "admin".to_string()),
-        password,
-    });
+    let auth = std::env::var("M7S_RTSP_PASSWORD")
+        .ok()
+        .filter(|p| !p.is_empty())
+        .map(|password| RtspAuth {
+            user: std::env::var("M7S_RTSP_USER").unwrap_or_else(|_| "admin".to_string()),
+            password,
+        });
     run_with_auth(listener, streams, auth).await
 }
 
 pub async fn run_with_context(listener: TcpListener, ctx: m7s_sdk::EngineContext) -> Result<()> {
-    let streams = ctx.stream_api().ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
+    let streams = ctx
+        .stream_api()
+        .ok_or_else(|| anyhow::anyhow!("EngineContext missing streams"))?;
     run(listener, streams).await
 }
 
@@ -71,7 +73,6 @@ pub async fn run_with_auth(
     streams: Arc<dyn StreamApi>,
     auth: Option<RtspAuth>,
 ) -> Result<()> {
-
     log::info!("RTSP listening on {}", listener.local_addr()?);
     loop {
         let (socket, peer) = listener.accept().await?;
@@ -114,7 +115,11 @@ fn client_ports(headers: &str) -> Option<(u16, u16)> {
     super::client_ports(headers)
 }
 
-async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option<RtspAuth>) -> Result<()> {
+async fn handle(
+    mut socket: TcpStream,
+    streams: Arc<dyn StreamApi>,
+    auth: Option<RtspAuth>,
+) -> Result<()> {
     let mut buf = Vec::new();
 
     let mut publishing: Option<Arc<dyn TagStream>> = None;
@@ -192,7 +197,11 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option
                     continue;
                 };
 
-                let cache: Vec<SharedTag> = stream.snapshot().into_iter().map(|t| Arc::new(FlvTag::new(t.tag_type, t.timestamp, t.data))).collect();
+                let cache: Vec<SharedTag> = stream
+                    .snapshot()
+                    .into_iter()
+                    .map(|t| Arc::new(FlvTag::new(t.tag_type, t.timestamp, t.data)))
+                    .collect();
 
                 let (sps, pps) = avc_config(&cache);
 
@@ -241,14 +250,21 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option
                 }
                 let track = track_id(&request.url);
                 let multicast = request.headers.to_ascii_lowercase().contains("multicast");
-                log::info!("SETUP track={track} multicast={multicast} udp={}", client_ports(&request.headers).is_some());
+                log::info!(
+                    "SETUP track={track} multicast={multicast} udp={}",
+                    client_ports(&request.headers).is_some()
+                );
                 if multicast {
                     let n = MULTICAST_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let group = std::net::Ipv4Addr::new(239, 255, 1, (n % 250 + 1) as u8);
                     let rtp_port = 30000 + ((n * 2) % 20000) as u16;
                     let rtcp_port = rtp_port + 1;
                     let iface = multicast_interface();
-                    let sock2 = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::DGRAM, Some(socket2::Protocol::UDP))?;
+                    let sock2 = socket2::Socket::new(
+                        socket2::Domain::IPV4,
+                        socket2::Type::DGRAM,
+                        Some(socket2::Protocol::UDP),
+                    )?;
                     sock2.set_reuse_address(true)?;
                     sock2.bind(&SocketAddr::from(([0, 0, 0, 0], 0)).into())?;
                     sock2.set_multicast_if_v4(&iface)?;
@@ -266,8 +282,13 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option
                         _rtcp: rtcp,
                         client_rtp: SocketAddr::new(std::net::IpAddr::V4(group), rtp_port),
                     };
-                    if track == 1 { audio_setup = true; audio_udp = Some(setup); }
-                    else { video_setup = true; video_udp = Some(setup); }
+                    if track == 1 {
+                        audio_setup = true;
+                        audio_udp = Some(setup);
+                    } else {
+                        video_setup = true;
+                        video_udp = Some(setup);
+                    }
                     respond(&mut socket, &request, 200, &format!(
                         "Transport: RTP/AVP;multicast;destination={group};port={rtp_port}-{rtcp_port};ttl=16;ssrc=12345678\r\nSession: m7s;timeout=60\r\n\r\n"
                     )).await?;
@@ -323,7 +344,11 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>, auth: Option
                     continue;
                 };
 
-                let cache: Vec<SharedTag> = stream.snapshot().into_iter().map(|t| Arc::new(FlvTag::new(t.tag_type, t.timestamp, t.data))).collect();
+                let cache: Vec<SharedTag> = stream
+                    .snapshot()
+                    .into_iter()
+                    .map(|t| Arc::new(FlvTag::new(t.tag_type, t.timestamp, t.data)))
+                    .collect();
 
                 let hevc = hevc_config(&cache).is_some();
                 let vts = cache
@@ -472,12 +497,20 @@ fn parse_sprop(sdp: &str) -> Option<(Vec<u8>, Vec<u8>)> {
     let value = sdp.split("sprop-parameter-sets=").nth(1)?;
     let value = value.split([';', '\r', '\n']).next()?;
     let (sps, pps) = value.split_once(',')?;
-    let dec = |s: &str| base64::engine::general_purpose::STANDARD.decode(s.trim()).ok();
+    let dec = |s: &str| {
+        base64::engine::general_purpose::STANDARD
+            .decode(s.trim())
+            .ok()
+    };
     Some((dec(sps)?, dec(pps)?))
 }
 
 fn parse_audio_config(sdp: &str) -> Option<Vec<u8>> {
-    let value = sdp.split("config=").nth(1)?.split([';', '\r', '\n']).next()?;
+    let value = sdp
+        .split("config=")
+        .nth(1)?
+        .split([';', '\r', '\n'])
+        .next()?;
     let value = value.trim();
     if value.len() % 2 != 0 {
         return None;
@@ -490,7 +523,14 @@ fn parse_audio_config(sdp: &str) -> Option<Vec<u8>> {
 
 fn video_config_tag(sps: &[u8], pps: &[u8]) -> Vec<u8> {
     let mut data = vec![0x17, 0, 0, 0, 0];
-    data.extend_from_slice(&[1, sps.get(1).copied().unwrap_or(0x42), sps.get(2).copied().unwrap_or(0), sps.get(3).copied().unwrap_or(0x1e), 0xff, 0xe1]);
+    data.extend_from_slice(&[
+        1,
+        sps.get(1).copied().unwrap_or(0x42),
+        sps.get(2).copied().unwrap_or(0),
+        sps.get(3).copied().unwrap_or(0x1e),
+        0xff,
+        0xe1,
+    ]);
     data.extend_from_slice(&(sps.len() as u16).to_be_bytes());
     data.extend_from_slice(sps);
     data.push(1);
@@ -498,8 +538,6 @@ fn video_config_tag(sps: &[u8], pps: &[u8]) -> Vec<u8> {
     data.extend_from_slice(pps);
     data
 }
-
-
 
 struct Request {
     method: String,
@@ -636,10 +674,9 @@ fn parse_path(url: &str) -> Option<(&str, &str)> {
     super::parse_path(url)
 }
 
-
 async fn read_rtcp_tcp(mut reader: ReadHalf<TcpStream>, stream: Arc<dyn TagStream>) {
     loop {
-    let mut video_fu: Vec<u8> = Vec::new();
+        let mut video_fu: Vec<u8> = Vec::new();
         let mut hdr = [0u8; 4];
 
         if reader.read_exact(&mut hdr).await.is_err() {
@@ -1003,7 +1040,6 @@ fn hevc_config(cache: &[SharedTag]) -> Option<(Vec<u8>, Vec<u8>, Vec<u8>)> {
     None
 }
 
-
 fn hevc_frame_nalus(tag: &FlvTag) -> Option<Vec<&[u8]>> {
     if tag.tag_type != 9 || tag.data.len() < 13 || tag.data[0] & 0x80 == 0 {
         return None;
@@ -1072,8 +1108,16 @@ async fn play_loop(
     }
     let initial = trim_cache(initial);
     let (_sps, _pps) = avc_config(&initial);
-    let vts = initial.iter().find(|t| t.tag_type == 9).map(|t| t.timestamp.wrapping_mul(90)).unwrap_or(0);
-    let ats = initial.iter().find(|t| t.tag_type == 8).map(|t| t.timestamp.wrapping_mul(90)).unwrap_or(0);
+    let vts = initial
+        .iter()
+        .find(|t| t.tag_type == 9)
+        .map(|t| t.timestamp.wrapping_mul(90))
+        .unwrap_or(0);
+    let ats = initial
+        .iter()
+        .find(|t| t.tag_type == 8)
+        .map(|t| t.timestamp.wrapping_mul(90))
+        .unwrap_or(0);
     let mut seq = 0u16;
     let mut ssrc = 0x1234_5678u32;
     let mut aseq = 0u16;
@@ -1082,26 +1126,72 @@ async fn play_loop(
     let (reader_tcp, writer) = split(socket);
     let mut writer = BufWriter::with_capacity(16384, writer);
     let reader_stream = stream.clone();
-tokio::spawn(async move { read_rtcp_tcp(reader_tcp, reader_stream).await; });
+    tokio::spawn(async move {
+        read_rtcp_tcp(reader_tcp, reader_stream).await;
+    });
     for tag in &initial {
-        if send_tag(&mut writer, tag, &mut seq, &mut ssrc, &mut aseq, assrc, &mut audio_ts, video_setup, audio_setup, &[], &[], 0, 0, hevc).await.is_err() {
-            stream.leave(); return;
+        if send_tag(
+            &mut writer,
+            tag,
+            &mut seq,
+            &mut ssrc,
+            &mut aseq,
+            assrc,
+            &mut audio_ts,
+            video_setup,
+            audio_setup,
+            &[],
+            &[],
+            0,
+            0,
+            hevc,
+        )
+        .await
+        .is_err()
+        {
+            stream.leave();
+            return;
         }
     }
     let _ = writer.flush().await;
-    if video_setup { let _ = send_rtcp_tcp(&mut writer, 1, 0x1234_5678, vts).await; }
-    if audio_setup { let _ = send_rtcp_tcp(&mut writer, 3, 0x2233_4455, ats).await; }
+    if video_setup {
+        let _ = send_rtcp_tcp(&mut writer, 1, 0x1234_5678, vts).await;
+    }
+    if audio_setup {
+        let _ = send_rtcp_tcp(&mut writer, 3, 0x2233_4455, ats).await;
+    }
     loop {
         let mut got = false;
         while let Some(t) = reader.try_next() {
             got = true;
             let tag = FlvTag::new(t.tag_type, t.timestamp, t.data);
-            if send_tag(&mut writer, &tag, &mut seq, &mut ssrc, &mut aseq, assrc, &mut audio_ts, video_setup, audio_setup, &[], &[], 0, 0, hevc).await.is_err() {
-                stream.leave(); return;
+            if send_tag(
+                &mut writer,
+                &tag,
+                &mut seq,
+                &mut ssrc,
+                &mut aseq,
+                assrc,
+                &mut audio_ts,
+                video_setup,
+                audio_setup,
+                &[],
+                &[],
+                0,
+                0,
+                hevc,
+            )
+            .await
+            .is_err()
+            {
+                stream.leave();
+                return;
             }
-                let _ = writer.flush().await;
+            let _ = writer.flush().await;
         }
-        if !got { tokio::time::sleep(std::time::Duration::from_millis(10)).await; }
+        if !got {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
     }
 }
 
@@ -1186,7 +1276,8 @@ async fn send_tag_udp(
             for (idx, nalu) in nalus.iter().enumerate() {
                 let last = idx + 1 == count;
                 if nalu.len() <= 1400 {
-                    send_udp_rtp(&v.rtp, v.client_rtp, 96, vseq, ts, 0x1122_3344, nalu, last).await?;
+                    send_udp_rtp(&v.rtp, v.client_rtp, 96, vseq, ts, 0x1122_3344, nalu, last)
+                        .await?;
                 } else {
                     let max = 1400;
                     let mut off = 2;
@@ -1199,7 +1290,17 @@ async fn send_tag_udp(
                         payload.extend_from_slice(&nalu[..2]);
                         payload.push(((start as u8) << 7) | ((fu_last as u8) << 6) | nal_type);
                         payload.extend_from_slice(&nalu[off..end]);
-                        send_udp_rtp(&v.rtp, v.client_rtp, 96, vseq, ts, 0x1122_3344, &payload, fu_last && last).await?;
+                        send_udp_rtp(
+                            &v.rtp,
+                            v.client_rtp,
+                            96,
+                            vseq,
+                            ts,
+                            0x1122_3344,
+                            &payload,
+                            fu_last && last,
+                        )
+                        .await?;
                         off = end;
                     }
                 }
@@ -1299,8 +1400,24 @@ async fn play_udp(
     let mut aseq = 0u16;
     let mut audio_ts = 0u32;
     for tag in &initial {
-        if send_tag_udp(tag, &video, &audio, &mut vseq, &mut aseq, &mut audio_ts, video_setup, audio_setup, 0, 0, hevc).await.is_err() {
-            stream.leave(); return;
+        if send_tag_udp(
+            tag,
+            &video,
+            &audio,
+            &mut vseq,
+            &mut aseq,
+            &mut audio_ts,
+            video_setup,
+            audio_setup,
+            0,
+            0,
+            hevc,
+        )
+        .await
+        .is_err()
+        {
+            stream.leave();
+            return;
         }
     }
     loop {
@@ -1308,11 +1425,29 @@ async fn play_udp(
         while let Some(t) = reader.try_next() {
             got = true;
             let tag = FlvTag::new(t.tag_type, t.timestamp, t.data);
-            if send_tag_udp(&tag, &video, &audio, &mut vseq, &mut aseq, &mut audio_ts, video_setup, audio_setup, 0, 0, hevc).await.is_err() {
-                stream.leave(); return;
+            if send_tag_udp(
+                &tag,
+                &video,
+                &audio,
+                &mut vseq,
+                &mut aseq,
+                &mut audio_ts,
+                video_setup,
+                audio_setup,
+                0,
+                0,
+                hevc,
+            )
+            .await
+            .is_err()
+            {
+                stream.leave();
+                return;
             }
         }
-        if !got { tokio::time::sleep(std::time::Duration::from_millis(10)).await; }
+        if !got {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
     }
 }
 
@@ -1525,10 +1660,7 @@ fn authorized(request: &Request, auth: &RtspAuth) -> bool {
     response.eq_ignore_ascii_case(&expected)
 }
 
-async fn send_unauthorized(
-    socket: &mut TcpStream,
-    request: &Request,
-) -> Result<()> {
+async fn send_unauthorized(socket: &mut TcpStream, request: &Request) -> Result<()> {
     let nonce = format!("{:x}", now_ms());
     nonce_store()
         .lock()

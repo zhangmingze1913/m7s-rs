@@ -5,8 +5,6 @@
 //! and per-connection polling. Comments below explain each performance-
 //! sensitive step instead of restating Rust syntax.
 
-
-
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -43,7 +41,14 @@ fn speed_tag(
 }
 
 #[tracing::instrument(name = "http_flv", skip(socket, state), fields(app = app, name = name))]
-pub async fn serve<S>(mut socket: S, state: AppState, app: &str, name: &str, start: Option<u32>, speed: Option<f64>) -> Result<()>
+pub async fn serve<S>(
+    mut socket: S,
+    state: AppState,
+    app: &str,
+    name: &str,
+    start: Option<u32>,
+    speed: Option<f64>,
+) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -106,7 +111,15 @@ where
             }
         });
         let tx = hub_sender(&key, stream.clone());
-        tx.send((Box::new(write_half), closed_rx, session_id, stop.clone(), read_task.abort_handle())).await.ok();
+        tx.send((
+            Box::new(write_half),
+            closed_rx,
+            session_id,
+            stop.clone(),
+            read_task.abort_handle(),
+        ))
+        .await
+        .ok();
         return Ok(());
     }
 
@@ -163,10 +176,9 @@ where
                 continue;
             }
             let tag = speed_tag(&tag, &mut speed_state, rate);
-        if seen >= 16 && seen & 63 == 0 {
-                stream.record_latency(
-                    tag.created.elapsed().as_micros().min(u32::MAX as u128) as u32,
-                );
+            if seen >= 16 && seen & 63 == 0 {
+                stream
+                    .record_latency(tag.created.elapsed().as_micros().min(u32::MAX as u128) as u32);
             }
             seen = seen.wrapping_add(1);
             out.extend_from_slice(tag.bytes());
@@ -217,12 +229,22 @@ fn batch_ms() -> u64 {
 static FLV_HEADER: OnceLock<Vec<u8>> = OnceLock::new();
 
 type BoxWriter = Box<dyn AsyncWrite + Unpin + Send>;
-type HubMsg = (BoxWriter, watch::Receiver<bool>, u64, Arc<AtomicBool>, tokio::task::AbortHandle);
+type HubMsg = (
+    BoxWriter,
+    watch::Receiver<bool>,
+    u64,
+    Arc<AtomicBool>,
+    tokio::task::AbortHandle,
+);
 static FLV_HUBS: OnceLock<Mutex<HashMap<String, mpsc::Sender<HubMsg>>>> = OnceLock::new();
 
 fn hub_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("M7S_FLV_HUB").map(|v| v != "0").unwrap_or(true))
+    *ENABLED.get_or_init(|| {
+        std::env::var("M7S_FLV_HUB")
+            .map(|v| v != "0")
+            .unwrap_or(true)
+    })
 }
 
 fn hub_sender(key: &str, stream: Arc<crate::stream::Stream>) -> mpsc::Sender<HubMsg> {
@@ -375,7 +397,6 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
         stream.unregister_session(c.session);
     }
 }
-
 
 #[cfg(test)]
 mod tests {

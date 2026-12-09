@@ -38,7 +38,10 @@ pub fn append_at(path: &Path, entry: &AuditEntry) -> std::io::Result<()> {
         .append(true)
         .open(path)?;
     writeln!(file, "{}", serde_json::to_string(entry)?)?;
-    let max = std::env::var("M7S_AUDIT_MAX").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(10_000);
+    let max = std::env::var("M7S_AUDIT_MAX")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(10_000);
     if max > 0 {
         let _ = trim_at(path, max);
     }
@@ -56,14 +59,17 @@ fn trim_at(path: &Path, max: usize) -> std::io::Result<()> {
     if std::env::var("M7S_AUDIT_ARCHIVE").as_deref() != Ok("0") {
         rotate_archives(path);
         let archive = format!("{}.1", path.display());
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(archive) {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(archive)
+        {
             let _ = file.write_all(removed.as_bytes());
         }
     }
     let keep = lines[cut..].join("\n") + "\n";
     std::fs::write(path, keep)
 }
-
 
 pub fn recent_at(path: &Path, limit: usize) -> Vec<AuditEntry> {
     let Ok(text) = std::fs::read_to_string(path) else {
@@ -186,12 +192,20 @@ impl FileLock {
             let _ = std::fs::create_dir_all(dir);
         }
         for _ in 0..200 {
-            match std::fs::OpenOptions::new().create_new(true).write(true).open(&lock) {
+            match std::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&lock)
+            {
                 Ok(_) => return Some(Self(lock)),
                 Err(_) => {
                     if let Ok(meta) = std::fs::metadata(&lock) {
                         if let Ok(modified) = meta.modified() {
-                            if modified.elapsed().map(|d| d.as_secs() > 10).unwrap_or(false) {
+                            if modified
+                                .elapsed()
+                                .map(|d| d.as_secs() > 10)
+                                .unwrap_or(false)
+                            {
                                 let _ = std::fs::remove_file(&lock);
                             }
                         }

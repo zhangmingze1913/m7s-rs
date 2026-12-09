@@ -21,7 +21,10 @@ fn rtsp_uses_engine_context() {
             stream.push(Arc::new(FlvTag::new(
                 9,
                 0,
-                vec![0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4, 0x68, 1, 2, 3],
+                vec![
+                    0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1,
+                    0, 4, 0x68, 1, 2, 3,
+                ],
             )));
             let ctx = EngineContext::new("n1", "http://127.0.0.1:8180", "rtsp://127.0.0.1:8554")
                 .with_streams(streams);

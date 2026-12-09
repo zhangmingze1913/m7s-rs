@@ -5,12 +5,17 @@ use std::path::PathBuf;
 pub async fn mix_rooms(room: &str, other: &str, secs: u32) -> Result<PathBuf, String> {
     let a = m7s_plugin_meeting::stream_for(room).ok_or("room has no stream")?;
     let b = m7s_plugin_meeting::stream_for(other).ok_or("other room has no stream")?;
-    let base = std::env::var("M7S_RTSP_BASE").unwrap_or_else(|_| "rtsp://127.0.0.1:8554".to_string());
+    let base =
+        std::env::var("M7S_RTSP_BASE").unwrap_or_else(|_| "rtsp://127.0.0.1:8554".to_string());
     let source = |v: String| {
         if v.starts_with("lavfi:") || v.starts_with('/') || v.starts_with("file:") {
             v
         } else {
-            format!("{}/{}", base.trim_end_matches('/'), v.trim_start_matches('/'))
+            format!(
+                "{}/{}",
+                base.trim_end_matches('/'),
+                v.trim_start_matches('/')
+            )
         }
     };
     let inputs = vec![source(a), source(b)];

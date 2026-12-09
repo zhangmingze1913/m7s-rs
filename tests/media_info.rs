@@ -24,9 +24,22 @@ fn media_info_reports_avc_and_asc() {
     });
     let output = std::process::Command::new(&ff)
         .args([
-            "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-            "testsrc=size=320x240:rate=1", "-frames:v", "1", "-c:v", "libx264",
-            "-x264-params", "keyint=1", "-f", "h264", "-",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=1",
+            "-frames:v",
+            "1",
+            "-c:v",
+            "libx264",
+            "-x264-params",
+            "keyint=1",
+            "-f",
+            "h264",
+            "-",
         ])
         .output()
         .unwrap();
@@ -59,7 +72,13 @@ fn media_info_reports_avc_and_asc() {
             stream.push(Arc::new(FlvTag::new(8, 0, acfg)));
             let state = AppState {
                 streams: streams.clone(),
-                cluster: Cluster::new(ClusterConfig { enabled: false, ..ClusterConfig::default() }, StreamManager::new(5)),
+                cluster: Cluster::new(
+                    ClusterConfig {
+                        enabled: false,
+                        ..ClusterConfig::default()
+                    },
+                    StreamManager::new(5),
+                ),
                 hls: HlsManager::new(streams, HlsConfig::default()),
                 node_id: "info".to_string(),
                 api_token: String::new(),

@@ -12,7 +12,10 @@ pub struct OnvifClient {
 
 impl OnvifClient {
     pub fn new(endpoint: &str) -> Self {
-        Self { endpoint: endpoint.to_string(), user: None }
+        Self {
+            endpoint: endpoint.to_string(),
+            user: None,
+        }
     }
 
     pub fn with_auth(mut self, user: &str, password: &str) -> Self {
@@ -111,7 +114,10 @@ fn security_envelope(body: &str, user: &str, password: &str) -> String {
     let digest = ring::digest::digest(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY, &digest_input);
     let password_digest = base64::engine::general_purpose::STANDARD.encode(digest.as_ref());
     let nonce_b64 = base64::engine::general_purpose::STANDARD.encode(nonce);
-    let user = user.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let user = user
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
     let header = format!(
         "<s:Header><wsse:Security xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\" xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsse:UsernameToken><wsse:Username>{user}</wsse:Username><wsse:Password Type=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest\">{password_digest}</wsse:Password><wsse:Nonce EncodingType=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary\">{nonce_b64}</wsse:Nonce><wsu:Created>{created}</wsu:Created></wsse:UsernameToken></wsse:Security></s:Header>"
     );
@@ -134,7 +140,8 @@ pub fn probe_message() -> String {
      <e:Header><w:MessageID>uuid:m7s-discover</w:MessageID>\
      <w:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To>\
      <w:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action></e:Header>\
-     <e:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></e:Body></e:Envelope>".to_string()
+     <e:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></e:Body></e:Envelope>"
+        .to_string()
 }
 
 pub fn parse_discovery(xml: &str) -> Vec<Discovery> {
@@ -142,7 +149,10 @@ pub fn parse_discovery(xml: &str) -> Vec<Discovery> {
     let mut rest = xml;
     while let Some(start) = rest.find("<d:ProbeMatches>") {
         let block = &rest[start..];
-        let end = block.find("</d:ProbeMatches>").map(|e| e + 16).unwrap_or(block.len());
+        let end = block
+            .find("</d:ProbeMatches>")
+            .map(|e| e + 16)
+            .unwrap_or(block.len());
         let block = &block[..end];
         if let Some(endpoint) = block
             .split("<d:XAddrs>")
@@ -152,7 +162,9 @@ pub fn parse_discovery(xml: &str) -> Vec<Discovery> {
         {
             out.push(Discovery {
                 endpoint: endpoint.to_string(),
-                types: tag(block, "<d:Types>", "</d:Types>").unwrap_or("").to_string(),
+                types: tag(block, "<d:Types>", "</d:Types>")
+                    .unwrap_or("")
+                    .to_string(),
                 scopes: tag(block, "<d:Scopes>", "</d:Scopes>")
                     .unwrap_or("")
                     .split_whitespace()
@@ -165,7 +177,10 @@ pub fn parse_discovery(xml: &str) -> Vec<Discovery> {
     out
 }
 
-pub async fn discover_at(target: std::net::SocketAddr, timeout: std::time::Duration) -> Result<Vec<Discovery>> {
+pub async fn discover_at(
+    target: std::net::SocketAddr,
+    timeout: std::time::Duration,
+) -> Result<Vec<Discovery>> {
     let socket = tokio::net::UdpSocket::bind("0.0.0.0:0").await?;
     socket.send_to(probe_message().as_bytes(), target).await?;
     let mut buf = [0u8; 65535];

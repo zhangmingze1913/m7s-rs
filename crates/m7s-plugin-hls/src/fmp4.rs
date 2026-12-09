@@ -47,7 +47,13 @@ pub fn ftyp() -> Vec<u8> {
 }
 
 fn avcc(sps: &[u8], pps: &[u8]) -> Vec<u8> {
-    let mut p = vec![1, sps.get(1).copied().unwrap_or(0x42), sps.get(2).copied().unwrap_or(0), sps.get(3).copied().unwrap_or(0x1e), 0xff];
+    let mut p = vec![
+        1,
+        sps.get(1).copied().unwrap_or(0x42),
+        sps.get(2).copied().unwrap_or(0),
+        sps.get(3).copied().unwrap_or(0x1e),
+        0xff,
+    ];
     p.push(0xe1);
     p.extend_from_slice(&(sps.len() as u16).to_be_bytes());
     p.extend_from_slice(sps);
@@ -345,25 +351,23 @@ pub fn init_segment_av(sps: &[u8], pps: &[u8], width: u16, height: u16, asc: &[u
     let ftyp_size = u32::from_be_bytes([base[0], base[1], base[2], base[3]]) as usize;
     let moov = &base[ftyp_size..];
     let payload = &moov[8..];
-    let pos = payload.windows(4).position(|w| w == b"mvex").unwrap_or(payload.len());
+    let pos = payload
+        .windows(4)
+        .position(|w| w == b"mvex")
+        .unwrap_or(payload.len());
     let mut body = Vec::new();
     body.extend_from_slice(&payload[..pos - 4]);
     body.extend_from_slice(&audio_trak(asc, 44_100));
     body.extend_from_slice(&payload[pos - 4..]);
-    body.extend_from_slice(&full_box(
-        b"trex",
-        0,
-        0,
-        &{
-            let mut t = Vec::new();
-            t.extend_from_slice(&be32(2));
-            t.extend_from_slice(&be32(1));
-            t.extend_from_slice(&be32(1024));
-            t.extend_from_slice(&be32(0));
-            t.extend_from_slice(&be32(0));
-            t
-        },
-    ));
+    body.extend_from_slice(&full_box(b"trex", 0, 0, &{
+        let mut t = Vec::new();
+        t.extend_from_slice(&be32(2));
+        t.extend_from_slice(&be32(1));
+        t.extend_from_slice(&be32(1024));
+        t.extend_from_slice(&be32(0));
+        t.extend_from_slice(&be32(0));
+        t
+    }));
     let mut out = base[..ftyp_size].to_vec();
     out.extend_from_slice(&boxed(b"moov", &body));
     out
@@ -374,25 +378,23 @@ pub fn init_segment_av_with(base: Vec<u8>, asc: &[u8]) -> Vec<u8> {
     let ftyp_size = u32::from_be_bytes([base[0], base[1], base[2], base[3]]) as usize;
     let moov = &base[ftyp_size..];
     let payload = &moov[8..];
-    let pos = payload.windows(4).position(|w| w == b"mvex").unwrap_or(payload.len());
+    let pos = payload
+        .windows(4)
+        .position(|w| w == b"mvex")
+        .unwrap_or(payload.len());
     let mut body = Vec::new();
     body.extend_from_slice(&payload[..pos - 4]);
     body.extend_from_slice(&audio_trak(asc, 44_100));
     body.extend_from_slice(&payload[pos - 4..]);
-    body.extend_from_slice(&full_box(
-        b"trex",
-        0,
-        0,
-        &{
-            let mut t = Vec::new();
-            t.extend_from_slice(&be32(2));
-            t.extend_from_slice(&be32(1));
-            t.extend_from_slice(&be32(1024));
-            t.extend_from_slice(&be32(0));
-            t.extend_from_slice(&be32(0));
-            t
-        },
-    ));
+    body.extend_from_slice(&full_box(b"trex", 0, 0, &{
+        let mut t = Vec::new();
+        t.extend_from_slice(&be32(2));
+        t.extend_from_slice(&be32(1));
+        t.extend_from_slice(&be32(1024));
+        t.extend_from_slice(&be32(0));
+        t.extend_from_slice(&be32(0));
+        t
+    }));
     let mut out = base[..ftyp_size].to_vec();
     out.extend_from_slice(&boxed(b"moov", &body));
     out
@@ -464,7 +466,9 @@ pub fn media_segment_av(
     let v_off = (moof.len() + 8) as u32;
     let a_off = v_off + video_len as u32;
     let find = |start: usize, end: usize| {
-        (start..end).find(|&i| &moof[i..i + 4] == b"trun").unwrap_or(start)
+        (start..end)
+            .find(|&i| &moof[i..i + 4] == b"trun")
+            .unwrap_or(start)
     };
     let tv_start = 8 + 16;
     let v_trun = find(tv_start, tv_start + tv.len());
@@ -513,11 +517,19 @@ mod tests {
         assert_eq!(init.windows(4).filter(|w| *w == b"trak").count(), 2);
         assert!(init.windows(4).any(|w| w == b"mp4a"));
         assert!(init.windows(4).any(|w| w == b"esds"));
-        let trex: Vec<usize> = init.windows(4).enumerate().filter(|(_, w)| *w == b"trex").map(|(i, _)| i).collect();
+        let trex: Vec<usize> = init
+            .windows(4)
+            .enumerate()
+            .filter(|(_, w)| *w == b"trex")
+            .map(|(i, _)| i)
+            .collect();
         assert_eq!(trex.len(), 2);
         for i in trex {
             let at = i - 4;
-            assert_eq!(u32::from_be_bytes([init[at], init[at + 1], init[at + 2], init[at + 3]]), 32);
+            assert_eq!(
+                u32::from_be_bytes([init[at], init[at + 1], init[at + 2], init[at + 3]]),
+                32
+            );
         }
     }
 
@@ -540,13 +552,14 @@ mod tests {
 
     #[test]
     fn hevc_init_has_hvcc() {
-        let hvcc = [1u8, 1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 0x1e, 0, 0, 0, 0, 0, 0, 0, 0, 0x0f, 0];
+        let hvcc = [
+            1u8, 1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 0x1e, 0, 0, 0, 0, 0, 0, 0, 0, 0x0f, 0,
+        ];
         let init = init_segment_hevc(&hvcc, 160, 120, 90_000);
         assert!(init.windows(4).any(|w| w == b"hvc1"));
         assert!(init.windows(4).any(|w| w == b"hvcC"));
     }
 }
-
 
 pub fn init_segment_audio(asc: &[u8], timescale: u32) -> Vec<u8> {
     let mut out = ftyp();
@@ -624,8 +637,16 @@ mod audio_only_tests {
         assert!(init.windows(4).any(|w| w == b"mp4a"));
         assert!(init.windows(4).any(|w| w == b"trex"));
         let samples = vec![
-            Sample { data: vec![1, 2, 3], duration: 1024, key: true },
-            Sample { data: vec![4, 5], duration: 1024, key: true },
+            Sample {
+                data: vec![1, 2, 3],
+                duration: 1024,
+                key: true,
+            },
+            Sample {
+                data: vec![4, 5],
+                duration: 1024,
+                key: true,
+            },
         ];
         let seg = media_segment_audio(1, 0, &samples);
         assert!(seg.windows(4).any(|w| w == b"moof"));

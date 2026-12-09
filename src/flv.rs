@@ -1,6 +1,6 @@
 //! FLV tag model and parser, re-exported from `m7s-plugin-flv`.
-use std::sync::Arc;
 pub use m7s_plugin_flv::{FlvReader, FlvTag, flv_header};
+use std::sync::Arc;
 pub type SharedTag = Arc<FlvTag>;
 #[cfg(test)]
 mod tests {

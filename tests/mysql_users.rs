@@ -11,8 +11,16 @@ fn mysql_user_roundtrip() {
             m7s_rs::mysql_users::add("mysql_test", "secret")
                 .await
                 .unwrap();
-            assert!(m7s_rs::mysql_users::check("mysql_test", "secret").await.unwrap());
-            assert!(!m7s_rs::mysql_users::check("mysql_test", "bad").await.unwrap());
+            assert!(
+                m7s_rs::mysql_users::check("mysql_test", "secret")
+                    .await
+                    .unwrap()
+            );
+            assert!(
+                !m7s_rs::mysql_users::check("mysql_test", "bad")
+                    .await
+                    .unwrap()
+            );
             assert!(m7s_rs::mysql_users::count().await.unwrap() >= 1);
         });
 }
