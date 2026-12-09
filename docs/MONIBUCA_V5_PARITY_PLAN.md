@@ -3564,3 +3564,21 @@ data: {"streams":1,"subscribers":1}
 ```
 
 `/events` SSE 实时推送流/订阅计数验证通过。
+## API 鉴权补全 query token（2026-12-09）
+
+`/api/*` 现在支持：
+
+```text
+Authorization: Bearer <api_token>
+X-API-Token: <api_token>
+?token=<api_token>
+JWT / 租户 token
+```
+
+实测：
+
+```text
+无 token        -> 401
+?token=secret   -> 200
+Bearer secret   -> 200
+```

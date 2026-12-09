@@ -535,6 +535,23 @@ where
     let mut caller = "anonymous".to_string();
     let mut role = if authorized { "admin".to_string() } else { "viewer".to_string() };
     if !authorized {
+        if let Some(target) = request.lines().next().and_then(|l| l.split_whitespace().nth(1)) {
+            if let Some(q) = target.split_once('?').map(|(_, q)| q) {
+                if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("token=")) {
+                    if v == state.api_token {
+                        authorized = true;
+                        caller = "api-token".to_string();
+                        role = "admin".to_string();
+                    } else if let Some(t) = crate::tenant::by_token(v) {
+                        authorized = true;
+                        caller = t.name;
+                        role = "tenant".to_string();
+                    }
+                }
+            }
+        }
+    }
+    if !authorized {
         for line in request.lines().skip(1) {
             if let Some(v) = line.strip_prefix("Authorization: Bearer ") {
                 let v = v.trim();
