@@ -2568,3 +2568,24 @@ RTCPeerConnection -> WHEP /whep/live/vp9
 WHEP VP9 浏览器端媒体面验证通过。
 
 音频 Track 测试本次返回 connecting，原因待查。
+### WHEP 音频协商修复
+
+问题：Chrome 音频 offer 只含 opus 时，服务端仍创建 PCMU track，
+`set_sender_track` 失败导致 WHEP 直接断开（curl 空响应）。
+
+修复：
+
+- 仅当 offer 含 `PCMU` 时才创建 PCMU 音频 track；
+- 否则把 audio transceiver 设为 `inactive`；
+- 抑制 `Failed to set sender track` 空响应。
+
+验证：
+
+```text
+offer(video H264 + audio opus)
+-> 201，a=group:BUNDLE 0 1
+-> audio m-line 111 opus + a=inactive
+```
+
+有 PCMU 的 offer 仍走 PCMU 转码路径。
+音频+视频同时连接在本机 Chrome 仍为 `connecting`，待查。

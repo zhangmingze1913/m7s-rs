@@ -149,7 +149,8 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         "video".to_string(),
         "m7s".to_string(),
     ));
-    let audio_track: Option<Arc<TrackLocalStaticSample>> = if !has_audio || audio_asc.is_empty() {
+    let pcmu_offered = offer.to_ascii_uppercase().contains("PCMU");
+    let audio_track: Option<Arc<TrackLocalStaticSample>> = if !has_audio || audio_asc.is_empty() || !pcmu_offered {
         None
     } else {
         Some(Arc::new(TrackLocalStaticSample::new(
@@ -183,6 +184,10 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
                         .await?;
                     transceiver
                         .set_direction(RTCRtpTransceiverDirection::Sendonly)
+                        .await;
+                } else {
+                    transceiver
+                        .set_direction(RTCRtpTransceiverDirection::Inactive)
                         .await;
                 }
             }
