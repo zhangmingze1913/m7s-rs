@@ -3067,3 +3067,24 @@ POST /api/gb28181/ptz?device=34020000001320000001&cmd=Left
 ```
 
 结论：GB28181 PTZ 外部设备链路验证通过；录像回放 INVITE 仍待实机。
+## 外部 ONVIF PTZ 验证（2026-12-09）
+
+独立 Go ONVIF 设备接收：
+
+```text
+POST /api/onvif/ptz?endpoint=...&x=0.5&y=0.1&zoom=0
+-> {"code":0}
+```
+
+设备侧收到：
+
+```xml
+<tptz:ContinuousMove>
+  <tptz:ProfileToken>profile1</tptz:ProfileToken>
+  <tptz:Velocity><tt:PanTilt x="0.5" y="0.1"/><tt:Zoom x="0"/></tptz:Velocity>
+</tptz:ContinuousMove>
+```
+
+并带 WS-Security UsernameToken 头。
+
+结论：ONVIF PTZ（ContinuousMove）外部设备链路验证通过。

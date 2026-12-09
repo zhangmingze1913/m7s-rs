@@ -38,7 +38,7 @@
 | WHEP 音视频双轨 | 已验证 | Pion 独立客户端 connected：H264+Opus，videoBytes=309600 audioBytes=35000；本机 headless Chrome connecting 属环境侧 |
 | Opus 音频 | 已实现 | WHEP 默认协商 audio/opus，Chrome audio-only 收到 38075 字节；无 opus 回退 PCMU |
 | GB28181 真实设备 | 外部 REGISTER+PTZ 已验证 | Go 设备注册成功并收到 PTZCmd；录像回放 INVITE 待实机 |
-| ONVIF 真实设备 | 外部仿真已验证 | Go ONVIF Device/Media：add/profile/StreamUri 通过；PTZ/实机待做 |
+| ONVIF 真实设备 | 外部仿真已验证 | add/profile/StreamUri/PTZ ContinuousMove 均通过；实机 RTSP 拉流待做 |
 | 海康 SDK | 未实现 | 依赖厂商 SDK |
 | K8s | 多节点已验证 | 3 节点 k3s、3 副本跨节点、NodePort 负载均衡；未做大规模多机压测 |
 | /extract/gop、/extract/compressed | 未实现 | 需要按时间范围重封装 MP4 |
@@ -266,3 +266,25 @@ POST /api/gb28181/ptz?device=34020000001320000001&cmd=Left
 ```
 
 结论：GB28181 PTZ 外部设备链路验证通过；录像回放 INVITE 仍待实机。
+
+## 外部 ONVIF PTZ 验证（2026-12-09）
+
+独立 Go ONVIF 设备接收：
+
+```text
+POST /api/onvif/ptz?endpoint=...&x=0.5&y=0.1&zoom=0
+-> {"code":0}
+```
+
+设备侧收到：
+
+```xml
+<tptz:ContinuousMove>
+  <tptz:ProfileToken>profile1</tptz:ProfileToken>
+  <tptz:Velocity><tt:PanTilt x="0.5" y="0.1"/><tt:Zoom x="0"/></tptz:Velocity>
+</tptz:ContinuousMove>
+```
+
+并带 WS-Security UsernameToken 头。
+
+结论：ONVIF PTZ（ContinuousMove）外部设备链路验证通过。
