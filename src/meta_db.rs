@@ -111,10 +111,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!("m7s-migrate-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 10);
+        assert_eq!(db.schema_version(), 11);
         drop(db);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 10);
+        assert_eq!(db.schema_version(), 11);
         db.upsert_stream("live/m", "live", "m", 1, 1).unwrap();
         assert_eq!(db.list_streams().unwrap().len(), 1);
         let _ = std::fs::remove_file(path);
@@ -276,6 +276,17 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
         conn.pragma_update(None, "user_version", 10)
+            .map_err(|e| e.to_string())?;
+    }
+    if version < 11 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS m7s_aliases (
+                alias TEXT PRIMARY KEY,
+                stream_path TEXT NOT NULL
+            );",
+        )
+        .map_err(|e| e.to_string())?;
+        conn.pragma_update(None, "user_version", 11)
             .map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -481,6 +492,36 @@ impl MetaDb {
                     r.get::<_, i64>(4)?,
                 ))
             })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn upsert_alias(&self, alias: &str, stream_path: &str) -> Result<(), String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.execute(
+            "INSERT INTO m7s_aliases(alias,stream_path) VALUES(?1,?2)
+             ON CONFLICT(alias) DO UPDATE SET stream_path=excluded.stream_path",
+            params![alias, stream_path],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn delete_alias(&self, alias: &str) -> Result<usize, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let n = c
+            .execute("DELETE FROM m7s_aliases WHERE alias=?1", params![alias])
+            .map_err(|e| e.to_string())?;
+        Ok(n)
+    }
+
+    pub fn list_aliases(&self) -> Result<Vec<(String, String)>, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = c
+            .prepare("SELECT stream_path,alias FROM m7s_aliases ORDER BY alias")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
             .map_err(|e| e.to_string())?;
         Ok(rows.flatten().collect())
     }

@@ -513,15 +513,32 @@ impl StreamManager {
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .insert(alias.to_string(), stream_path.to_string());
+        if let Some(db) = crate::meta_db::global() {
+            let _ = db.upsert_alias(alias, stream_path);
+        }
         true
     }
 
     pub fn remove_alias(&self, alias: &str) -> bool {
-        self.aliases
+        let removed = self
+            .aliases
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .remove(alias)
-            .is_some()
+            .is_some();
+        if let Some(db) = crate::meta_db::global() {
+            let _ = db.delete_alias(alias);
+        }
+        removed
+    }
+
+    pub fn restore_aliases(&self) {
+        let Some(db) = crate::meta_db::global() else { return };
+        let Ok(rows) = db.list_aliases() else { return };
+        let mut aliases = self.aliases.write().unwrap_or_else(|e| e.into_inner());
+        for (stream_path, alias) in rows {
+            aliases.entry(alias).or_insert(stream_path);
+        }
     }
 
     pub fn aliases(&self) -> Vec<Value> {

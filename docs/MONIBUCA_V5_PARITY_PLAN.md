@@ -3155,3 +3155,18 @@ Audio: aac (LC), 44100 Hz, mono
 ```
 
 H265 录制 + VOD 回放链路通过。
+## 别名持久化（schema v11，2026-12-09）
+
+- `m7s_aliases(alias PRIMARY KEY, stream_path)`；
+- `set_alias` / `remove_alias` 写 DB；
+- 启动时 `restore_aliases()` 恢复。
+
+实测：
+
+```text
+第一次启动: set alias live/persist -> live/test
+重启后: /api/stream/alias/list
+-> {"alias":"live/persist","streamPath":"live/test","status":1}
+```
+
+别名跨重启保留。
