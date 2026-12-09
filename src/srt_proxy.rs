@@ -27,7 +27,11 @@ pub fn start(
 ) -> Option<u64> {
     let stream = streams.get(app, name)?;
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let target = format!("srt://{url}");
+    let target = if url.starts_with("srt://") {
+        url.to_string()
+    } else {
+        format!("srt://{url}")
+    };
     let sid = stream_id.to_string();
     let key = format!("{app}/{name}");
     let url_owned = url.to_string();
@@ -83,7 +87,11 @@ pub fn list_json() -> Vec<serde_json::Value> {
             Some(serde_json::json!({
                 "id": id,
                 "stream": job.stream,
-                "url": format!("srt://{}", job.url),
+                "url": if job.url.starts_with("srt://") {
+                    job.url.clone()
+                } else {
+                    format!("srt://{}", job.url)
+                },
                 "stream_id": job.stream_id,
                 "started_ms": job.started_ms,
             }))

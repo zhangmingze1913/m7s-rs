@@ -530,3 +530,21 @@ recv=807 bytes from=198.18.0.1:3702
 ```
 
 ONVIF WS-Discovery 组播探测与 ProbeMatches 响应验证通过。
+## SRT listener/caller 验证（2026-12-09）
+
+监听推流：
+
+```text
+ffmpeg -f mpegts srt://127.0.0.1:9000?streamid=live/srt1&mode=caller
+-> live/srt1 h264 bytes=77701
+```
+
+SRT push 代理：
+
+```text
+POST /api/proxy/srt/start?stream=live/src&url=srt://127.0.0.1:9000&stream_id=live/srtrel
+-> {"code":0,"id":1}
+-> live/srtrel h264 bytes=73687
+```
+
+顺带修复 url 带 `srt://` 前缀时重复拼接的问题。
