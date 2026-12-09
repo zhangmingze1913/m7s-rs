@@ -2851,3 +2851,15 @@ code=200 size=2451
 - 因此 Opus 仅为实验开关，默认不启用。
 
 m7s-plugin-webrtc 12 passed，clippy 0 warning。
+### WHEP Opus 最终验证（默认启用）
+
+- 默认在浏览器 offer 含 opus 时协商 `audio/opus`；
+- ffmpeg AAC -> libopus Ogg；
+- Ogg page 解析支持一页多 packet；
+- Chrome audio-only 实测：
+
+```text
+{"state":"connected","audioBytes":38075,"codec":"audio/opus"}
+```
+
+- 不含 opus 的 offer 仍回退 PCMU。

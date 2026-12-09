@@ -36,7 +36,7 @@
 | 差距 | 状态 | 说明 |
 |---|---|---|
 | WHEP 音视频双轨 | 未解决 | 单视频/单音频均通过；双轨 Chrome 一直 connecting；SDP/BUNDLE 结构正常，MediaMTX 容器对照受 Docker ICE 限制 |
-| Opus 音频 | 未实现 | 当前 WHEP 音频使用 PCMU 转码；Opus 需 Ogg/Opus 编码链路 |
+| Opus 音频 | 已实现 | WHEP 默认协商 audio/opus，Chrome audio-only 收到 38075 字节；无 opus 回退 PCMU |
 | GB28181 真实设备 | 未验证 | ProtoForge 仿真器不支持向上级平台注册 |
 | ONVIF 真实设备 | 未验证 | 尝试的 mock 未提供可用 ONVIF 服务 |
 | 海康 SDK | 未实现 | 依赖厂商 SDK |
