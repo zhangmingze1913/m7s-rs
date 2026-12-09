@@ -111,6 +111,7 @@ pub struct TsDemux {
     sps: Option<Vec<u8>>,
     pps: Option<Vec<u8>>,
     config_sent: bool,
+    audio_config_sent: bool,
     vbase: Option<u32>,
     abase: Option<u32>,
 }
@@ -128,6 +129,7 @@ impl TsDemux {
             sps: None,
             pps: None,
             config_sent: false,
+            audio_config_sent: false,
             vbase: None,
             abase: None,
         }
@@ -338,6 +340,16 @@ impl TsDemux {
             }
             let base = *self.abase.get_or_insert(pts);
             let ts = pts.wrapping_sub(base) / 90;
+            if !self.audio_config_sent {
+                let profile = (data[i + 2] >> 6) & 0x03;
+                let freq = (data[i + 2] >> 2) & 0x0f;
+                let channels = ((data[i + 2] & 0x01) << 2) | (data[i + 3] >> 6);
+                let asc = [(profile << 3) | (freq >> 1), ((freq & 1) << 7) | (channels << 3)];
+                let mut cfg = vec![0xaf, 0];
+                cfg.extend_from_slice(&asc);
+                self.sink.push_tag(8, 0, cfg);
+                self.audio_config_sent = true;
+            }
             let mut tag = vec![0xaf, 1];
             tag.extend_from_slice(&data[i + 7..i + len]);
             self.sink.push_tag(8, ts, tag);

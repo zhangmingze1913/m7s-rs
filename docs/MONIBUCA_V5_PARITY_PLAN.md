@@ -3341,3 +3341,16 @@ POST /api/proxy/srt/start?stream=live/src&url=srt://127.0.0.1:9000&stream_id=liv
 ```
 
 顺带修复 url 带 `srt://` 前缀时重复拼接的问题。
+## SRT 音频修复（2026-12-09）
+
+问题：SRT demux 只发 audio tag，未发 AAC sequence header，
+导致流 `audio_codec` 为空。
+
+修复：首帧 ADTS 推导 ASC 并发 `0xaf 0x00 + ASC` 配置 tag。
+
+复测：
+
+```text
+live/srt1    h264 + aac, bytes=71950
+live/srtrel  h264 + aac, bytes=72760
+```
