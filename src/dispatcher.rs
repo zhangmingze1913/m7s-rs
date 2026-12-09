@@ -1,8 +1,8 @@
 //! Per-stream Dispatcher: one push, N bounded subscriber channels, drop on full.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use tokio::sync::{broadcast, mpsc};
 
@@ -21,37 +21,42 @@ pub fn dropped_total() -> u64 {
 /// All viewers share one broadcast ring: publish cost is O(1), not
 /// O(number of viewers). This is the main 10K/20K scaling property.
 pub struct Dispatcher {
-    /// Shared ring sender. Each receiver keeps its own cursor.
-    tx: broadcast::Sender<SharedTag>,
+    /// Shared ring sender, created on the first subscriber. Streams that never
+    /// get a viewer pay only for this header.
+    tx: OnceLock<broadcast::Sender<SharedTag>>,
     /// Ring capacity in tags.
     capacity: usize,
 }
 
 impl Dispatcher {
     pub fn new(capacity: usize) -> Arc<Self> {
-        let (tx, _) = broadcast::channel(capacity.max(1));
-        Arc::new(Self { tx, capacity })
+        Arc::new(Self {
+            tx: OnceLock::new(),
+            capacity: capacity.max(1),
+        })
     }
 
     /// Publish to all current subscribers. `send` returns Err when there are
     /// no receivers; that is normal before the first viewer.
     pub fn push(&self, tag: SharedTag) {
-        let _ = self.tx.send(tag);
+        if let Some(tx) = self.tx.get() {
+            let _ = tx.send(tag);
+        }
     }
 
     /// Register a viewer. `backlog` (cached GOP) is replayed before live tags
     /// so late joiners receive codec config and a keyframe first.
     pub fn subscribe(self: &Arc<Self>, backlog: Vec<SharedTag>) -> DispatchReader {
-        let _ = self.capacity;
+        let tx = self.tx.get_or_init(|| broadcast::channel(self.capacity).0);
         DispatchReader {
-            rx: self.tx.subscribe(),
+            rx: tx.subscribe(),
             backlog: backlog.into(),
             dropped: Arc::new(AtomicU64::new(0)),
         }
     }
 
     pub fn subscribers(&self) -> usize {
-        self.tx.receiver_count()
+        self.tx.get().map(|tx| tx.receiver_count()).unwrap_or(0)
     }
 }
 
