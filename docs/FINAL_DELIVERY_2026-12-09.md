@@ -68,5 +68,5 @@ CI                                      Windows + Linux job
 - 低延迟模式 `M7S_FLV_HUB_BATCH_MS=0`：p99 6.2–9.5ms，CPU 约 6.8s。
 ## 20K 观众活跃路径（v0.4.7）
 
-- 20000/20000 成功，CPU 16.42s，RSS 76.9 MiB，p99 7.3ms；
+- 20000/20000 成功，CPU 16.42s，RSS 76.9 MiB（连接关闭后采样），p99 7.3ms；\n- 稳态内存见 PERF_OPTIMIZATION 第 17 节（10K 约 1.4GiB，随 Hub 缓冲上限变化）。
 - 相比基线 RSS 1236.2 MiB：下降约 93.8%。

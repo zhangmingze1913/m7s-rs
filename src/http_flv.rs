@@ -105,7 +105,7 @@ Access-Control-Allow-Origin: *\r
         let (closed_tx, closed_rx) = watch::channel(false);
         let (mut read_half, write_half) = tokio::io::split(socket);
         let read_task = tokio::spawn(async move {
-            let mut buf = [0u8; 1024];
+            let mut buf = [0u8; 64];
             loop {
                 match read_half.read(&mut buf).await {
                     Ok(0) | Err(_) => {
@@ -289,11 +289,21 @@ struct HubClient {
     read_task: tokio::task::AbortHandle,
 }
 
-const HUB_MAX_BUFFER: usize = 1 << 20;
+fn hub_max_buffer() -> usize {
+    static MAX: OnceLock<usize> = OnceLock::new();
+    *MAX.get_or_init(|| {
+        std::env::var("M7S_FLV_HUB_MAX_BUFFER")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1 << 20)
+            .max(16 * 1024)
+    })
+}
 
 /// One task per stream: non-blocking writes to every viewer, with a bounded
 /// per-client buffer. A slow viewer is dropped instead of stalling the stream.
 async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubMsg>) {
+    let max_buffer = hub_max_buffer();
     let mut reader = stream.dispatch_reader_uncounted();
     let mut clients: Vec<HubClient> = Vec::new();
     let mut pending: Vec<u8> = Vec::new();
@@ -375,7 +385,7 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                 let mut i = 0;
                 while i < clients.len() {
                     let c = &mut clients[i];
-                    if c.out.len() + batch.len() > HUB_MAX_BUFFER {
+                    if c.out.len() + batch.len() > max_buffer {
                         let sid = c.session;
                         if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
                         clients.swap_remove(i);
