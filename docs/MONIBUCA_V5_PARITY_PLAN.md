@@ -2694,3 +2694,12 @@ data: {"sequence":1,"timestamp":3840,"wrap":[{"data":"af01010203","size":5,...}]
 ```
 
 lib 68 passed。
+### /api/storage/schemas
+
+新增 v5 对齐接口：
+
+```json
+{"code":0,"data":{"tables":["streams","rooms","kv","records","alarms","proxies","push_proxies","onvif_devices","alarm_rules","tenants"]}}
+```
+
+lib 68 passed。

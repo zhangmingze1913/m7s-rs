@@ -620,6 +620,11 @@ where
         crate::audit::log(&caller, &role, "stream.alias.delete", alias, ok);
         return respond_json(&mut socket, 200, &json!({"code":0,"removed":ok})).await;
     }
+    if path == "/api/storage/schemas" {
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":{"tables":[
+            "streams","rooms","kv","records","alarms","proxies","push_proxies","onvif_devices","alarm_rules","tenants"
+        ]}})).await;
+    }
     if path == "/api/alarm/list" {
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":crate::alarms::list(),"armed":crate::alarms::armed()}})).await;
     }
