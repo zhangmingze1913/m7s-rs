@@ -485,7 +485,8 @@ pub async fn run_media(socket: UdpSocket, state: Arc<GbState>) -> Result<()> {
             }
         }
         let key = peer.ip().to_string();
-        let Some(stream) = state.streams.stream("gb", &key) else {
+        let stream = state.streams.stream("gb", &key);
+        let Some(stream) = stream else {
             return Ok(());
         };
         let mut sessions = state.sessions.write().unwrap_or_else(|e| e.into_inner());
@@ -521,7 +522,7 @@ fn process_payload(stream: &Arc<dyn m7s_sdk::TagStream>, session: &mut GbSession
             session.ts = pts;
             session.audio_ts = pts;
         }
-        if code == 0xc0 {
+        if (0xc0..=0xcf).contains(&code) {
             if let Some((raw, asc)) = adts_frame(&pes) {
                 if session.asc != asc {
                     session.asc = asc.clone();
@@ -536,7 +537,7 @@ fn process_payload(stream: &Arc<dyn m7s_sdk::TagStream>, session: &mut GbSession
             }
             continue;
         }
-        if code != 0xe0 {
+        if !(0xe0..=0xef).contains(&code) {
             continue;
         }
         let nalus = annexb_nalus(&pes);
@@ -659,84 +660,68 @@ impl PsDemuxer {
     #[allow(clippy::type_complexity)]
     pub fn next_pes(&mut self) -> Option<(u8, Vec<u8>, Option<u32>, Option<u32>)> {
         loop {
-            let start = self.buffer.windows(4).position(|w| w == [0, 0, 1, 0xba])?;
+            let Some(start) = self.buffer.windows(4).position(|w| w == [0, 0, 1, 0xba]) else {
+                if self.buffer.len() > 3 {
+                    let keep = self.buffer.len() - 3;
+                    self.buffer.drain(..keep);
+                }
+                return None;
+            };
             if start > 0 {
                 self.buffer.drain(..start);
             }
             if self.buffer.len() < 14 {
                 return None;
             }
-            self.buffer.drain(..14);
+            let mpeg2 = self.buffer[4] & 0xc0 == 0x40;
+            let header = if mpeg2 { 14 + (self.buffer[13] & 0x07) as usize } else { 12 };
+            if self.buffer.len() < header {
+                return None;
+            }
+            let mut cursor = header;
             loop {
-                let Some(pos) = self.buffer.windows(3).position(|w| w == [0, 0, 1]) else {
+                let Some(rel) = self.buffer[cursor..].windows(3).position(|w| w == [0, 0, 1]) else {
                     return None;
                 };
-                if pos > 0 {
-                    self.buffer.drain(..pos);
-                }
-                if self.buffer.len() < 6 {
+                let pos = cursor + rel;
+                if self.buffer.len() < pos + 6 {
                     return None;
                 }
-                let code = self.buffer[3];
+                let code = self.buffer[pos + 3];
                 if code == 0xba {
+                    self.buffer.drain(..pos);
                     break;
                 }
-                if code == 0xbb || code == 0xbe {
-                    let len = u16::from_be_bytes([self.buffer[4], self.buffer[5]]) as usize;
-                    let total = 6 + len;
-                    if self.buffer.len() < total {
-                        return None;
-                    }
-                    self.buffer.drain(..total);
+                if code == 0xb9 {
+                    cursor = pos + 4;
                     continue;
                 }
-                let len = u16::from_be_bytes([self.buffer[4], self.buffer[5]]) as usize;
-                if len == 0 {
-                    self.buffer.drain(..6);
-                    continue;
-                }
+                let len = u16::from_be_bytes([self.buffer[pos + 4], self.buffer[pos + 5]]) as usize;
                 let total = 6 + len;
-                if self.buffer.len() < total {
+                if self.buffer.len() < pos + total {
                     return None;
                 }
-                let payload_start = 9 + self.buffer[8] as usize;
-                if payload_start >= total {
-                    self.buffer.drain(..total);
+                if code == 0xbb || code == 0xbc {
+                    cursor = pos + total;
                     continue;
                 }
-                let pts = if self.buffer[7] & 0x80 != 0 && self.buffer.len() >= 14 {
-                    let b = &self.buffer[9..14];
-                    Some(
-                        ((((b[0] as u32 >> 1) & 7) << 30)
-                            | ((b[1] as u32) << 22)
-                            | ((b[2] as u32 >> 1) << 15)
-                            | ((b[3] as u32) << 7)
-                            | (b[4] as u32 >> 1))
-                            / 90,
-                    )
+                let payload_start = if self.buffer[pos + 6] & 0xc0 == 0x80 {
+                    pos + 9 + self.buffer[pos + 8] as usize
                 } else {
-                    None
+                    pos + 6
                 };
-                let dts = if self.buffer[7] & 0x40 != 0 && self.buffer.len() >= 19 {
-                    let b = &self.buffer[14..19];
-                    Some(
-                        ((((b[0] as u32 >> 1) & 7) << 30)
-                            | ((b[1] as u32) << 22)
-                            | ((b[2] as u32 >> 1) << 15)
-                            | ((b[3] as u32) << 7)
-                            | (b[4] as u32 >> 1))
-                            / 90,
-                    )
-                } else {
-                    None
-                };
-                let payload = self.buffer[payload_start..total].to_vec();
-                self.buffer.drain(..total);
-                return Some((code, payload, pts, dts));
+                if payload_start >= pos + total {
+                    cursor = pos + total;
+                    continue;
+                }
+                let payload = self.buffer[payload_start..pos + total].to_vec();
+                self.buffer.drain(..pos + total);
+                return Some((code, payload, None, None));
             }
         }
     }
 }
+
 pub async fn run(socket: UdpSocket, state: Arc<GbState>) -> Result<()> {
     log::info!("GB28181 SIP listening on {}", socket.local_addr()?);
     let mut buf = [0u8; 8192];

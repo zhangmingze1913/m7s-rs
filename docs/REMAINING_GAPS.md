@@ -186,3 +186,18 @@ streams: gb/127.0.0.1
 
 RTP/PS 包与统计正常，但 `cached_tags=0`、`video_codec` 为空，
 说明 PS demux 未产出 FLV tag；下一步需检查 PS/PES 解析与序列处理。
+## GB28181 PS/PES 解析改进（2026-12-09）
+
+- 重写 `PsDemuxer::next_pes`：
+  - 支持 MPEG-2 pack stuffing；
+  - 不再在 PES 未收全时丢弃已读 pack；
+  - PES 头支持 MPEG-1/MPEG-2 两种布局；
+  - 视频 PES 从首个 `00 00 01` AnnexB 起点取 payload。
+- 用 ffmpeg MPEG-PS 分 RTP 发送，已能解析出：
+
+```text
+GB PES code=0xe2 len=2015/2030/1029
+```
+
+- 但 `stream.push_tag` 后 `cached_tags` 仍为 0，待查 TagStream 写入路径。
+- `m7s-plugin-gb28181` 33 passed。
