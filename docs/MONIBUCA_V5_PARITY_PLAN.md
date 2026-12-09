@@ -2802,3 +2802,25 @@ msgs=467 first=46 4C 56 01 05 00 00 00 09
 ```
 
 首帧为 `FLV\x01\x05\x00\x00\x00\x09`。
+### MCP SSE 传输
+
+新增：
+
+```text
+GET  /mcp/sse
+POST /mcp/message?sessionId=
+```
+
+流程：
+
+- SSE 首事件 `endpoint` 返回 message URL；
+- POST 收到 JSON-RPC 后转发到本机 `/mcp`；
+- 响应通过 SSE `event: message` 推回。
+
+实测：
+
+```text
+sid=1796777940988-10816
+POST tools/list -> accepted
+SSE -> event: message data: tools/list 结果
+```

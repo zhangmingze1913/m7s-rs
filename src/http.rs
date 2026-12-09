@@ -330,6 +330,71 @@ where
     Ok(())
 }
 
+async fn forward_mcp(body: &str) -> Result<String, String> {
+    let port = std::env::var("M7S_HTTP_PORT").unwrap_or_else(|_| "8180".to_string());
+    let addr = format!("127.0.0.1:{port}");
+    let mut stream = tokio::net::TcpStream::connect(&addr)
+        .await
+        .map_err(|e| format!("connect {addr}: {e}"))?;
+    let req = format!(
+        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(req.as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    stream.read_to_end(&mut buf).await.map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&buf);
+    let pos = text.find("\r\n\r\n").ok_or_else(|| "bad MCP response".to_string())?;
+    Ok(text[pos + 4..].to_string())
+}
+static MCP_SSE: OnceLock<std::sync::Mutex<std::collections::HashMap<String, tokio::sync::mpsc::UnboundedSender<String>>>> = OnceLock::new();
+
+fn mcp_sse_sessions() -> &'static std::sync::Mutex<std::collections::HashMap<String, tokio::sync::mpsc::UnboundedSender<String>>> {
+    MCP_SSE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+async fn serve_mcp_sse<S>(socket: &mut S) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    let id = format!("{}-{}", crate::time::now_ms(), std::process::id());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    mcp_sse_sessions()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id.clone(), tx);
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
+    );
+    socket.write_all(head.as_bytes()).await?;
+    let endpoint = format!("event: endpoint\ndata: /mcp/message?sessionId={id}\n\n");
+    socket.write_all(endpoint.as_bytes()).await?;
+    socket.flush().await?;
+    loop {
+        match tokio::time::timeout(Duration::from_secs(15), rx.recv()).await {
+            Ok(Some(msg)) => {
+                let frame = format!("event: message\ndata: {msg}\n\n");
+                if socket.write_all(frame.as_bytes()).await.is_err() || socket.flush().await.is_err() {
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(_) => {
+                if socket.write_all(b": ping\n\n").await.is_err() || socket.flush().await.is_err() {
+                    break;
+                }
+            }
+        }
+    }
+    mcp_sse_sessions()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&id);
+    Ok(())
+}
 async fn handle<S>(mut socket: S, state: AppState) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -398,6 +463,31 @@ where
         );
     }
     path = target.split('?').next().unwrap_or(&target).to_string();
+    if path == "/mcp/sse" && method == "GET" {
+        return serve_mcp_sse(&mut socket).await;
+    }
+    if path == "/mcp/message" && method == "POST" {
+        let sid = target
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("sessionId=")))
+            .unwrap_or("");
+        if request_body.trim().is_empty() {
+            return respond_text(&mut socket, 400, "text/plain", "empty body").await;
+        }
+        match forward_mcp(request_body.trim()).await {
+            Ok(resp) => {
+                if let Some(tx) = mcp_sse_sessions()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(sid)
+                {
+                    let _ = tx.send(resp);
+                }
+                return respond_text(&mut socket, 202, "text/plain", "accepted").await;
+            }
+            Err(e) => return respond_text(&mut socket, 502, "text/plain", &e).await,
+        }
+    }
     if let Some(rest) = path.strip_prefix("/jessica/") {
         return serve_jessica(&mut socket, &state, rest, head).await;
     }
