@@ -19,6 +19,7 @@ use tokio_rustls::TlsAcceptor;
 
 use crate::cluster::Cluster;
 use crate::flv::FlvTag;
+use base64::Engine;
 use crate::hls::HlsManager;
 use crate::stream::StreamManager;
 
@@ -81,6 +82,86 @@ pub async fn run_tls(listener: TcpListener, state: AppState, acceptor: TlsAccept
             }
         });
     }
+}
+
+fn ws_frame(payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(payload.len() + 10);
+    out.push(0x82);
+    let len = payload.len();
+    if len < 126 {
+        out.push(len as u8);
+    } else if len <= u16::MAX as usize {
+        out.push(126);
+        out.extend_from_slice(&(len as u16).to_be_bytes());
+    } else {
+        out.push(127);
+        out.extend_from_slice(&(len as u64).to_be_bytes());
+    }
+    out.extend_from_slice(payload);
+    out
+}
+
+fn flv_tag_packet(tag: &FlvTag) -> Vec<u8> {
+    let size = tag.data.len();
+    let ts = tag.timestamp;
+    let mut out = Vec::with_capacity(size + 15);
+    out.push(tag.tag_type);
+    out.extend_from_slice(&[(size >> 16) as u8, (size >> 8) as u8, size as u8]);
+    out.extend_from_slice(&[(ts >> 16) as u8, (ts >> 8) as u8, ts as u8, (ts >> 24) as u8]);
+    out.extend_from_slice(&[0, 0, 0]);
+    out.extend_from_slice(&tag.data);
+    out.extend_from_slice(&((size + 11) as u32).to_be_bytes());
+    out
+}
+
+async fn serve_jessica<S>(socket: &mut S, state: &AppState, path: &str, head: &str) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    let key = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Sec-WebSocket-Key:").or_else(|| l.strip_prefix("sec-websocket-key:")))
+        .unwrap_or("")
+        .trim();
+    let digest = ring::digest::digest(
+        &ring::digest::SHA1_FOR_LEGACY_USE_ONLY,
+        format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
+    );
+    let accept = base64::engine::general_purpose::STANDARD.encode(digest.as_ref());
+    let handshake = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
+    );
+    socket.write_all(handshake.as_bytes()).await?;
+    socket.flush().await?;
+    let raw = path.split('?').next().unwrap_or(path);
+    let (app, name) = raw.split_once('/').unwrap_or(("live", raw));
+    let Some(stream) = state.streams.get(app, name) else {
+        return Ok(());
+    };
+    socket.write_all(&ws_frame(b"FLV\x01\x05\x00\x00\x00\x09")).await?;
+    for tag in stream.cache_snapshot_all() {
+        socket.write_all(&ws_frame(&flv_tag_packet(&tag))).await?;
+    }
+    let (snapshot, mut rx) = stream.subscribe();
+    for tag in snapshot {
+        socket.write_all(&ws_frame(&flv_tag_packet(&tag))).await?;
+    }
+    socket.flush().await?;
+    loop {
+        let tag = match rx.recv().await {
+            Ok(tag) => tag,
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(_) => break,
+        };
+        if socket.write_all(&ws_frame(&flv_tag_packet(&tag))).await.is_err() {
+            break;
+        }
+        if socket.flush().await.is_err() {
+            break;
+        }
+    }
+    stream.leave();
+    Ok(())
 }
 
 async fn serve_extract_gop<S>(socket: &mut S, state: &AppState, path: &str, name: &str) -> Result<()>
@@ -317,6 +398,9 @@ where
         );
     }
     path = target.split('?').next().unwrap_or(&target).to_string();
+    if let Some(rest) = path.strip_prefix("/jessica/") {
+        return serve_jessica(&mut socket, &state, rest, head).await;
+    }
     if let Some(rest) = path.strip_prefix("/extract/gop/") {
         return serve_extract_gop(&mut socket, &state, rest, "gop_video.mp4").await;
     }

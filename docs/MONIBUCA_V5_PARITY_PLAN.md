@@ -2781,3 +2781,24 @@ code=200 size=3433
 Stream #0:0 Video: h264 (High) (avc1), 160x120, 25 fps
 exit=0
 ```
+### /jessica WebSocket-FLV
+
+新增 v5 对齐接口：
+
+```text
+GET /jessica/{app}/{name}  (WebSocket Upgrade)
+```
+
+行为：
+
+- 手动 WebSocket 握手（SHA1 + base64）；
+- 先发 FLV header，再发送 cache 与实时 FLV tag；
+- 二进制帧（opcode 0x82）。
+
+实测（.NET ClientWebSocket）：
+
+```text
+msgs=467 first=46 4C 56 01 05 00 00 00 09
+```
+
+首帧为 `FLV\x01\x05\x00\x00\x00\x09`。
