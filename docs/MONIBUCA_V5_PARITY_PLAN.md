@@ -2916,3 +2916,16 @@ rss=1113.2MiB
 cpu=11.12s
 summary: streams=20000 subscribers=0
 ```
+## WHEP 双轨独立客户端验证（2026-12-09）
+
+用 Pion（Go）独立 WebRTC 客户端连接：
+
+```text
+POST /whep/live/h264a (video+audio recvonly)
+state=connected
+videoBytes=309600 audioBytes=35000
+videoCodec=video/H264 audioCodec=audio/opus
+```
+
+结论：m7s-rs WHEP 双轨（H264 + Opus）实现正确；
+本机 headless Chrome 仍出现 connecting，属于浏览器/环境侧问题。
