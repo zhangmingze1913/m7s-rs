@@ -1004,7 +1004,7 @@ fn hevc_config(cache: &[SharedTag]) -> Option<(Vec<u8>, Vec<u8>, Vec<u8>)> {
 }
 
 
-fn hevc_frame_nalus<'a>(tag: &'a FlvTag) -> Option<Vec<&'a [u8]>> {
+fn hevc_frame_nalus(tag: &FlvTag) -> Option<Vec<&[u8]>> {
     if tag.tag_type != 9 || tag.data.len() < 13 || tag.data[0] & 0x80 == 0 {
         return None;
     }
