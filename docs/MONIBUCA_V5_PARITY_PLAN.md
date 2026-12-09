@@ -2869,3 +2869,15 @@ m7s-plugin-webrtc 12 passed，clippy 0 warning。
 - `add_track` 在 remote 之前且不手动设置方向：双轨仍 connecting；
 - 已回退全部实验，保留 MaxBundle + 原 transceiver 流程；
 - 双轨问题仍需非沙箱/真实浏览器复现或升级 webrtc 依赖。
+### VP9/AV1 + AAC fMP4
+
+- 新增 `init_segment_av_with` 与 VP9/AV1 音视频 init；
+- `pack_av_all_vp9` / `pack_av_all_av1` 生成双轨 fMP4；
+- `pack_av_all` 优先音视频，失败再回退视频-only。
+
+实测：
+
+```text
+VP9+AAC: Video vp9 (vp09) + Audio aac
+AV1+AAC: Video av1 (av01) + Audio aac
+```

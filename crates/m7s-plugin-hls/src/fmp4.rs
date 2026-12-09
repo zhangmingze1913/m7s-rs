@@ -369,9 +369,8 @@ pub fn init_segment_av(sps: &[u8], pps: &[u8], width: u16, height: u16, asc: &[u
     out
 }
 
-/// HEVC video + AAC audio init segment.
-pub fn init_segment_av_hevc(hvcc: &[u8], width: u16, height: u16, asc: &[u8]) -> Vec<u8> {
-    let base = init_segment_hevc(hvcc, width, height, 90_000);
+/// Add an AAC audio track to any video init segment.
+pub fn init_segment_av_with(base: Vec<u8>, asc: &[u8]) -> Vec<u8> {
     let ftyp_size = u32::from_be_bytes([base[0], base[1], base[2], base[3]]) as usize;
     let moov = &base[ftyp_size..];
     let payload = &moov[8..];
@@ -397,6 +396,21 @@ pub fn init_segment_av_hevc(hvcc: &[u8], width: u16, height: u16, asc: &[u8]) ->
     let mut out = base[..ftyp_size].to_vec();
     out.extend_from_slice(&boxed(b"moov", &body));
     out
+}
+
+/// HEVC video + AAC audio init segment.
+pub fn init_segment_av_hevc(hvcc: &[u8], width: u16, height: u16, asc: &[u8]) -> Vec<u8> {
+    init_segment_av_with(init_segment_hevc(hvcc, width, height, 90_000), asc)
+}
+
+/// AV1 video + AAC audio init segment.
+pub fn init_segment_av_av1(av1c: &[u8], width: u16, height: u16, asc: &[u8]) -> Vec<u8> {
+    init_segment_av_with(init_segment_av1(av1c, width, height, 90_000), asc)
+}
+
+/// VP9 video + AAC audio init segment.
+pub fn init_segment_av_vp9(vpcc: &[u8], width: u16, height: u16, asc: &[u8]) -> Vec<u8> {
+    init_segment_av_with(init_segment_vp9(vpcc, width, height, 90_000), asc)
 }
 
 pub fn media_segment_av(
