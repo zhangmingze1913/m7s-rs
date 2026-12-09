@@ -2660,3 +2660,14 @@ video+audio: connecting（两种方案均无效）
 
 修正了手工 SDP 的 `m=audio 0 <rest>` 格式问题后浏览器可解析，
 但 ICE 仍不连通。已全部回退，仓库保持原 WHEP 实现。
+### WHEP 对照实验（MediaMTX）
+
+用 Docker 启动 MediaMTX，推 H264+AAC，Chrome WHEP 测试：
+
+```text
+MediaMTX WHEP audio+video: connecting
+MediaMTX WHEP video-only: connecting
+```
+
+MediaMTX 的 ICE 候选在 Docker 容器网络内，宿主 Chrome 无法连通，
+因此不能作为可靠对照。WHEP 双轨问题仍需在非容器环境复现。
