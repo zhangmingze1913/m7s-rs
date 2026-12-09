@@ -823,3 +823,12 @@ cargo test --workspace       -> 无 FAILED
 ```
 
 代码风格统一，未改变行为。
+## 格式化后最终验证（2026-12-09）
+
+```text
+cargo fmt --all -- --check         exit 0
+cargo test --workspace             exit 0, 277 passed
+cargo clippy --workspace --all-targets  exit 0, 0 warning
+```
+
+格式化未引入行为回归；这是当前 HEAD 的最终质量门结果。
