@@ -855,3 +855,11 @@ cargo fmt --all -- --check              exit 0
 cargo test --workspace                  exit 0, 277 passed
 cargo clippy --workspace --all-targets  exit 0, 0 warning
 ```
+## 最终仓库同步（2026-12-09）
+
+```text
+origin/main  = 81b31d08...
+HEAD         = 81b31d08...
+worktree     clean
+tags         v0.1.0 / v0.2.0 / v0.3.0 均已推送
+```
