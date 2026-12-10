@@ -260,8 +260,37 @@ fn events() -> &'static tokio::sync::broadcast::Sender<String> {
     EVENTS.get_or_init(|| tokio::sync::broadcast::channel(256).0)
 }
 
+/// Callback invoked for every successful room action.
+pub type RoomCallback = std::sync::Arc<dyn Fn(&str, &str, &str, &Value) + Send + Sync>;
+
+fn callbacks() -> &'static std::sync::Mutex<Vec<RoomCallback>> {
+    static CALLBACKS: std::sync::OnceLock<std::sync::Mutex<Vec<RoomCallback>>> =
+        std::sync::OnceLock::new();
+    CALLBACKS.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+/// Register a process-wide room callback (idempotent for identical callers is
+/// not attempted; the caller owns deduplication).
+pub fn register_callback(callback: RoomCallback) {
+    callbacks()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(callback);
+}
+
+pub fn callback_count() -> usize {
+    callbacks().lock().unwrap_or_else(|e| e.into_inner()).len()
+}
+
 fn emit(event: Value) {
     let _ = events().send(event.to_string());
+}
+
+fn notify(kind: &str, name: &str, action: &str, data: &Value) {
+    let list = callbacks().lock().unwrap_or_else(|e| e.into_inner());
+    for callback in list.iter() {
+        callback(kind, name, action, data);
+    }
 }
 
 /// Subscribe to unified room events for `/room/api/ws`.
@@ -293,6 +322,7 @@ pub fn action(kind: &str, name: &str, action: &str, body: &Value) -> Result<Valu
         .ok_or((404, "unknown room kind".to_string()))?
         .action(name, action, body);
     if let Ok(value) = &result {
+        notify(kind, name, action, value);
         emit(json!({
             "type": "room_action",
             "kind": kind,
@@ -311,7 +341,14 @@ mod tests {
     #[test]
     fn adapters_dispatch_live_and_customer() {
         m7s_plugin_live::create_room("room-api-test", "t");
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = seen.clone();
+        register_callback(std::sync::Arc::new(move |_, _, _, _| {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
         action("live", "room-api-test", "join", &json!({"user":"u1"})).unwrap();
+        assert!(seen.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+        assert!(callback_count() >= 1);
         let info = get("live", "room-api-test").unwrap();
         assert_eq!(info["members"], 1);
         action(

@@ -170,3 +170,17 @@ Go v5 client 见 `tools/m7s-go-client/`（`go.mod` 使用本地 `replace`，需�
 | 10 个 stress 进程 ×100 | 全部失败 |
 
 结论：本机官方 stress 多进程拉流阈值在 2 个进程/200 路左右；500+ 拉流应在独立压测机/多机运行。服务端 200 订阅、500 推流路径均已验证。
+## 10. v0.6.21 最终回归（2026-12-10）
+
+release 重新构建后，干净环境官方 stress 100 推 + 100 拉：
+
+| 指标 | 值 |
+|---|---|
+| push/pull failed | 0 / 0 |
+| push 码率 | 约 11.19 Mbps |
+| pull 码率 | 约 10.97 Mbps |
+| 服务端 RSS | 38.2 MiB |
+| 服务端 CPU（5s） | 0.16s（约 3% 单核） |
+| streams / subscribers | 100 / 100 |
+
+结论：后续功能改动（HLS/Room/GB28181）未回归 HTTP-FLV/RTMP 性能。
