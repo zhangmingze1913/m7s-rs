@@ -2980,7 +2980,7 @@ where
             }
         }
         if is_websocket_upgrade(head) {
-            return serve_jessica(&mut socket, &state, &format!("{app}/{name}"), head).await;
+            return crate::http_flv::serve_ws(socket, &state, &app, &name, head).await;
         }
         let start = target
             .split_once('?')

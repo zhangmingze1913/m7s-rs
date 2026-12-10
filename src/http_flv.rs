@@ -12,6 +12,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use anyhow::Result;
+use base64::Engine;
 use serde_json::json;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, watch};
@@ -38,6 +39,139 @@ fn speed_tag(
     let out = prev_out.saturating_add(delta.min(u32::MAX as f64) as u32);
     *state = Some((timestamp, out));
     Arc::new(crate::flv::FlvTag::new(tag.tag_type, out, tag.data.clone()))
+}
+
+fn ws_frame(payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(payload.len() + 10);
+    out.push(0x82);
+    let len = payload.len();
+    if len < 126 {
+        out.push(len as u8);
+    } else if len <= u16::MAX as usize {
+        out.push(126);
+        out.extend_from_slice(&(len as u16).to_be_bytes());
+    } else {
+        out.push(127);
+        out.extend_from_slice(&(len as u64).to_be_bytes());
+    }
+    out.extend_from_slice(payload);
+    out
+}
+
+struct WsWriter {
+    tx: mpsc::Sender<Vec<u8>>,
+}
+
+impl AsyncWrite for WsWriter {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        match self.tx.try_send(ws_frame(buf)) {
+            Ok(()) => Poll::Ready(Ok(buf.len())),
+            Err(mpsc::error::TrySendError::Full(_)) => Poll::Pending,
+            Err(mpsc::error::TrySendError::Closed(_)) => Poll::Ready(Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "ws-flv closed",
+            ))),
+        }
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+/// Serve a WS-FLV viewer through the same per-stream hub as HTTP-FLV.
+pub async fn serve_ws<S>(
+    mut socket: S,
+    state: &AppState,
+    app: &str,
+    name: &str,
+    head: &str,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let key = head
+        .lines()
+        .find_map(|l| {
+            l.strip_prefix("Sec-WebSocket-Key:")
+                .or_else(|| l.strip_prefix("sec-websocket-key:"))
+        })
+        .unwrap_or("")
+        .trim();
+    let digest = ring::digest::digest(
+        &ring::digest::SHA1_FOR_LEGACY_USE_ONLY,
+        format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
+    );
+    let accept = base64::engine::general_purpose::STANDARD.encode(digest.as_ref());
+    socket
+        .write_all(
+            format!(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .await?;
+    socket
+        .write_all(&ws_frame(&crate::flv::flv_header(true, true)))
+        .await?;
+    socket.flush().await?;
+
+    let Some(stream) = state.streams.get(app, name) else {
+        return Ok(());
+    };
+    let (session_id, stop) = stream.register_session();
+    let (closed_tx, closed_rx) = watch::channel(false);
+    let (mut read_half, write_half) = tokio::io::split(socket);
+    let read_task = tokio::spawn(async move {
+        let mut buf = [0u8; 64];
+        loop {
+            match read_half.read(&mut buf).await {
+                Ok(0) | Err(_) => {
+                    let _ = closed_tx.send(true);
+                    break;
+                }
+                Ok(_) => {}
+            }
+        }
+    });
+    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(64);
+    let writer_task = tokio::spawn(async move {
+        let mut write_half = write_half;
+        while let Some(frame) = rx.recv().await {
+            if write_half.write_all(&frame).await.is_err() {
+                break;
+            }
+        }
+    });
+    let key = format!("{app}/{name}#{}", stream.hub_id());
+    let sender = hub_sender(&key, stream.clone());
+    sender
+        .send((
+            Box::new(WsWriter { tx }),
+            closed_rx,
+            session_id,
+            stop.clone(),
+            read_task.abort_handle(),
+        ))
+        .await
+        .ok();
+    // The writer task ends when the hub drops its sender.
+    drop(writer_task);
+    Ok(())
 }
 
 #[tracing::instrument(name = "http_flv", skip(socket, state), fields(app = app, name = name))]
