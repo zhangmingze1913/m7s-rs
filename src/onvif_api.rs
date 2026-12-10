@@ -15,9 +15,32 @@ pub struct OnvifDevice {
 }
 
 static DEVICES: OnceLock<Mutex<Vec<OnvifDevice>>> = OnceLock::new();
+static STATUS: OnceLock<Mutex<HashMap<String, (String, u64)>>> = OnceLock::new();
 
 fn store() -> &'static Mutex<Vec<OnvifDevice>> {
     DEVICES.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn status_store() -> &'static Mutex<HashMap<String, (String, u64)>> {
+    STATUS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn record_status(endpoint: &str, status: &str) {
+    let now = crate::time::now_ms().max(0) as u64;
+    status_store()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(endpoint.to_string(), (status.to_string(), now));
+    if let Some(db) = crate::meta_db::global() {
+        let _ = db.upsert_onvif_status(endpoint, status, now);
+    }
+}
+
+pub fn statuses() -> HashMap<String, (String, u64)> {
+    status_store()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 pub fn add(endpoint: &str, user: &str, password: &str) -> bool {
@@ -212,6 +235,12 @@ pub fn restore() {
             added: crate::time::now_ms() as u64,
         });
     }
+    if let Ok(rows) = db.list_onvif_status() {
+        let mut status = status_store().lock().unwrap_or_else(|e| e.into_inner());
+        for (endpoint, value, last_seen) in rows {
+            status.insert(endpoint, (value, last_seen));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -234,6 +263,15 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove("cam1");
+    }
+
+    #[test]
+    fn status_recording() {
+        record_status("http://status-test", "online");
+        assert_eq!(
+            statuses().get("http://status-test").map(|v| v.0.as_str()),
+            Some("online")
+        );
     }
 
     #[test]

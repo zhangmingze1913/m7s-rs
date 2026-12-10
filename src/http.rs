@@ -3137,7 +3137,23 @@ where
             arg("profileToken")
         };
         let result: Result<Value, String> = match action {
-            "list" => Ok(json!({"code":0,"data":{"list":crate::onvif_api::list()}})),
+            "list" => {
+                let statuses = crate::onvif_api::statuses();
+                let list: Vec<Value> = crate::onvif_api::list()
+                    .into_iter()
+                    .map(|d| {
+                        let (status, last_seen) = statuses
+                            .get(&d.endpoint)
+                            .cloned()
+                            .unwrap_or_else(|| ("unknown".to_string(), 0));
+                        let mut value = serde_json::to_value(&d).unwrap_or(Value::Null);
+                        value["status"] = json!(status);
+                        value["last_seen"] = json!(last_seen);
+                        value
+                    })
+                    .collect();
+                Ok(json!({"code":0,"data":{"list":list}}))
+            }
             "adddevice" => {
                 if crate::onvif_api::add(endpoint, arg("user"), arg("password")) {
                     Ok(json!({"code":0,"endpoint":endpoint}))
@@ -3150,12 +3166,20 @@ where
                 "removed":crate::onvif_api::remove(endpoint)
             })),
             "status" => match crate::onvif_api::client(endpoint) {
-                Some(client) => client
-                    .get_device_information()
-                    .await
-                    .map(|xml| json!({"code":0,"xml":xml}))
-                    .map_err(|e| e.to_string()),
-                None => Err("device not registered".to_string()),
+                Some(client) => match client.get_device_information().await {
+                    Ok(xml) => {
+                        crate::onvif_api::record_status(endpoint, "online");
+                        Ok(json!({"code":0,"xml":xml}))
+                    }
+                    Err(e) => {
+                        crate::onvif_api::record_status(endpoint, "offline");
+                        Err(e.to_string())
+                    }
+                },
+                None => {
+                    crate::onvif_api::record_status(endpoint, "offline");
+                    Err("device not registered".to_string())
+                }
             },
             "capability" => crate::onvif_api::capability(endpoint)
                 .await

@@ -131,12 +131,17 @@ mod tests {
         let path = std::env::temp_dir().join(format!("m7s-migrate-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 11);
+        assert_eq!(db.schema_version(), 12);
         drop(db);
         let db = MetaDb::open(&path).unwrap();
-        assert_eq!(db.schema_version(), 11);
+        assert_eq!(db.schema_version(), 12);
         db.upsert_stream("live/m", "live", "m", 1, 1).unwrap();
         assert_eq!(db.list_streams().unwrap().len(), 1);
+        db.upsert_onvif_status("http://cam", "online", 42).unwrap();
+        assert_eq!(
+            db.list_onvif_status().unwrap(),
+            vec![("http://cam".to_string(), "online".to_string(), 42)]
+        );
         let _ = std::fs::remove_file(path);
     }
 
@@ -306,6 +311,19 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
         conn.pragma_update(None, "user_version", 11)
+            .map_err(|e| e.to_string())?;
+    }
+    if version < 12 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS m7s_onvif_status (
+                endpoint TEXT PRIMARY KEY,
+                status TEXT NOT NULL,
+                last_seen INTEGER NOT NULL,
+                updated INTEGER NOT NULL
+            );",
+        )
+        .map_err(|e| e.to_string())?;
+        conn.pragma_update(None, "user_version", 12)
             .map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -625,7 +643,43 @@ impl MetaDb {
             [endpoint],
         )
         .map_err(|e| e.to_string())?;
+        c.execute("DELETE FROM m7s_onvif_status WHERE endpoint=?1", [endpoint])
+            .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    pub fn upsert_onvif_status(
+        &self,
+        endpoint: &str,
+        status: &str,
+        last_seen: u64,
+    ) -> Result<(), String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.execute(
+            "INSERT INTO m7s_onvif_status(endpoint,status,last_seen,updated) VALUES(?1,?2,?3,?4)
+             ON CONFLICT(endpoint) DO UPDATE SET status=?2, last_seen=?3, updated=?4",
+            params![endpoint, status, last_seen as i64, crate::time::now_ms()],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_onvif_status(&self) -> Result<Vec<(String, String, u64)>, String> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = c
+            .prepare("SELECT endpoint,status,last_seen FROM m7s_onvif_status ORDER BY endpoint")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)? as u64,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn insert_push_proxy(&self, url: &str, stream: &str) -> Result<(), String> {
