@@ -184,6 +184,8 @@ pub struct RecordConfig {
 pub struct ServerConfig {
     pub http_bind: String,
     pub rtmp_bind: String,
+    /// Optional separate RTMPS listener; empty keeps RTMP/RTMPS on `rtmp_bind`.
+    pub rtmps_bind: String,
     /// Maximum cached FLV tags per stream (GOP cache).
     pub gop_cache: usize,
     pub backlog: u32,
@@ -298,6 +300,7 @@ impl Default for ServerConfig {
         Self {
             http_bind: "0.0.0.0:8180".to_string(),
             rtmp_bind: "0.0.0.0:1935".to_string(),
+            rtmps_bind: String::new(),
             gop_cache: 500,
             backlog: 4096,
         }

@@ -47,6 +47,7 @@ fn rtmp_publish_appears_on_http_flv() {
             server: ServerConfig {
                 http_bind: format!("127.0.0.1:{http_port}"),
                 rtmp_bind: format!("127.0.0.1:{rtmp_port}"),
+                rtmps_bind: String::new(),
                 gop_cache: 10,
                 backlog: 1024,
             },

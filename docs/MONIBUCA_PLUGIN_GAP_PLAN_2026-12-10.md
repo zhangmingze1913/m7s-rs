@@ -26,7 +26,7 @@
 
 | V6 插件 | 配置节 | 本地 crate | 本地状态 |
 |---|---|---|---|
-| RTMP/RTMPS | `rtmp` | `m7s-plugin-rtmp` | 推拉流；TLS 走全局 `tls.rtmp` |
+| RTMP/RTMPS | `rtmp` | `m7s-plugin-rtmp` | 推拉流；`tls.rtmp` 可整体 TLS，`server.rtmps_bind` 可同时开独立 RTMPS 监听 |
 | RTSP/RTSPS | `rtsp` | `m7s-plugin-rtsp` | TCP interleaved + UDP/multicast 播放；拉流客户端仅 TCP |
 | HTTP-FLV/WS-FLV | `flv` | `m7s-plugin-flv` | HTTP-FLV、WS-FLV；本轮新增标准 `/flv/...` WebSocket 升级 |
 | HLS | `hls` | `m7s-plugin-hls` | TS/fMP4、AES、`_HLS_msn` part、简易 ABR master；无 DVR/磁盘输出 |
@@ -55,7 +55,7 @@
 
 | 协议 | V6 公开能力 | 本地现状 | 状态 | 主要差距 |
 |---|---|---|---|---|
-| RTMP | 推/拉、RTMPS、chunk_size 配置且热重载、推流鉴权、GOP、断线重连替换发布者 | 推/拉、全局 TLS、publish_key、GOP；chunk_size 内部可设但无插件配置节 | 🟡 | `rtmp.chunk_size` 配置+热重载；增强 RTMP 编码（HEVC/AV1）需确认；RTMPS 独立监听未验证 |
+| RTMP | 推/拉、RTMPS、chunk_size 配置且热重载、推流鉴权、GOP、断线重连替换发布者 | 推/拉、全局 TLS 或独立 RTMPS 监听、publish_key、GOP、chunk_size 配置+热应用 | 🟢 | 增强 RTMP 编码（HEVC/AV1）需确认；断线重连替换发布者未做 |
 | RTSP | 推/拉、RTP over TCP/UDP、UDP 端口范围、RTSPS | 播放侧 TCP interleaved/单播 UDP/组播；拉流仅 TCP；Digest 鉴权 | 🟡 | 拉流 UDP；`udp_port_min/max` 配置；RTSPS；UDP 端口池 |
 | HTTP-FLV | HTTP-FLV、WS-FLV、FLV 录制 API、AAC/G.711 | HTTP-FLV、WS-FLV（本轮补齐标准路径）、录制 API | 🟡 | G.711 透传/重封装需确认；WS-FLV 已复用 HTTP-FLV Hub（本轮完成） |
 | HLS | TS、LL-HLS、AES、DVR 回看、ABR master、写磁盘/output_dir | TS/fMP4、AES、fMP4 `_HLS_msn` part、按 `_kbps` 后缀自动 master；无 DVR、无磁盘输出、无 ABR 配置节 | 🟡 | `dvr_window`/`_HLS_rewind`/VoD 导出；`write_to_disk`/`output_dir`；TS LL-HLS 完整 PART/PRELOAD；配置化 ABR |

@@ -157,16 +157,45 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     } else {
         None
     };
-    tokio::spawn(async move {
-        let result = if let Some(acceptor) = rtmp_tls {
-            rtmp::run_tls(rtmp_listener, streams, cfg_rtmp, recorder, acceptor).await
-        } else {
-            rtmp::run(rtmp_listener, streams, cfg_rtmp, recorder).await
-        };
-        if let Err(e) = result {
-            log::error!("RTMP server stopped: {e:#}");
-        }
-    });
+    let rtmps_listener = if cfg.tls.enabled && cfg.tls.rtmp && !cfg.server.rtmps_bind.is_empty() {
+        Some(bind_listener(&cfg.server.rtmps_bind, cfg.server.backlog)?)
+    } else {
+        None
+    };
+    if let Some(rtmps_listener) = rtmps_listener {
+        println!(
+            "RTMPS     : rtmps://{}/live/test",
+            rtmps_listener.local_addr()?
+        );
+        let rtmps_acceptor = rtmp_tls.clone().context("RTMPS acceptor missing")?;
+        let plain_streams = streams.clone();
+        let plain_cfg = cfg_rtmp.clone();
+        let plain_recorder = recorder.clone();
+        tokio::spawn(async move {
+            if let Err(e) = rtmp::run(rtmp_listener, plain_streams, plain_cfg, plain_recorder).await
+            {
+                log::error!("RTMP server stopped: {e:#}");
+            }
+        });
+        tokio::spawn(async move {
+            if let Err(e) =
+                rtmp::run_tls(rtmps_listener, streams, cfg_rtmp, recorder, rtmps_acceptor).await
+            {
+                log::error!("RTMPS server stopped: {e:#}");
+            }
+        });
+    } else {
+        tokio::spawn(async move {
+            let result = if let Some(acceptor) = rtmp_tls {
+                rtmp::run_tls(rtmp_listener, streams, cfg_rtmp, recorder, acceptor).await
+            } else {
+                rtmp::run(rtmp_listener, streams, cfg_rtmp, recorder).await
+            };
+            if let Err(e) = result {
+                log::error!("RTMP server stopped: {e:#}");
+            }
+        });
+    }
     let mut ctx = m7s_sdk::EngineContext::new(
         &cfg.cluster.node_id,
         &format!("http://{}", cfg.server.http_bind),

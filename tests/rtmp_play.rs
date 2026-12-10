@@ -22,6 +22,7 @@ fn rtmp_play_returns_cached_tag() {
                 server: ServerConfig {
                     http_bind: "127.0.0.1:0".to_string(),
                     rtmp_bind: format!("127.0.0.1:{port}"),
+                    rtmps_bind: String::new(),
                     gop_cache: 10,
                     backlog: 128,
                 },

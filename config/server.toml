@@ -1,6 +1,7 @@
 [server]
 http_bind = "0.0.0.0:8180"
 rtmp_bind = "0.0.0.0:1935"
+rtmps_bind = ""
 gop_cache = 500
 backlog = 32768
 
