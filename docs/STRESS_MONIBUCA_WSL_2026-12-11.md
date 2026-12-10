@@ -57,3 +57,28 @@ cargo build --release -p m7s-rs
 ```
 
 Windows stress 使用 `tools/stress/stress.exe`，API 目标为 WSL IP。
+
+## 5. WSL loopback 隔离测试（100 HTTP-FLV 拉流）
+
+为区分 NAT 与服务端 CPU，使用 WSL 内 Python 客户端对 `127.0.0.1:8180` 建立 100 个 HTTP-FLV 连接：
+
+```text
+python3 tools/wsl_flv_pull.py http://127.0.0.1:8180/flv/live/src.flv 100 20
+connected=100 failed=0 bytes=30180654
+```
+
+服务端采样（同一次运行）：
+
+| 指标 | 值 |
+|---|---|
+| 源流 | 1 路 RTMP（Windows → WSL） |
+| 拉流 | 100 HTTP-FLV（WSL loopback） |
+| RSS | 16,096 KiB |
+| CPU（5s） | 70 ticks ≈ 0.70s |
+| `/api/summary` | streams=1, subscribers=100 |
+
+结论：
+
+- HTTP-FLV hub 在 Linux loopback 下 100 订阅者约 **0.7s/5s（约 14% 单核）**、RSS 16 MiB；
+- 此前跨 NAT 的 3.1s/5s 主要来自 **100 路 RTMP 推流跨 Windows→WSL 虚拟网络**，不是 HTTP-FLV 广播热点；
+- 服务端代码在 Linux loopback 下无明显需要立即优化的热点；后续应在独立 Linux 主机做原生推流压测。
