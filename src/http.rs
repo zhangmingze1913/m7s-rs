@@ -3318,7 +3318,7 @@ where
                 .await;
             }
         }
-        return serve_hls(socket, state, &app, &name, &file, query).await;
+        return serve_hls(socket, state, &app, &name, &file, query, range).await;
     }
     if let Some(rest) = path.strip_prefix("/fmp4/") {
         let mut parts = rest.split('/');
@@ -5116,6 +5116,7 @@ async fn serve_hls<S>(
     name: &str,
     file: &str,
     query: &str,
+    range: Option<(usize, usize)>,
 ) -> Result<()>
 where
     S: AsyncWrite + Unpin,
@@ -5133,10 +5134,14 @@ where
         return respond_text(&mut socket, 404, "text/plain", "HLS disabled").await;
     };
     if file == "index.m3u8" && query.split('&').any(|kv| kv.starts_with("_HLS_msn=")) {
-        // LL-HLS parts are produced by the fMP4 pipeline; keep the V6 HLS
-        // entry point working by handing the client to that endpoint.
-        let location = format!("/fmp4/{app}/{name}/index.m3u8?{query}");
-        return respond_redirect(&mut socket, &location).await;
+        let playlist = hls.llhls_playlist(4);
+        return respond_text(
+            &mut socket,
+            200,
+            "application/vnd.apple.mpegurl",
+            &signed_hls(&playlist, query),
+        )
+        .await;
     }
     if file == "master.m3u8" {
         let master = state
@@ -5189,16 +5194,9 @@ where
         .strip_prefix("seg-")
         .and_then(|s| s.strip_suffix(".ts"))
         .and_then(|s| s.parse::<u64>().ok());
-    match seq.and_then(|seq| hls.segment(seq)) {
-        Some(data) => {
-            let header = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
-                data.len()
-            );
-            write_two(&mut socket, header.as_bytes(), data.as_slice()).await?;
-            socket.flush().await?;
-            Ok(())
-        }
+    let data = seq.and_then(|seq| hls.segment(seq).or_else(|| hls.partial_segment(seq)));
+    match data {
+        Some(data) => respond_bytes_range(&mut socket, "video/mp2t", data.as_slice(), range).await,
         None => respond_text(&mut socket, 404, "text/plain", "segment not found").await,
     }
 }

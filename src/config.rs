@@ -155,6 +155,8 @@ pub struct HlsConfig {
     pub output_dir: String,
     /// Extra seconds retained beyond the live tail for `_HLS_rewind=YES`.
     pub dvr_window: u64,
+    /// LL-HLS part target in milliseconds (used by `_HLS_msn` playlists).
+    pub ll_part_ms: u64,
     /// Configured multivariant masters (`master` = "app/stream").
     pub abr: Vec<AbrConfig>,
 }
@@ -270,6 +272,7 @@ impl Default for HlsConfig {
             write_to_disk: false,
             output_dir: "./hls".to_string(),
             dvr_window: 0,
+            ll_part_ms: 500,
             abr: Vec::new(),
         }
     }

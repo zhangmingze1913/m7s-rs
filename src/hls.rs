@@ -22,11 +22,28 @@ pub struct VodAsset {
     pub target_secs: u64,
 }
 
+#[derive(Clone)]
+struct HlsPart {
+    start: usize,
+    len: usize,
+    duration: f64,
+}
+
+#[derive(Default)]
+struct PartialSegment {
+    seq: u64,
+    data: Vec<u8>,
+    parts: Vec<HlsPart>,
+    duration: f64,
+}
+
 pub struct HlsStream {
     segments: RwLock<VecDeque<Segment>>,
+    partial: RwLock<PartialSegment>,
     running: AtomicBool,
     max_segments: usize,
     segment_secs: u64,
+    part_ms: u64,
     dvr_secs: u64,
     disk_dir: Option<std::path::PathBuf>,
     encrypt: bool,
@@ -36,13 +53,14 @@ pub struct HlsStream {
 impl HlsStream {
     #[cfg(test)]
     fn new(max_segments: usize, encrypt: bool, key_hex: &str) -> Self {
-        Self::with_dvr(max_segments, 4, encrypt, key_hex, 0, false, "", "", "")
+        Self::with_dvr(max_segments, 4, 500, encrypt, key_hex, 0, false, "", "", "")
     }
 
     #[allow(clippy::too_many_arguments)]
     fn with_dvr(
         max_segments: usize,
         segment_secs: u64,
+        part_ms: u64,
         encrypt: bool,
         key_hex: &str,
         dvr_secs: u64,
@@ -94,9 +112,11 @@ impl HlsStream {
         }
         Self {
             segments: RwLock::new(restored),
+            partial: RwLock::new(PartialSegment::default()),
             running: AtomicBool::new(false),
             max_segments: max_segments.max(1),
             segment_secs: segment_secs.max(1),
+            part_ms: part_ms.max(50),
             dvr_secs,
             disk_dir,
             encrypt,
@@ -182,6 +202,93 @@ impl HlsStream {
     /// Full retained DVR window as an EVENT playlist (`?_HLS_rewind=YES`).
     pub fn playlist_rewind(&self, target_secs: u64) -> String {
         self.render_playlist(target_secs, true)
+    }
+
+    /// Append bytes produced for the segment currently being built.
+    pub fn partial_append(&self, seq: u64, bytes: &[u8], duration: f64) {
+        if bytes.is_empty() {
+            return;
+        }
+        let mut partial = self.partial.write().unwrap_or_else(|e| e.into_inner());
+        if partial.seq != seq {
+            partial.seq = seq;
+            partial.data.clear();
+            partial.parts.clear();
+        }
+        let start = partial.data.len();
+        partial.data.extend_from_slice(bytes);
+        partial.parts.push(HlsPart {
+            start,
+            len: bytes.len(),
+            duration,
+        });
+        partial.duration = duration;
+    }
+
+    pub fn partial_finish(&self) {
+        let mut partial = self.partial.write().unwrap_or_else(|e| e.into_inner());
+        *partial = PartialSegment::default();
+    }
+
+    pub fn part_target_ms(&self) -> u64 {
+        self.part_ms
+    }
+
+    /// In-progress segment bytes, for LL-HLS parts / PRELOAD-HINT ranges.
+    pub fn partial_segment(&self, seq: u64) -> Option<Arc<Vec<u8>>> {
+        let partial = self.partial.read().unwrap_or_else(|e| e.into_inner());
+        if partial.seq == seq && !partial.data.is_empty() {
+            Some(Arc::new(partial.data.clone()))
+        } else {
+            None
+        }
+    }
+
+    /// LL-HLS playlist with `EXT-X-PART` and `EXT-X-PRELOAD-HINT`.
+    pub fn llhls_playlist(&self, target_secs: u64) -> String {
+        let segments = self.segments.read().unwrap_or_else(|e| e.into_inner());
+        let start = segments.len().saturating_sub(self.max_segments);
+        let items: Vec<m7s_plugin_hls::PlaylistSegment> = segments
+            .iter()
+            .skip(start)
+            .map(|s| m7s_plugin_hls::PlaylistSegment {
+                seq: s.seq,
+                duration: s.duration,
+            })
+            .collect();
+        let partial = self.partial.read().unwrap_or_else(|e| e.into_inner());
+        let first_seq = items.first().map(|s| s.seq).unwrap_or(partial.seq);
+        let mut out = String::from("#EXTM3U\n#EXT-X-VERSION:9\n");
+        out.push_str(&format!("#EXT-X-TARGETDURATION:{}\n", target_secs.max(1)));
+        out.push_str(&format!("#EXT-X-MEDIA-SEQUENCE:{first_seq}\n"));
+        out.push_str(&format!(
+            "#EXT-X-PART-INF:PART-TARGET={:.3}\n",
+            self.part_ms as f64 / 1000.0
+        ));
+        out.push_str(&format!(
+            "#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK={:.3}\n",
+            (self.part_ms as f64 / 1000.0) * 3.0
+        ));
+        for segment in &items {
+            out.push_str(&format!(
+                "#EXTINF:{:.3},\nseg-{}.ts\n",
+                segment.duration, segment.seq
+            ));
+        }
+        for part in &partial.parts {
+            out.push_str(&format!(
+                "#EXT-X-PART:DURATION={:.3},URI=\"seg-{}.ts\",BYTERANGE=\"{}@{}\"\n",
+                part.duration, partial.seq, part.len, part.start
+            ));
+        }
+        if !partial.data.is_empty() {
+            out.push_str(&format!(
+                "#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"seg-{}.ts\",BYTERANGE-START={}\n",
+                partial.seq,
+                partial.data.len()
+            ));
+        }
+        out
     }
 
     pub fn key(&self) -> [u8; 16] {
@@ -386,6 +493,7 @@ impl HlsManager {
                     Arc::new(HlsStream::with_dvr(
                         cfg.max_segments,
                         cfg.segment_secs,
+                        cfg.ll_part_ms,
                         cfg.encrypt,
                         &cfg.key,
                         cfg.dvr_window,
@@ -424,18 +532,47 @@ impl HlsManager {
 async fn segment_loop(stream: Arc<crate::stream::Stream>, hls: Arc<HlsStream>, target_secs: u64) {
     let mut reader = stream.tag_reader_all();
     let mut segmenter = m7s_plugin_hls::Segmenter::new(target_secs.max(1));
+    let part_ms = hls.part_target_ms();
+    let mut last_part_len = 0usize;
+    let mut segment_start_ts = 0u32;
     loop {
         let mut got = false;
         while let Some(tag) = reader.try_next() {
             got = true;
             let mut outputs = Vec::new();
             segmenter.push(&tag, &mut outputs);
-            for output in outputs {
-                hls.push(Segment {
-                    seq: output.seq,
-                    duration: output.duration,
-                    data: std::sync::Arc::new(output.data),
-                });
+            if outputs.is_empty() {
+                let buffer = segmenter.buffer();
+                let len = buffer.len();
+                if len > last_part_len {
+                    if last_part_len == 0 {
+                        segment_start_ts = tag.timestamp;
+                    }
+                    let elapsed = tag.timestamp.saturating_sub(segment_start_ts);
+                    if last_part_len == 0 || elapsed >= part_ms as u32 {
+                        let duration = if last_part_len == 0 {
+                            part_ms as f64 / 1000.0
+                        } else {
+                            elapsed as f64 / 1000.0
+                        };
+                        hls.partial_append(
+                            segmenter.current_seq(),
+                            &buffer[last_part_len..len],
+                            duration,
+                        );
+                        last_part_len = len;
+                    }
+                }
+            } else {
+                hls.partial_finish();
+                last_part_len = 0;
+                for output in outputs {
+                    hls.push(Segment {
+                        seq: output.seq,
+                        duration: output.duration,
+                        data: std::sync::Arc::new(output.data),
+                    });
+                }
             }
         }
         if !got {
@@ -540,6 +677,26 @@ mod tests {
     }
 
     #[test]
+    fn llhls_parts_playlist() {
+        let h = HlsStream::with_dvr(4, 1, 500, false, "", 0, false, "", "", "");
+        h.push(Segment {
+            seq: 0,
+            duration: 1.0,
+            data: Arc::new(vec![0x47; 188]),
+        });
+        h.partial_append(1, &[0x47; 188], 0.5);
+        h.partial_append(1, &[0x47; 188], 0.5);
+        let text = h.llhls_playlist(1);
+        assert!(text.contains("#EXT-X-PART-INF:PART-TARGET=0.500"), "{text}");
+        assert!(text.contains("#EXT-X-PART:DURATION=0.500"), "{text}");
+        assert!(text.contains("BYTERANGE=\"188@0\""), "{text}");
+        assert!(text.contains("BYTERANGE=\"188@188\""), "{text}");
+        assert!(text.contains("#EXT-X-PRELOAD-HINT"), "{text}");
+        assert!(text.contains("BYTERANGE-START=376"), "{text}");
+        assert!(h.partial_segment(1).is_some());
+    }
+
+    #[test]
     fn dvr_export_creates_vod_asset() {
         use crate::config::HlsConfig;
         let dir = std::env::temp_dir().join(format!(
@@ -563,6 +720,7 @@ mod tests {
         let hls = HlsStream::with_dvr(
             4,
             1,
+            500,
             false,
             "",
             10,
@@ -612,6 +770,7 @@ mod tests {
         let first = HlsStream::with_dvr(
             2,
             1,
+            500,
             false,
             "",
             10,
@@ -631,6 +790,7 @@ mod tests {
         let restored = HlsStream::with_dvr(
             2,
             1,
+            500,
             false,
             "",
             10,
@@ -659,6 +819,7 @@ mod tests {
         let h = HlsStream::with_dvr(
             2,
             1,
+            500,
             false,
             "",
             3,

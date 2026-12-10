@@ -65,11 +65,8 @@ fn fmp4_playlist_blocking_reload() {
             let mut buf = Vec::new();
             s.read_to_end(&mut buf).await.unwrap();
             let text = String::from_utf8_lossy(&buf);
-            assert!(text.starts_with("HTTP/1.1 307"), "{text}");
-            assert!(
-                text.contains("Location: /fmp4/live/fm/index.m3u8?_HLS_msn=0"),
-                "{text}"
-            );
+            assert!(text.starts_with("HTTP/1.1 200"), "{text}");
+            assert!(text.contains("#EXT-X-PART-INF"), "{text}");
         });
 }
 

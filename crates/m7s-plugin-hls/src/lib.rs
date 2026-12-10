@@ -188,6 +188,16 @@ impl Segmenter {
         }
     }
 
+    /// Bytes accumulated for the segment currently being built.
+    pub fn buffer(&self) -> &[u8] {
+        &self.buffer
+    }
+
+    /// Sequence number of the segment currently being built.
+    pub fn current_seq(&self) -> u64 {
+        self.seq
+    }
+
     fn video(&mut self, tag: &m7s_sdk::Tag, out: &mut Vec<Output>) {
         if tag.data.len() > 8
             && tag.data[0] & 0x80 != 0
