@@ -21,8 +21,12 @@ use webrtc::ice_transport::ice_candidate_type::RTCIceCandidateType;
 use webrtc::media::Sample;
 use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
 use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
-use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
+use webrtc::rtp_transceiver::rtp_codec::{
+    RTCRtpCodecCapability, RTCRtpCodecParameters, RTPCodecType,
+};
 use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection;
+use webrtc::track::track_local::TrackLocal;
+use webrtc::track::track_local::track_local_static_rtp::TrackLocalStaticRTP;
 use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
 
 use m7s_sdk::{StreamApi, TagStream};
@@ -149,22 +153,50 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         std::env::var("M7S_WEBRTC_PUBLIC_IP").unwrap_or_else(|_| "127.0.0.1".to_string());
     setting.set_nat_1to1_ips(vec![public_ip], RTCIceCandidateType::Host);
     crate::apply_udp_port_range(&mut setting);
+    if vcodec == VideoCodec::H265 {
+        media.register_codec(
+            RTCRtpCodecParameters {
+                capability: RTCRtpCodecCapability {
+                    mime_type: "video/H265".to_string(),
+                    clock_rate: 90_000,
+                    ..Default::default()
+                },
+                payload_type: crate::h265::H265_PAYLOAD_TYPE,
+                ..Default::default()
+            },
+            RTPCodecType::Video,
+        )?;
+    }
     let api = APIBuilder::new()
         .with_media_engine(media)
         .with_interceptor_registry(crate::registry(&key))
         .with_setting_engine(setting)
         .build();
     let pc = Arc::new(api.new_peer_connection(crate::rtc_config()).await?);
-    let track: Arc<TrackLocalStaticSample> = Arc::new(TrackLocalStaticSample::new(
-        RTCRtpCodecCapability {
-            mime_type: vcodec.mime().to_string(),
-            clock_rate: 90_000,
-            sdp_fmtp_line: fmtp.clone(),
-            ..Default::default()
-        },
-        "video".to_string(),
-        "m7s".to_string(),
-    ));
+    let video_capability = RTCRtpCodecCapability {
+        mime_type: vcodec.mime().to_string(),
+        clock_rate: 90_000,
+        sdp_fmtp_line: fmtp.clone(),
+        ..Default::default()
+    };
+    let sample_track: Option<Arc<TrackLocalStaticSample>> = if vcodec == VideoCodec::H265 {
+        None
+    } else {
+        Some(Arc::new(TrackLocalStaticSample::new(
+            video_capability.clone(),
+            "video".to_string(),
+            "m7s".to_string(),
+        )))
+    };
+    let rtp_track: Option<Arc<TrackLocalStaticRTP>> = if vcodec == VideoCodec::H265 {
+        Some(Arc::new(TrackLocalStaticRTP::new(
+            video_capability,
+            "video".to_string(),
+            "m7s".to_string(),
+        )))
+    } else {
+        None
+    };
     let upper = offer.to_ascii_uppercase();
     let opus_offered = upper.contains("OPUS");
     let pcmu_offered = upper.contains("PCMU");
@@ -193,6 +225,11 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
                 "m7s".to_string(),
             )))
         };
+    let video_track: Arc<dyn TrackLocal + Send + Sync> = match (&sample_track, &rtp_track) {
+        (Some(sample), _) => sample.clone(),
+        (_, Some(rtp)) => rtp.clone(),
+        _ => bail!("no video track"),
+    };
     log::info!(
         "WHEP offer candidates={}",
         offer.matches("a=candidate").count()
@@ -203,7 +240,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         match transceiver.kind() {
             webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Video if has_video => {
                 transceiver
-                    .set_sender_track(transceiver.sender().await, Some(track.clone()))
+                    .set_sender_track(transceiver.sender().await, Some(video_track.clone()))
                     .await?;
                 transceiver
                     .set_direction(RTCRtpTransceiverDirection::Sendonly)
@@ -246,7 +283,17 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     tokio::spawn(async move {
         let mut seq = 0u16;
         for tag in cache {
-            if let Err(e) = feed_tag(&track, &tag, &mut seq, &sps, &pps, vcodec).await {
+            if let Err(e) = feed_video(
+                &sample_track,
+                &rtp_track,
+                &tag,
+                &mut seq,
+                &sps,
+                &pps,
+                vcodec,
+            )
+            .await
+            {
                 log::error!("WHEP video feed: {e}");
                 stream.leave();
             }
@@ -255,7 +302,17 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
             match rx.recv().await {
                 Ok(tag) => {
                     let tag = m7s_codec::FlvTag::new(tag.tag_type, tag.timestamp, tag.data.clone());
-                    if let Err(e) = feed_tag(&track, &tag, &mut seq, &sps, &pps, vcodec).await {
+                    if let Err(e) = feed_video(
+                        &sample_track,
+                        &rtp_track,
+                        &tag,
+                        &mut seq,
+                        &sps,
+                        &pps,
+                        vcodec,
+                    )
+                    .await
+                    {
                         log::error!("WHEP video feed: {e}");
                         break;
                     }
@@ -310,6 +367,30 @@ fn detect_video_codec(cache: &[Arc<m7s_codec::FlvTag>]) -> VideoCodec {
         }
     }
     VideoCodec::H264
+}
+
+async fn feed_video(
+    sample: &Option<Arc<TrackLocalStaticSample>>,
+    rtp: &Option<Arc<TrackLocalStaticRTP>>,
+    tag: &m7s_codec::FlvTag,
+    seq: &mut u16,
+    sps: &[u8],
+    pps: &[u8],
+    vcodec: VideoCodec,
+) -> Result<()> {
+    if let Some(track) = rtp {
+        if tag.tag_type != 9 || tag.data.len() < 6 || tag.data[0] & 1 == 0 {
+            return Ok(());
+        }
+        for packet in crate::h265::packetize_frame(&tag.data[5..], seq, tag.timestamp) {
+            track.write_rtp_with_extensions(&packet, &[]).await?;
+        }
+        return Ok(());
+    }
+    if let Some(track) = sample {
+        return feed_tag(track, tag, seq, sps, pps, vcodec).await;
+    }
+    Ok(())
 }
 
 async fn feed_tag(

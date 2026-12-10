@@ -1,5 +1,6 @@
 #![allow(clippy::manual_is_multiple_of, clippy::collapsible_if)]
 //! WebRTC plugins (WHEP/WHIP).
+pub mod h265;
 pub mod whep;
 pub mod whip;
 
