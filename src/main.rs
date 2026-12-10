@@ -230,6 +230,18 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             // any WHEP request task can read it.
             unsafe { std::env::set_var("M7S_WEBRTC_PUBLIC_IP", &cfg.webrtc.public_ip) };
         }
+        if !cfg.webrtc.cors_origins.is_empty() {
+            // SAFETY: startup-only environment setup.
+            unsafe { std::env::set_var("M7S_WEBRTC_CORS_ORIGIN", &cfg.webrtc.cors_origins[0]) };
+        }
+        if !cfg.webrtc.turn_url.is_empty() {
+            // SAFETY: startup-only environment setup.
+            unsafe {
+                std::env::set_var("M7S_TURN_URL", &cfg.webrtc.turn_url);
+                std::env::set_var("M7S_TURN_USER", &cfg.webrtc.turn_user);
+                std::env::set_var("M7S_TURN_PASS", &cfg.webrtc.turn_pass);
+            }
+        }
         if let Some(rest) = cfg.webrtc.port_range.strip_prefix("udp:")
             && let Some((min, max)) = rest.split_once('-')
             && let (Ok(min), Ok(max)) = (min.trim().parse::<u16>(), max.trim().parse::<u16>())

@@ -66,6 +66,12 @@ pub struct WebrtcConfig {
     pub port_range: String,
     /// Public IP written into server candidates; empty keeps loopback.
     pub public_ip: String,
+    /// CORS origin for WHEP/WHIP; first entry used.
+    pub cors_origins: Vec<String>,
+    /// TURN/STUN server (comma separated URLs) and credentials.
+    pub turn_url: String,
+    pub turn_user: String,
+    pub turn_pass: String,
 }
 
 impl Default for WebrtcConfig {
@@ -76,6 +82,10 @@ impl Default for WebrtcConfig {
             whip_bind: "0.0.0.0:8082".to_string(),
             port_range: "udp:9000-9100".to_string(),
             public_ip: String::new(),
+            cors_origins: vec!["*".to_string()],
+            turn_url: String::new(),
+            turn_user: String::new(),
+            turn_pass: String::new(),
         }
     }
 }

@@ -231,8 +231,9 @@ fn avc_config(sps: &[u8], pps: &[u8]) -> Vec<u8> {
 
 async fn respond(socket: &mut TcpStream, status: u16, body: &str) -> Result<()> {
     let reason = if status == 201 { "Created" } else { "OK" };
+    let origin = crate::cors_origin();
     let out = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/sdp\r\nAccess-Control-Allow-Origin: {origin}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     socket.write_all(out.as_bytes()).await?;

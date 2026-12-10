@@ -24,6 +24,10 @@ whep_bind = "0.0.0.0:8081"
 whip_bind = "0.0.0.0:8082"
 port_range = "udp:9000-9100"
 public_ip = ""
+cors_origins = ["*"]
+turn_url = ""
+turn_user = ""
+turn_pass = ""
 
 [webtransport]
 enabled = true

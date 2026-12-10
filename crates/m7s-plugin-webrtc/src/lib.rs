@@ -9,6 +9,16 @@ use webrtc::ice_transport::ice_server::RTCIceServer;
 use webrtc::peer_connection::configuration::RTCConfiguration;
 use webrtc::peer_connection::policy::bundle_policy::RTCBundlePolicy;
 
+/// CORS origin for WHEP/WHIP responses; `*` when not configured.
+pub fn cors_origin() -> String {
+    let value = std::env::var("M7S_WEBRTC_CORS_ORIGIN").unwrap_or_else(|_| "*".to_string());
+    if value.is_empty() {
+        "*".to_string()
+    } else {
+        value
+    }
+}
+
 /// Restrict ICE UDP ports when `M7S_WEBRTC_UDP_PORT_MIN/MAX` are set.
 pub fn apply_udp_port_range(setting: &mut SettingEngine) {
     let min = std::env::var("M7S_WEBRTC_UDP_PORT_MIN")

@@ -77,7 +77,10 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("/");
     if method == "OPTIONS" {
-        let out = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let origin = crate::cors_origin();
+        let out = format!(
+            "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
         socket.write_all(out.as_bytes()).await?;
         socket.flush().await?;
         return Ok(());
@@ -371,8 +374,9 @@ async fn feed_tag(
 
 async fn respond(socket: &mut TcpStream, status: u16, body: &str) -> Result<()> {
     let reason = if status == 201 { "Created" } else { "OK" };
+    let origin = crate::cors_origin();
     let out = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/sdp\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/sdp\r\nAccess-Control-Allow-Origin: {origin}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     socket.write_all(out.as_bytes()).await?;
