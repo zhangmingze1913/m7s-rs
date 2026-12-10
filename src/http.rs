@@ -5134,6 +5134,17 @@ where
         return respond_text(&mut socket, 404, "text/plain", "HLS disabled").await;
     };
     if file == "index.m3u8" && query.split('&').any(|kv| kv.starts_with("_HLS_msn=")) {
+        // LL-HLS blocking reload: wait briefly for the requested media sequence.
+        if let Some(msn) = query
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("_HLS_msn="))
+            .and_then(|v| v.parse::<u64>().ok())
+        {
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while hls.latest_seq() < msn && std::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
         let playlist = hls.llhls_playlist(4);
         return respond_text(
             &mut socket,

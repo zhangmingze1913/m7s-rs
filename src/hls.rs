@@ -234,6 +234,16 @@ impl HlsStream {
         self.part_ms
     }
 
+    /// Next sequence number after the newest completed or in-progress segment.
+    pub fn latest_seq(&self) -> u64 {
+        let segments = self.segments.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(last) = segments.back() {
+            return last.seq + 1;
+        }
+        let partial = self.partial.read().unwrap_or_else(|e| e.into_inner());
+        partial.seq
+    }
+
     /// In-progress segment bytes, for LL-HLS parts / PRELOAD-HINT ranges.
     pub fn partial_segment(&self, seq: u64) -> Option<Arc<Vec<u8>>> {
         let partial = self.partial.read().unwrap_or_else(|e| e.into_inner());
