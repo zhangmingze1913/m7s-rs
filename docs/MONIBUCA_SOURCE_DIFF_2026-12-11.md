@@ -30,7 +30,7 @@ m7s-rs 此前只有 `POST /api/login`。本轮新增：
 | # | 功能 | Monibuca v5 源码 | m7s-rs 现状 | 优先级 |
 |---|---|---|---|---|
 | 1 | RTMP 推流出口 API | `plugin/rtmp/api.go:11` `PushOut`，`/rtmp/api/push/{streamPath}` | **已实现**：`/rtmp/api/push`、`/rtmp/api/push/list`、`/rtmp/api/push/stop` + RTMP 客户端推流 | ✅ |
-| 2 | MP4 原生封装/目录/片段提取 | `plugin/mp4/`（native muxer/demuxer、catalog、extract、snap） | `/api/record/*` + **V6 `/mp4/api/{list,catalog,start,stop,delete}`**；extract/native demux 仍缺 | 🟡 |
+| 2 | MP4 原生封装/目录/片段提取 | `plugin/mp4/`（native muxer/demuxer、catalog、extract、snap） | `/api/record/*` + **V6 `/mp4/api/{list,catalog,start,stop,delete,extract}`**；extract 已用原生 FLV→fMP4，native demux 仍缺 | 🟡 |
 | 3 | 截图水印/批量/按时间查询 | `plugin/snap/api.go:52` `snap()`，watermark、batchSnap、querySnap | `/api/snapshot` 支持 `text=` 位图水印；batch 批量；`/api/snapshot/{history,query,delete}` 按时间/流查询与删除 | ✅ |
 | 4 | 转码 launch/close/list | `plugin/transcode` RPC 与 TransTwin | `/api/transcode` 一次性 FFmpeg 到文件 | S2 |
 | 5 | 录像计划（Crontab plan） | `plugin/crontab`（plan/planstream RPC、DB、重试） | **已实现基础版**：168-bit 计划、`/plan/api/*`、`/planstream/api/*`、30s 调度器、Recorder 回调接入 mp4/hls 录制 | 🟡 |

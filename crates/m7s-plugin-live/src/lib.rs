@@ -1046,7 +1046,16 @@ mod bot_script_tests {
             "join; seat:2; like:3; gift:1,2; say:hello",
             10
         ));
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while std::time::Instant::now() < deadline
+            && !(members(&room) == 1
+                && seats(&room)[2].as_deref() == Some("bot3")
+                && robots(&room) >= 3
+                && gift_total(&room) >= 2
+                && chat_history(&room, 20).iter().any(|m| m.text == "hello"))
+        {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         assert_eq!(members(&room), 1);
         assert_eq!(seats(&room)[2].as_deref(), Some("bot3"));
         assert!(robots(&room) >= 3);

@@ -1757,6 +1757,32 @@ where
                 )
                 .await;
             }
+            "extract" => {
+                let path = arg("path").unwrap_or("");
+                if path.is_empty() {
+                    return respond_json(
+                        &mut socket,
+                        400,
+                        &json!({"code":400,"message":"path required"}),
+                    )
+                    .await;
+                }
+                let start = arg("start").and_then(|v| v.parse().ok()).unwrap_or(0);
+                let end = arg("end").and_then(|v| v.parse().ok()).unwrap_or(0);
+                return match crate::mp4::extract_flv(std::path::Path::new(path), start, end) {
+                    Ok(out) => {
+                        respond_json(
+                            &mut socket,
+                            200,
+                            &json!({"code":0,"path":out.display().to_string()}),
+                        )
+                        .await
+                    }
+                    Err(e) => {
+                        respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await
+                    }
+                };
+            }
             _ => {
                 return respond_json(
                     &mut socket,

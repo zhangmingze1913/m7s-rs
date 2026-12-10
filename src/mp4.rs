@@ -171,6 +171,74 @@ pub fn start_fmp4(
     id
 }
 
+/// Extract a time range from a recorded FLV into a fragmented MP4 file.
+pub fn extract_flv(input: &std::path::Path, start_ms: u64, end_ms: u64) -> Result<PathBuf, String> {
+    let data = std::fs::read(input).map_err(|e| e.to_string())?;
+    let mut reader = crate::flv::FlvReader::new();
+    reader.push(&data);
+    let mut all: Vec<crate::flv::FlvTag> = Vec::new();
+    while let Some(tag) = reader.next_tag().map_err(|e| e.to_string())? {
+        all.push(tag);
+    }
+    if all.is_empty() {
+        return Err("empty FLV".to_string());
+    }
+    let start = start_ms;
+    let mut configs: Vec<crate::flv::FlvTag> = Vec::new();
+    let mut seen_video_cfg = false;
+    let mut seen_audio_cfg = false;
+    for tag in &all {
+        if tag.tag_type == 9 && tag.data.get(1) == Some(&0) && !seen_video_cfg {
+            configs.push(tag.clone());
+            seen_video_cfg = true;
+        } else if tag.tag_type == 8 && tag.data.get(1) == Some(&0) && !seen_audio_cfg {
+            configs.push(tag.clone());
+            seen_audio_cfg = true;
+        }
+    }
+    let start_idx = all
+        .iter()
+        .position(|t| {
+            t.tag_type == 9
+                && t.data.get(1) == Some(&1)
+                && t.data.first().is_some_and(|b| b >> 4 == 1)
+                && (t.timestamp as u64) + 3000 >= start
+        })
+        .unwrap_or(0);
+    let mut tags = configs;
+    for tag in all.into_iter().skip(start_idx) {
+        let ts = tag.timestamp as u64;
+        if ts < start.saturating_sub(3000) {
+            continue;
+        }
+        if end_ms > 0 && ts > end_ms {
+            break;
+        }
+        tags.push(tag);
+    }
+    let out = if let Some((init, segs)) = crate::fmp4::pack_av_all(&tags) {
+        let mut b = init;
+        for (seg, _) in segs {
+            b.extend_from_slice(&seg);
+        }
+        b
+    } else if let Some((init, segs)) = crate::fmp4::pack_all(&tags) {
+        let mut b = init;
+        for seg in segs {
+            b.extend_from_slice(&seg.data);
+        }
+        b
+    } else {
+        return Err("no keyframe in range".to_string());
+    };
+    let path = PathBuf::from(format!("data/mp4/extract_{}.mp4", crate::time::now_ms()));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, out).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
 fn pack_write(tags: &[crate::flv::SharedTag], app: &str, name: &str) -> Result<PathBuf, String> {
     let plain: Vec<crate::flv::FlvTag> = tags.iter().map(|t| (**t).clone()).collect();
     let out = if let Some((init, segs)) = crate::fmp4::pack_av_all(&plain) {
