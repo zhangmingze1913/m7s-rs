@@ -57,7 +57,7 @@
 |---|---|---|---|---|
 | RTMP | 推/拉、RTMPS、chunk_size 配置且热重载、推流鉴权、GOP、断线重连替换发布者 | 推/拉、全局 TLS、publish_key、GOP；chunk_size 内部可设但无插件配置节 | 🟡 | `rtmp.chunk_size` 配置+热重载；增强 RTMP 编码（HEVC/AV1）需确认；RTMPS 独立监听未验证 |
 | RTSP | 推/拉、RTP over TCP/UDP、UDP 端口范围、RTSPS | 播放侧 TCP interleaved/单播 UDP/组播；拉流仅 TCP；Digest 鉴权 | 🟡 | 拉流 UDP；`udp_port_min/max` 配置；RTSPS；UDP 端口池 |
-| HTTP-FLV | HTTP-FLV、WS-FLV、FLV 录制 API、AAC/G.711 | HTTP-FLV、WS-FLV（本轮补齐标准路径）、录制 API | 🟡 | G.711 透传/重封装需确认；WS-FLV 仍走旧 broadcast 而非 Hub 10K 路径 |
+| HTTP-FLV | HTTP-FLV、WS-FLV、FLV 录制 API、AAC/G.711 | HTTP-FLV、WS-FLV（本轮补齐标准路径）、录制 API | 🟡 | G.711 透传/重封装需确认；WS-FLV 已复用 HTTP-FLV Hub（本轮完成） |
 | HLS | TS、LL-HLS、AES、DVR 回看、ABR master、写磁盘/output_dir | TS/fMP4、AES、fMP4 `_HLS_msn` part、按 `_kbps` 后缀自动 master；无 DVR、无磁盘输出、无 ABR 配置节 | 🟡 | `dvr_window`/`_HLS_rewind`/VoD 导出；`write_to_disk`/`output_dir`；TS LL-HLS 完整 PART/PRELOAD；配置化 ABR |
 | WebRTC | WHIP/WHEP、UDP/TCP ICE 双栈、port_range、public_ip、ICE/TURN、CORS、PLI/NACK | WHIP/WHEP、H.264、Opus、TURN 环境变量 | 🟡 | `port_range`/双栈/`public_ip`/`pli_interval`/`nack_buffer_size`/CORS 配置；浏览器互操作验收 |
 | SRT | SRT 推/拉、AES、latency_ms、max_bandwidth、listen_addr 配置 | listener/egress、AES、环境变量 passphrase；参数多为默认 | 🟡 | 插件配置节（listen/latency/bandwidth/passphrase）；调用端加密协商；弱网验收 |
@@ -106,7 +106,7 @@
 1. **GB28181**：平台级联、录像下载/保留、WebSocket 事件、Digest 401/stale、NAT 双 IP、多 SIP 配置。
 2. **RTMP 增强**：RTMPS 独立监听/证书、HEVC/AV1 增强 RTMP（如目标版本支持）、断线重连替换发布者测试。
 3. **音频互通**：Opus↔AAC 自动转码接线（V6 宣称能力），确保 WebRTC/WebTransport → FLV/HLS 可播。
-4. **WS-FLV 走 Hub**：当前 WS-FLV 使用 legacy broadcast，10K 场景不如 HTTP-FLV Hub；改为复用 Hub 输出（按 WS 帧封装）。
+4. **WS-FLV 走 Hub（本轮已完成）**：`serve_ws` 用 `WsWriter` 适配 AsyncWrite，复用 Hub 的批处理/直写与背压路径。
 
 ### 阶段 P3（2–4 周）：插件架构
 
