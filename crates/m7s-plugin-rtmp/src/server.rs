@@ -1,11 +1,13 @@
 //! Minimal RTMP server: handshake, connect, createStream, publish, play.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use anyhow::{Result, bail};
 use tokio::io::{AsyncRead, AsyncWrite, WriteHalf, split};
 use tokio::net::TcpListener;
+use tokio::sync::oneshot;
 
 use tokio_rustls::TlsAcceptor;
 
@@ -15,6 +17,9 @@ use m7s_codec::FlvTag;
 use m7s_sdk::{StreamApi, TagStream};
 
 static CHUNK_SIZE: AtomicUsize = AtomicUsize::new(4096);
+static NEXT_PUBLISHER: AtomicU64 = AtomicU64::new(1);
+type PublisherMap = Mutex<std::collections::HashMap<String, (u64, oneshot::Sender<()>)>>;
+static PUBLISHERS: OnceLock<PublisherMap> = OnceLock::new();
 
 /// Set the chunk size used for the next accepted RTMP connection.
 /// Existing connections keep the value negotiated when they connected.
@@ -116,9 +121,17 @@ where
     let mut out = ChunkWriter::new();
     let mut app = "live".to_string();
     let mut publishing: Option<Arc<dyn TagStream>> = None;
+    let mut publisher_stop: Option<oneshot::Receiver<()>> = None;
 
     loop {
-        let msg = chunks.read_message(&mut reader).await?;
+        let msg = if let Some(stop) = publisher_stop.as_mut() {
+            tokio::select! {
+                _ = stop => return Ok(()),
+                read = chunks.read_message(&mut reader) => read?,
+            }
+        } else {
+            chunks.read_message(&mut reader).await?
+        };
         match msg.type_id {
             1 => {
                 if msg.payload.len() >= 4 {
@@ -217,6 +230,18 @@ where
                             bail!("stream seat limit exceeded");
                         };
                         publishing = Some(stream);
+                        let key = format!("{app}/{name}");
+                        let id = NEXT_PUBLISHER.fetch_add(1, Ordering::Relaxed);
+                        let (stop_tx, stop_rx) = oneshot::channel();
+                        let old = PUBLISHERS
+                            .get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(key, (id, stop_tx));
+                        if let Some((_, old_tx)) = old {
+                            let _ = old_tx.send(());
+                        }
+                        publisher_stop = Some(stop_rx);
                         if let Some(recorder) = &recorder {
                             recorder.ensure(&app, &name);
                         }

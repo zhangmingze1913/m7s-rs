@@ -118,6 +118,43 @@ fn rtmp_publish_appears_on_http_flv() {
             .expect("FLV header");
         assert!(buf.len() >= pos + 13 + 11, "FLV tag missing");
         assert_eq!(&buf[pos + 13..pos + 16], &[9, 0, 0]);
+
+        // A second publisher for the same stream replaces the first.
+        let mut tcp2 = TcpStream::connect(("127.0.0.1", rtmp_port)).await.unwrap();
+        chunk::client_handshake(&mut tcp2).await.unwrap();
+        let mut out2 = ChunkWriter::new();
+        out2.set_chunk_size(4096);
+        let connect = Amf0::Object(vec![
+            ("app".to_string(), Amf0::String("live".to_string())),
+            (
+                "tcUrl".to_string(),
+                Amf0::String("rtmp://localhost/live".to_string()),
+            ),
+        ]);
+        send_command(&mut out2, &mut tcp2, "connect", 1.0, vec![connect]).await;
+        send_command(&mut out2, &mut tcp2, "createStream", 2.0, vec![Amf0::Null]).await;
+        send_command(
+            &mut out2,
+            &mut tcp2,
+            "publish",
+            3.0,
+            vec![Amf0::Null, Amf0::String("test".to_string())],
+        )
+        .await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut old_closed = false;
+        for _ in 0..20 {
+            let mut tmp = [0u8; 256];
+            match tokio::time::timeout(Duration::from_millis(200), tcp.read(&mut tmp)).await {
+                Ok(Ok(0)) | Ok(Err(_)) => {
+                    old_closed = true;
+                    break;
+                }
+                Ok(Ok(_)) => {}
+                Err(_) => break,
+            }
+        }
+        assert!(old_closed, "old RTMP publisher was not replaced");
     });
 }
 
