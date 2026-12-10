@@ -2998,6 +2998,62 @@ where
             .filter(|v| *v > 0.05 && *v <= 8.0);
         return crate::http_flv::serve(socket, state, &app, &name, start, speed).await;
     }
+    if path == "/hls/api/dvr/export" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        if role != "admin" && role != "api-token" {
+            return respond_json(
+                &mut socket,
+                403,
+                &json!({"code":403,"message":"admin only"}),
+            )
+            .await;
+        }
+        let req: Value = match serde_json::from_str(request_body) {
+            Ok(v) => v,
+            Err(e) => {
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":e.to_string()}),
+                )
+                .await;
+            }
+        };
+        let stream_path = req["stream_path"].as_str().unwrap_or("");
+        let start = req["start"].as_u64().unwrap_or(0);
+        let end = req["end"].as_u64().unwrap_or(0);
+        let asset = req["name"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("vod-{start}-{end}"));
+        let (app, name) = stream_path.split_once('/').unwrap_or(("", stream_path));
+        return match state.hls.export_dvr(app, name, start, end, &asset) {
+            Ok((playlist_url, segment_count, duration)) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({
+                        "status":"ok",
+                        "playlist_url":playlist_url,
+                        "segment_count":segment_count,
+                        "duration":duration
+                    }),
+                )
+                .await
+            }
+            Err(e) => {
+                respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":e.to_string()}),
+                )
+                .await
+            }
+        };
+    }
     if let Some((app, name, file)) = parse_hls_path(&path) {
         let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         if let Some(key) = crate::signed_auth::subscribe_key() {
@@ -4812,6 +4868,9 @@ async fn serve_hls<S>(
 where
     S: AsyncWrite + Unpin,
 {
+    if app == "vod" {
+        return serve_hls_vod(&mut socket, &state, name, file).await;
+    }
     if state.streams.get(app, name).is_none() {
         let _ = state.cluster.ensure_relay(app, name).await;
     }
@@ -4883,6 +4942,43 @@ where
             Ok(())
         }
         None => respond_text(&mut socket, 404, "text/plain", "segment not found").await,
+    }
+}
+
+async fn serve_hls_vod<S>(socket: &mut S, state: &AppState, asset: &str, file: &str) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    if file == "index.m3u8" {
+        return match state.hls.vod_playlist(asset) {
+            Some(text) => respond_text(socket, 200, "application/vnd.apple.mpegurl", &text).await,
+            None => respond_text(socket, 404, "text/plain", "vod not found").await,
+        };
+    }
+    if file == "key.bin" {
+        return respond_bytes(
+            socket,
+            200,
+            "application/octet-stream",
+            &state.hls.key_bytes(),
+        )
+        .await;
+    }
+    let seq = file
+        .strip_prefix("seg-")
+        .and_then(|s| s.strip_suffix(".ts"))
+        .and_then(|s| s.parse::<u64>().ok());
+    match seq.and_then(|seq| state.hls.vod_segment(asset, seq)) {
+        Some(data) => {
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+                data.len()
+            );
+            write_two(socket, header.as_bytes(), data.as_slice()).await?;
+            socket.flush().await?;
+            Ok(())
+        }
+        None => respond_text(socket, 404, "text/plain", "vod segment not found").await,
     }
 }
 

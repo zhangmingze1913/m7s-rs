@@ -4,6 +4,8 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
+use anyhow::{Result, bail};
+
 use crate::config::HlsConfig;
 use crate::stream::StreamManager;
 
@@ -12,6 +14,12 @@ pub struct Segment {
     pub seq: u64,
     pub duration: f64,
     pub data: std::sync::Arc<Vec<u8>>,
+}
+
+#[derive(Clone)]
+pub struct VodAsset {
+    pub segments: Vec<Segment>,
+    pub target_secs: u64,
 }
 
 pub struct HlsStream {
@@ -177,6 +185,7 @@ pub struct HlsManager {
     streams: Arc<StreamManager>,
     cfg: std::sync::RwLock<HlsConfig>,
     playlists: RwLock<HashMap<String, Arc<HlsStream>>>,
+    vod: RwLock<HashMap<String, Arc<VodAsset>>>,
 }
 
 impl HlsManager {
@@ -185,6 +194,7 @@ impl HlsManager {
             streams,
             cfg: std::sync::RwLock::new(cfg),
             playlists: RwLock::new(HashMap::new()),
+            vod: RwLock::new(HashMap::new()),
         })
     }
 
@@ -233,6 +243,101 @@ impl HlsManager {
 
     pub fn key_bytes(&self) -> [u8; 16] {
         parse_key(&self.cfg.read().unwrap_or_else(|e| e.into_inner()).key)
+    }
+
+    /// Export retained DVR segments [start,end] as a stable VOD asset.
+    pub fn export_dvr(
+        &self,
+        app: &str,
+        name: &str,
+        start: u64,
+        end: u64,
+        asset: &str,
+    ) -> Result<(String, usize, f64)> {
+        let source = {
+            let playlists = self.playlists.read().unwrap_or_else(|e| e.into_inner());
+            playlists.get(&format!("{app}/{name}")).cloned()
+        };
+        let Some(source) = source else {
+            bail!("stream {app}/{name} has no HLS/DVR history");
+        };
+        let segments: Vec<Segment> = source
+            .segments
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|s| s.seq >= start && s.seq <= end)
+            .cloned()
+            .collect();
+        if segments.is_empty() {
+            bail!("no DVR segments in {start}-{end}");
+        }
+        let cfg = self.cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let dir = std::path::Path::new(&cfg.output_dir)
+            .join("vod")
+            .join(asset);
+        std::fs::create_dir_all(&dir)?;
+        for seg in &segments {
+            std::fs::write(dir.join(format!("seg-{}.ts", seg.seq)), seg.data.as_slice())?;
+        }
+        let target = source.segment_secs.max(1);
+        let items: Vec<m7s_plugin_hls::PlaylistSegment> = segments
+            .iter()
+            .map(|s| m7s_plugin_hls::PlaylistSegment {
+                seq: s.seq,
+                duration: s.duration,
+            })
+            .collect();
+        let mut playlist = m7s_plugin_hls::playlist(&items, target);
+        if cfg.encrypt {
+            playlist = playlist.replacen(
+                "#EXTM3U\n",
+                "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n",
+                1,
+            );
+        }
+        std::fs::write(dir.join("index.m3u8"), playlist.as_bytes())?;
+        let duration: f64 = segments.iter().map(|s| s.duration).sum();
+        let count = segments.len();
+        self.vod.write().unwrap_or_else(|e| e.into_inner()).insert(
+            asset.to_string(),
+            Arc::new(VodAsset {
+                segments,
+                target_secs: target,
+            }),
+        );
+        Ok((format!("/hls/vod/{asset}/index.m3u8"), count, duration))
+    }
+
+    pub fn vod_playlist(&self, asset: &str) -> Option<String> {
+        let vod = self.vod.read().unwrap_or_else(|e| e.into_inner());
+        let vod = vod.get(asset)?;
+        let items: Vec<m7s_plugin_hls::PlaylistSegment> = vod
+            .segments
+            .iter()
+            .map(|s| m7s_plugin_hls::PlaylistSegment {
+                seq: s.seq,
+                duration: s.duration,
+            })
+            .collect();
+        let mut out = m7s_plugin_hls::playlist(&items, vod.target_secs);
+        if self.cfg.read().unwrap_or_else(|e| e.into_inner()).encrypt {
+            out = out.replacen(
+                "#EXTM3U\n",
+                "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n",
+                1,
+            );
+        }
+        Some(out)
+    }
+
+    pub fn vod_segment(&self, asset: &str, seq: u64) -> Option<Arc<Vec<u8>>> {
+        let vod = self.vod.read().unwrap_or_else(|e| e.into_inner());
+        vod.get(asset)?
+            .segments
+            .iter()
+            .find(|s| s.seq == seq)
+            .map(|s| s.data.clone())
     }
 
     pub fn ensure(&self, app: &str, name: &str) -> Option<Arc<HlsStream>> {
@@ -399,6 +504,66 @@ mod tests {
             "{master}"
         );
         assert!(manager.master_playlist("live", "other").is_none());
+    }
+
+    #[test]
+    fn dvr_export_creates_vod_asset() {
+        use crate::config::HlsConfig;
+        let dir = std::env::temp_dir().join(format!(
+            "m7s-hls-vod-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let cfg = HlsConfig {
+            enabled: true,
+            segment_secs: 1,
+            max_segments: 4,
+            write_to_disk: true,
+            output_dir: dir.to_str().unwrap().to_string(),
+            dvr_window: 10,
+            ..Default::default()
+        };
+        let manager = HlsManager::new(StreamManager::new(1), cfg.clone());
+        let hls = HlsStream::with_dvr(
+            4,
+            1,
+            false,
+            "",
+            10,
+            true,
+            cfg.output_dir.as_str(),
+            "live",
+            "show",
+        );
+        for seq in 0..4u64 {
+            hls.push(Segment {
+                seq,
+                duration: 1.0,
+                data: Arc::new(vec![0x47, seq as u8]),
+            });
+        }
+        manager
+            .playlists
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert("live/show".to_string(), Arc::new(hls));
+        let (url, count, duration) = manager.export_dvr("live", "show", 1, 2, "clip").unwrap();
+        assert_eq!(url, "/hls/vod/clip/index.m3u8");
+        assert_eq!(count, 2);
+        assert!((duration - 2.0).abs() < 0.001);
+        let playlist = manager.vod_playlist("clip").unwrap();
+        assert!(playlist.contains("seg-1.ts"), "{playlist}");
+        assert!(playlist.contains("seg-2.ts"), "{playlist}");
+        assert!(manager.vod_segment("clip", 2).is_some());
+        assert!(
+            dir.join("vod/clip/index.m3u8").exists(),
+            "exported playlist missing"
+        );
+        assert!(dir.join("vod/clip/seg-2.ts").exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
