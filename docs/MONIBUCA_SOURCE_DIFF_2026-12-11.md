@@ -9,7 +9,7 @@
 
 本轮按源码目录逐个读取，不复用旧文档中已过时的“缺失”结论。行号可能随上游提交变化，以下引用只对应上述 commit。
 
-## 1. 本轮从源码确认并补齐的差异
+## 1. 从源码确认并补齐的差异
 
 ### 1.1 Auth：Logout / UserInfo
 
@@ -23,13 +23,13 @@ m7s-rs 此前只有 `POST /api/login`。本轮新增：
 - `POST /api/auth/logout` → `{"code":0,"message":"logged out"}`（JWT 无状态撤销，客户端丢弃 token）；
 - `GET /api/auth/userinfo` → 返回当前 `caller`/`role`（admin/tenant/api-token/guest）。
 
-测试门禁：`cargo test --workspace`（结果见本轮提交说明）。
+### 1.2 RTMP 推流出口\n\n源码：`plugin/rtmp/api.go:11` `PushOut` → `/rtmp/api/push/{streamPath}`。\n\n本轮新增：\n\n- `m7s-plugin-rtmp/src/push.rs`：RTMP 客户端（握手、connect/createStream/publish、chunk、AMF0、metadata、tag 转发、状态/停止）；\n- `POST /rtmp/api/push?stream=app/name&url=rtmp://host/app/name`；\n- `GET /rtmp/api/push/list`；\n- `POST /rtmp/api/push/stop?id=`；\n- 集成测试 `tests/rtmp_push_out.rs`：本机 RTMP server 作为目标，验证 `live/push-dst` 被创建。\n\n测试门禁：WSL `cargo test --workspace`（见第 4 节）。
 
 ## 2. 源码确认仍存在的差异（未在本轮实现）
 
 | # | 功能 | Monibuca v5 源码 | m7s-rs 现状 | 优先级 |
 |---|---|---|---|---|
-| 1 | RTMP 推流出口 API | `plugin/rtmp/api.go:11` `PushOut`，`/rtmp/api/push/{streamPath}` | 无 RTMP 客户端推流（只有 RTMP ingest/play） | S1 |
+| 1 | RTMP 推流出口 API | `plugin/rtmp/api.go:11` `PushOut`，`/rtmp/api/push/{streamPath}` | **已实现**：`/rtmp/api/push`、`/rtmp/api/push/list`、`/rtmp/api/push/stop` + RTMP 客户端推流 | ✅ |
 | 2 | MP4 原生封装/目录/片段提取 | `plugin/mp4/`（native muxer/demuxer、catalog、extract、snap） | `/api/record/mp4` 调用 FFmpeg 子进程写文件；无 catalog/extract | S1 |
 | 3 | 截图水印/批量/按时间查询 | `plugin/snap/api.go:52` `snap()`，watermark、batchSnap、querySnap | `/api/snapshot` 单次 FFmpeg 抓帧，无 watermark/batch/query | S1 |
 | 4 | 转码 launch/close/list | `plugin/transcode` RPC 与 TransTwin | `/api/transcode` 一次性 FFmpeg 到文件 | S2 |

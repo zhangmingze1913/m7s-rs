@@ -1776,6 +1776,7 @@ dependencies = [
  "m7s-codec",
  "m7s-sdk",
  "md-5",
+ "serde_json",
  "tokio",
  "tokio-rustls",
 ]
@@ -1869,7 +1870,7 @@ version = "0.1.0"
 
 [[package]]
 name = "m7s-rs"
-version = "0.6.39"
+version = "0.6.40"
 dependencies = [
  "aes 0.9.3",
  "anyhow",

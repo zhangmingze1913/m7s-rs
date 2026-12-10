@@ -1707,6 +1707,75 @@ where
             Err(_) => respond_text(&mut socket, 404, "text/plain", "download not found").await,
         };
     }
+    if path == "/rtmp/api/push/list" {
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"list":m7s_plugin_rtmp::push::list()}}),
+        )
+        .await;
+    }
+    if path == "/rtmp/api/push/stop" {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let id = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("id="))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"stopped":m7s_plugin_rtmp::push::stop(id)}),
+        )
+        .await;
+    }
+    if path == "/rtmp/api/push" || path.starts_with("/rtmp/api/push/") {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let stream = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("stream="))
+            .map(|v| v.to_string())
+            .or_else(|| path.strip_prefix("/rtmp/api/push/").map(|v| v.to_string()))
+            .unwrap_or_default();
+        let url = q
+            .split('&')
+            .find_map(|kv| {
+                kv.strip_prefix("url=")
+                    .or_else(|| kv.strip_prefix("remoteUrl="))
+            })
+            .unwrap_or("");
+        let (app, name) = stream.split_once('/').unwrap_or(("", ""));
+        if app.is_empty() || name.is_empty() || url.is_empty() {
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"stream=app/name&url=rtmp://... required"}),
+            )
+            .await;
+        }
+        return match state.streams.get(app, name) {
+            Some(source) => {
+                let id = m7s_plugin_rtmp::push::start(source, stream.clone(), url.to_string());
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"id":id,"stream":stream,"url":url}),
+                )
+                .await
+            }
+            None => {
+                respond_json(
+                    &mut socket,
+                    404,
+                    &json!({"code":404,"message":"stream not found"}),
+                )
+                .await
+            }
+        };
+    }
     if path == "/gb28181/api/devices" {
         return match crate::gb_state() {
             Some(s) => {
