@@ -383,12 +383,40 @@ impl GbState {
             .ok_or_else(|| anyhow::anyhow!("stream not found: {app}/{name}"))?;
         let mut reader = stream.tag_reader();
         let socket = tokio::net::UdpSocket::bind("0.0.0.0:0").await?;
+        let mut mux = crate::ps::PsMuxer::default();
+        let mut sps: Vec<u8> = Vec::new();
+        let mut pps: Vec<u8> = Vec::new();
         loop {
             let mut sent = false;
             while let Some(tag) = reader.try_next() {
                 sent = true;
-                let flv = m7s_codec::FlvTag::new(tag.tag_type, tag.timestamp, tag.data);
-                crate::ps::send_tags(&socket, target, &[flv]).await?;
+                let pts = tag.timestamp.wrapping_mul(90);
+                if tag.tag_type == 9 && tag.data.len() > 5 {
+                    if tag.data[1] == 0 {
+                        if let Some((s, p)) = parse_avc_config(&tag.data[5..]) {
+                            sps = s;
+                            pps = p;
+                        }
+                        continue;
+                    }
+                    if tag.data[1] != 1 {
+                        continue;
+                    }
+                    let keyframe = tag.data[0] >> 4 == 1;
+                    let video = avcc_to_annexb(&tag.data[5..], keyframe, &sps, &pps);
+                    if video.is_empty() {
+                        continue;
+                    }
+                    let ps = mux.pack(pts, &video, None, None);
+                    for packet in mux.rtp(pts, &ps) {
+                        socket.send_to(&packet, target).await?;
+                    }
+                } else if tag.tag_type == 8 && tag.data.len() > 2 && tag.data[1] == 1 {
+                    let ps = mux.pack(pts, &[], Some(pts), Some(&tag.data[2..]));
+                    for packet in mux.rtp(pts, &ps) {
+                        socket.send_to(&packet, target).await?;
+                    }
+                }
             }
             if !sent {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -1188,6 +1216,68 @@ fn sdp_y(body: &str) -> Option<&str> {
         .map(str::trim)
 }
 
+/// Parse an AVCDecoderConfigurationRecord into SPS/PPS (Annex-B-less).
+fn parse_avc_config(cfg: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    if cfg.len() < 9 {
+        return None;
+    }
+    let mut pos = 6;
+    let num_sps = (cfg[5] & 0x1f) as usize;
+    let mut sps = Vec::new();
+    for _ in 0..num_sps {
+        let len = u16::from_be_bytes([*cfg.get(pos)?, *cfg.get(pos + 1)?]) as usize;
+        pos += 2;
+        sps = cfg.get(pos..pos + len)?.to_vec();
+        pos += len;
+    }
+    if pos >= cfg.len() {
+        return None;
+    }
+    let num_pps = cfg[pos] as usize;
+    pos += 1;
+    let mut pps = Vec::new();
+    for _ in 0..num_pps {
+        let len = u16::from_be_bytes([*cfg.get(pos)?, *cfg.get(pos + 1)?]) as usize;
+        pos += 2;
+        pps = cfg.get(pos..pos + len)?.to_vec();
+        pos += len;
+    }
+    if sps.is_empty() || pps.is_empty() {
+        None
+    } else {
+        Some((sps, pps))
+    }
+}
+
+/// Convert 4-byte-length-prefixed AVCC NALUs to Annex-B, prepending SPS/PPS
+/// before keyframes for GB28181 PS/RTP egress.
+fn avcc_to_annexb(payload: &[u8], keyframe: bool, sps: &[u8], pps: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(payload.len() + sps.len() + pps.len() + 16);
+    if keyframe && !sps.is_empty() && !pps.is_empty() {
+        out.extend_from_slice(&[0, 0, 0, 1]);
+        out.extend_from_slice(sps);
+        out.extend_from_slice(&[0, 0, 0, 1]);
+        out.extend_from_slice(pps);
+    }
+    let mut pos = 0usize;
+    while pos + 4 <= payload.len() {
+        let len = u32::from_be_bytes([
+            payload[pos],
+            payload[pos + 1],
+            payload[pos + 2],
+            payload[pos + 3],
+        ]) as usize;
+        pos += 4;
+        if len == 0 || pos + len > payload.len() {
+            break;
+        }
+        out.extend_from_slice(&[0, 0, 0, 1]);
+        out.extend_from_slice(&payload[pos..pos + len]);
+        pos += len;
+    }
+    out
+}
+
 #[allow(clippy::too_many_arguments)]
 fn invite_response(
     domain: &str,
@@ -1490,6 +1580,27 @@ mod tests {
     fn md5_vectors() {
         assert_eq!(md5_hex(""), "d41d8cd98f00b204e9800998ecf8427e");
         assert_eq!(md5_hex("abc"), "900150983cd24fb0d6963f7d28e17f72");
+    }
+
+    #[test]
+    fn avc_helpers_convert_annexb() {
+        let sps = [0x67, 0x42, 0x00, 0x1e];
+        let pps = [0x68, 0xce, 0x3c, 0x80];
+        let mut cfg = vec![1, 0x42, 0, 0x1e, 0xff, 0xe1];
+        cfg.extend_from_slice(&(sps.len() as u16).to_be_bytes());
+        cfg.extend_from_slice(&sps);
+        cfg.push(1);
+        cfg.extend_from_slice(&(pps.len() as u16).to_be_bytes());
+        cfg.extend_from_slice(&pps);
+        let (s, p) = parse_avc_config(&cfg).unwrap();
+        assert_eq!(s, sps);
+        assert_eq!(p, pps);
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&5u32.to_be_bytes());
+        payload.extend_from_slice(&[0x65, 1, 2, 3, 4]);
+        let out = avcc_to_annexb(&payload, true, &sps, &pps);
+        assert!(out.starts_with(&[0, 0, 0, 1, 0x67]));
+        assert!(out.ends_with(&[0, 0, 0, 1, 0x65, 1, 2, 3, 4]));
     }
 
     #[test]
