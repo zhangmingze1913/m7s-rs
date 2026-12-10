@@ -124,6 +124,95 @@ fn is_websocket_upgrade(head: &str) -> bool {
     head.to_ascii_lowercase().contains("upgrade: websocket")
 }
 
+async fn ws_handshake<S>(socket: &mut S, head: &str) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    let key = head
+        .lines()
+        .find_map(|l| {
+            l.strip_prefix("Sec-WebSocket-Key:")
+                .or_else(|| l.strip_prefix("sec-websocket-key:"))
+        })
+        .unwrap_or("")
+        .trim();
+    let digest = ring::digest::digest(
+        &ring::digest::SHA1_FOR_LEGACY_USE_ONLY,
+        format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
+    );
+    let accept = base64::engine::general_purpose::STANDARD.encode(digest.as_ref());
+    socket
+        .write_all(
+            format!(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .await?;
+    Ok(())
+}
+
+async fn serve_gb_events<S>(mut socket: S, head: &str) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    ws_handshake(&mut socket, head).await?;
+    socket
+        .write_all(&ws_frame(br#"{"action":"connected","service":"gb28181"}"#))
+        .await?;
+    socket.flush().await?;
+    let (mut read_half, mut write_half) = tokio::io::split(socket);
+    let mut known: Vec<String> = Vec::new();
+    let mut first = true;
+    let mut buf = [0u8; 64];
+    loop {
+        tokio::select! {
+            read = read_half.read(&mut buf) => {
+                match read {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+            _ = tokio::time::sleep(Duration::from_secs(1)) => {
+                let devices = crate::gb_state()
+                    .map(|s| s.devices_json())
+                    .unwrap_or_else(|| json!({"devices":[]}));
+                let current: Vec<String> = devices["devices"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|d| d["id"].as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let mut changed = first;
+                for id in &current {
+                    if !known.iter().any(|k| k == id) {
+                        let msg = json!({"type":"deviceOnline","deviceId":id,"timestamp":crate::time::now_ms()});
+                        write_half.write_all(&ws_frame(msg.to_string().as_bytes())).await?;
+                        changed = true;
+                    }
+                }
+                for id in &known {
+                    if !current.iter().any(|k| k == id) {
+                        let msg = json!({"type":"deviceOffline","deviceId":id,"timestamp":crate::time::now_ms()});
+                        write_half.write_all(&ws_frame(msg.to_string().as_bytes())).await?;
+                        changed = true;
+                    }
+                }
+                if changed {
+                    let msg = json!({"type":"catalogUpdate","data":{"channelCount":current.len()},"timestamp":crate::time::now_ms()});
+                    write_half.write_all(&ws_frame(msg.to_string().as_bytes())).await?;
+                    write_half.flush().await?;
+                    known = current;
+                    first = false;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn serve_jessica<S>(socket: &mut S, state: &AppState, path: &str, head: &str) -> Result<()>
 where
     S: AsyncWrite + Unpin,
@@ -538,6 +627,9 @@ where
             }
             Err(e) => return respond_text(&mut socket, 502, "text/plain", &e).await,
         }
+    }
+    if path == "/gb28181/ws" {
+        return serve_gb_events(&mut socket, head).await;
     }
     if let Some(rest) = path.strip_prefix("/jessica/") {
         return serve_jessica(&mut socket, &state, rest, head).await;
