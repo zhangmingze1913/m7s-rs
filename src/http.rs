@@ -5950,6 +5950,29 @@ where
             });
             json!({"code": 0, "stream": key, "target": target, "stream_id": stream_id})
         }
+        "/api/snapshot/history" | "/api/snapshot/query" => {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let arg = |name: &str| {
+                q.split('&')
+                    .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+            };
+            let stream = arg("stream");
+            let start = arg("start").and_then(|v| v.parse::<u64>().ok());
+            let end = arg("end").and_then(|v| v.parse::<u64>().ok());
+            let limit = arg("limit")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(100);
+            let rows = crate::snap::history(stream, start, end, limit);
+            json!({"code":0,"data":{"list":rows,"count":rows.len()}})
+        }
+        "/api/snapshot/delete" => {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let path = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("path="))
+                .unwrap_or("");
+            json!({"code":0,"deleted":crate::snap::delete(path)})
+        }
         "/api/snapshot" => {
             let stream = target
                 .split_once('?')

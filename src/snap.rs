@@ -23,15 +23,92 @@ pub async fn capture_with_watermark(
     text: Option<&str>,
 ) -> Result<PathBuf, String> {
     let path = capture(app, name).await?;
-    let Some(text) = text.filter(|t| !t.is_empty()) else {
-        return Ok(path);
-    };
-    let out = path.clone();
-    let text = text.to_string();
-    tokio::task::spawn_blocking(move || watermark_file(&out, &text))
-        .await
-        .map_err(|e| e.to_string())??;
+    if let Some(text) = text.filter(|t| !t.is_empty()) {
+        let out = path.clone();
+        let text = text.to_string();
+        tokio::task::spawn_blocking(move || watermark_file(&out, &text))
+            .await
+            .map_err(|e| e.to_string())??;
+    }
+    record_snapshot(app, name, &path);
     Ok(path)
+}
+
+fn index_path() -> PathBuf {
+    PathBuf::from("data/snapshot/index.jsonl")
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn record_snapshot(app: &str, name: &str, path: &std::path::Path) {
+    let entry = serde_json::json!({
+        "stream": format!("{app}/{name}"),
+        "path": path.display().to_string(),
+        "ts": now_ms(),
+    });
+    if let Some(dir) = index_path().parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(index_path())
+    {
+        let _ = writeln!(file, "{entry}");
+    }
+}
+
+fn load_index() -> Vec<serde_json::Value> {
+    std::fs::read_to_string(index_path())
+        .map(|text| {
+            text.lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Query snapshot history by stream and timestamp range (milliseconds).
+pub fn history(
+    stream: Option<&str>,
+    start_ms: Option<u64>,
+    end_ms: Option<u64>,
+    limit: usize,
+) -> Vec<serde_json::Value> {
+    let limit = limit.clamp(1, 1000);
+    let mut rows: Vec<serde_json::Value> = load_index()
+        .into_iter()
+        .filter(|v| {
+            stream.is_none_or(|s| v["stream"].as_str() == Some(s))
+                && start_ms.is_none_or(|s| v["ts"].as_u64().unwrap_or(0) >= s)
+                && end_ms.is_none_or(|e| v["ts"].as_u64().unwrap_or(0) <= e)
+        })
+        .collect();
+    rows.reverse();
+    rows.truncate(limit);
+    rows
+}
+
+/// Delete one snapshot file and its index entry.
+pub fn delete(path: &str) -> bool {
+    let file = std::path::Path::new(path);
+    let removed_file = file.exists() && std::fs::remove_file(file).is_ok();
+    let rows = load_index();
+    let kept: Vec<serde_json::Value> = rows
+        .into_iter()
+        .filter(|v| v["path"].as_str() != Some(path))
+        .collect();
+    let _ = std::fs::write(
+        index_path(),
+        kept.iter().map(|v| format!("{v}\n")).collect::<String>(),
+    );
+    removed_file
 }
 
 /// Batch capture: returns `(stream, path)` or error text per entry.
@@ -221,5 +298,18 @@ mod tests {
         let img = image::open(&path).unwrap().to_rgb8();
         assert!(img.pixels().any(|p| p.0 == [255, 255, 255]));
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn history_and_delete() {
+        let path = std::env::temp_dir().join(format!("m7s_snap_hist_{}.jpg", std::process::id()));
+        std::fs::write(&path, b"x").unwrap();
+        record_snapshot("live", "hist", &path);
+        let rows = history(Some("live/hist"), None, None, 10);
+        assert!(!rows.is_empty());
+        assert!(rows[0]["path"].as_str().unwrap().contains("m7s_snap_hist_"));
+        assert!(delete(&path.display().to_string()));
+        let after = history(Some("live/hist"), None, None, 10);
+        assert!(after.iter().all(|v| v["path"] != rows[0]["path"]));
     }
 }
