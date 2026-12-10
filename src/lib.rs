@@ -4,6 +4,7 @@ pub mod audit;
 pub mod auth;
 pub mod cluster;
 pub mod config;
+pub mod customer_service;
 pub mod dispatcher;
 pub mod dynamic;
 pub mod events;

@@ -1132,6 +1132,185 @@ where
         }
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
     }
+    if let Some(rest) = path.strip_prefix("/customer-service/") {
+        if !crate::customer_service::enabled() {
+            return respond_json(
+                &mut socket,
+                404,
+                &json!({"code":404,"message":"customer-service disabled"}),
+            )
+            .await;
+        }
+        let body: Value = serde_json::from_str(request_body).unwrap_or(Value::Null);
+        if rest == "sessions" || rest == "sessions/" {
+            return match method {
+                "GET" => {
+                    let v = crate::customer_service::list_sessions();
+                    respond_json(&mut socket, 200, &v).await
+                }
+                "POST" => {
+                    let result = crate::customer_service::create_session(&body);
+                    match result {
+                        Ok(v) => respond_json(&mut socket, 200, &v).await,
+                        Err((code, message)) => {
+                            respond_json(&mut socket, code, &json!({"code":code,"message":message}))
+                                .await
+                        }
+                    }
+                }
+                _ => respond_text(&mut socket, 405, "text/plain", "method not allowed").await,
+            };
+        }
+        if let Some(id) = rest.strip_prefix("sessions/") {
+            let (id, action) = id.split_once('/').unwrap_or((id, ""));
+            match (method, action) {
+                ("GET", "") => match crate::customer_service::get_session(id) {
+                    Some(v) => return respond_json(&mut socket, 200, &v).await,
+                    None => {
+                        return respond_json(
+                            &mut socket,
+                            404,
+                            &json!({"code":404,"message":"session not found"}),
+                        )
+                        .await;
+                    }
+                },
+                ("DELETE", "") => {
+                    let ok = crate::customer_service::delete_session(id);
+                    return respond_json(
+                        &mut socket,
+                        if ok { 200 } else { 404 },
+                        &json!({"code":0,"closed":ok}),
+                    )
+                    .await;
+                }
+                ("POST", "assign") => {
+                    let agent = body["agent_id"].as_str().unwrap_or("");
+                    return respond_customer(
+                        &mut socket,
+                        crate::customer_service::assign(id, agent),
+                    )
+                    .await;
+                }
+                ("POST", "transfer") => {
+                    let agent = body["target_agent_id"].as_str().unwrap_or("");
+                    return respond_customer(
+                        &mut socket,
+                        crate::customer_service::transfer(id, agent),
+                    )
+                    .await;
+                }
+                ("POST", "rate") => {
+                    let rating = body["rating"].as_u64().unwrap_or(0) as u8;
+                    let comment = body["comment"].as_str();
+                    return respond_customer(
+                        &mut socket,
+                        crate::customer_service::rate(id, rating, comment),
+                    )
+                    .await;
+                }
+                ("GET", "rating") => {
+                    return match crate::customer_service::rating(id) {
+                        Some(v) => respond_json(&mut socket, 200, &v).await,
+                        None => {
+                            respond_json(
+                                &mut socket,
+                                404,
+                                &json!({"code":404,"message":"session not found"}),
+                            )
+                            .await
+                        }
+                    };
+                }
+                _ => {}
+            }
+        }
+        if rest == "agents" {
+            let v = crate::customer_service::agents();
+            return respond_json(&mut socket, 200, &v).await;
+        }
+        if rest == "agents/available" {
+            let v = crate::customer_service::available_agents();
+            return respond_json(&mut socket, 200, &v).await;
+        }
+        if rest == "agents/stats" {
+            let v = crate::customer_service::agent_stats();
+            return respond_json(&mut socket, 200, &v).await;
+        }
+        if rest == "agents/register" && method == "POST" {
+            return respond_customer(&mut socket, crate::customer_service::register_agent(&body))
+                .await;
+        }
+        if let Some(id) = rest.strip_prefix("agents/") {
+            let id = id.trim_end_matches('/');
+            if method == "POST" {
+                let result = if id.ends_with("/offline") {
+                    crate::customer_service::offline(id.trim_end_matches("/offline"))
+                } else if id.ends_with("/available") {
+                    crate::customer_service::available(id.trim_end_matches("/available"))
+                } else if id.ends_with("/accept") {
+                    crate::customer_service::accept(id.trim_end_matches("/accept"))
+                } else if id.ends_with("/reject") {
+                    crate::customer_service::reject(id.trim_end_matches("/reject"))
+                } else {
+                    Err((404, "unknown agent action".to_string()))
+                };
+                return respond_customer(&mut socket, result).await;
+            }
+        }
+        if rest == "queue/join" && method == "POST" {
+            return respond_customer(&mut socket, crate::customer_service::queue_join(&body)).await;
+        }
+        if rest == "queue/leave" && method == "POST" {
+            let visitor = body["visitor_id"].as_str().unwrap_or("");
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"left":crate::customer_service::queue_leave(visitor)}),
+            )
+            .await;
+        }
+        if rest == "queue/status" {
+            let v = crate::customer_service::queue_status();
+            return respond_json(&mut socket, 200, &v).await;
+        }
+        if let Some(visitor) = rest.strip_prefix("queue/position/") {
+            return match crate::customer_service::queue_position(visitor) {
+                Some(position) => {
+                    respond_json(&mut socket, 200, &json!({"position":position})).await
+                }
+                None => {
+                    respond_json(
+                        &mut socket,
+                        404,
+                        &json!({"code":404,"message":"visitor not queued"}),
+                    )
+                    .await
+                }
+            };
+        }
+        if rest == "stats" {
+            let v = crate::customer_service::stats();
+            return respond_json(&mut socket, 200, &v).await;
+        }
+        if rest == "stats/ratings" {
+            let v = crate::customer_service::rating_stats();
+            return respond_json(&mut socket, 200, &v).await;
+        }
+        if let Some(q) = rest.strip_prefix("stats/trend") {
+            let days = q
+                .split_once('?')
+                .and_then(|(_, q)| {
+                    q.split('&')
+                        .find_map(|kv| kv.strip_prefix("days="))
+                        .and_then(|v| v.parse().ok())
+                })
+                .unwrap_or(7u64);
+            let v = crate::customer_service::trend(days);
+            return respond_json(&mut socket, 200, &v).await;
+        }
+        return respond_text(&mut socket, 404, "text/plain", "not found").await;
+    }
     if path == "/gb28181/api/devices" {
         return match crate::gb_state() {
             Some(s) => {
@@ -5107,6 +5286,18 @@ where
         }
     }
     Ok(())
+}
+
+async fn respond_customer<S>(socket: &mut S, result: Result<Value, (u16, String)>) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    match result {
+        Ok(v) => respond_json(socket, 200, &v).await,
+        Err((code, message)) => {
+            respond_json(socket, code, &json!({"code":code,"message":message})).await
+        }
+    }
 }
 
 async fn serve_hls<S>(

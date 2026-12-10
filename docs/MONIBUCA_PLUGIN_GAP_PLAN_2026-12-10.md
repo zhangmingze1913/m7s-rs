@@ -42,12 +42,12 @@
 | Feature 10 | mp4/snap/transcode/logrotate/debug/sei/crontab/report/crypto/mix | 同名 crate 均存在 | 具体配置项与行为需逐项对齐（本次未展开） |
 | Test | test | `m7s-plugin-test` | 存在 |
 | Device 4 | onvif/v4l2/alsa/homekit | 同名 crate 均存在 | Linux 设备依赖；行为对标未展开 |
-| Room 扩展 | live、meeting、customer-service | live、meeting 有；**customer-service 缺** | 缺 1v1 客服、坐席/转接/满意度 |
-| 内置服务 | Room（引擎内置） | 无独立 Room 服务 | live/meeting 为独立实现，无统一 RoomApi |
+| Room 扩展 | live、meeting、customer-service | live、meeting；customer-service HTTP 会话/坐席/队列/转接/评分 | 🟡 | 客服 WebSocket 信令、Room 统一回调、Admin 工作台 |
+| 内置服务 | Room（引擎内置） | 无独立 Room 服务 | live/meeting/customer-service 为独立实现，无统一 RoomApi |
 | Advanced | cluster | `m7s-plugin-cluster` | 存在 |
 | 内置 | auth/license | `src/auth.rs`/配置 | 无独立 license 插件 |
 
-统计：本地协议 8/8、功能 10/10（crate 级）、设备 4/4、房间扩展 2/3，缺 customer-service 与 Room 内核。
+统计：本地协议 8/8、功能 10/10（crate 级）、设备 4/4、房间扩展 3/3（customer-service HTTP 基础版），仍缺统一 Room 内核。
 
 ## 3. 协议能力差异矩阵
 
@@ -68,7 +68,7 @@
 
 | 维度 | V6 | 本地 | 影响 |
 |---|---|---|---|
-| 加载方式 | 内置预编译 + `.so/.dylib/.dll` 动态加载 + WASM（实验） | Cargo 静态编译进主二进制 | 无法热更新第三方插件；无沙箱 |
+| 加载方式 | 内置预编译 + `.so/.dylib/.dll` 动态加载 + WASM（实验） | 已实现 `src/dynamic.rs` C ABI 与 `src/wasm_plugin.rs`（wasmi） | 🟡 | 插件生命周期/PluginManager、WASM 能力边界 |
 | 生命周期 | Created/Initialized/Running/Stopped/Disabled，`PluginManager` 统一管理 | 各插件 `run()` 任务 + 全局 enable 开关/`M7S_PLUGINS_DISABLED` | 无统一初始化顺序、依赖注入和优雅停机契约 |
 | 配置 | `ConfigSchema` derive、`enable` 配置节、部分热重载 | 单一 `config.toml` + 环境变量 | 配置面不统一，运维体验差距 |
 | 契约 | 只依赖 `monibuca-sdk`（EngineContext、StreamManagerApi、TransformApi、PlaybackApi） | 已有 `m7s-sdk`（EngineContext/StreamApi/TagSink），部分插件已迁移 | 已具备基础，未强制/未覆盖全部插件 |
@@ -188,7 +188,7 @@ cargo test --workspace
 - 完整 TS LL-HLS PART/PRELOAD；
 - GB28181 平台级联、设备端录像下载/保留、完整 Digest/NAT/多 SIP；
 - WebRTC PLI 间隔与 TCP ICE（后者受 webrtc-rs 0.11 上游限制）；
-- 动态插件加载/WASM、PluginManager 生命周期、Room 内核与 customer-service；
+- PluginManager 生命周期、Room 统一内核、customer-service WebSocket 信令；
 - 真实硬件/浏览器/弱网联调。
 
 每个已完成项均有对应单测或协议回归；全 workspace 测试 285 个通过，clippy/fmt 门通过。
