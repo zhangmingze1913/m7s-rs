@@ -34,7 +34,7 @@ m7s-rs 此前只有 `POST /api/login`。本轮新增：
 | 3 | 截图水印/批量/按时间查询 | `plugin/snap/api.go:52` `snap()`，watermark、batchSnap、querySnap | `/api/snapshot` 支持 `text=` 位图水印；batch 批量；`/api/snapshot/{history,query,delete}` 按时间/流查询与删除 | ✅ |
 | 4 | 转码 launch/close/list | `plugin/transcode` RPC 与 TransTwin | `/api/transcode` 一次性 FFmpeg 到文件 | S2 |
 | 5 | 录像计划（Crontab plan） | `plugin/crontab`（plan/planstream RPC、DB、重试） | **已实现基础版**：168-bit 计划、`/plan/api/*`、`/planstream/api/*`、30s 调度器、Recorder 回调接入 mp4/hls 录制 | 🟡 |
-| 6 | Room 专用 WS 通道 | `plugin/room`：`/{roomId}/{userId}`、`AppName/Size/Private/Verify`、userjoin/leave/msg 广播 | **已实现基础版**：`/room/{room}/{user}`、token、joined/userjoin/msg/userleave、ping/pong、`M7S_ROOM_PASSWORDS`；Verify URL 未接 | 🟡 |
+| 6 | Room 专用 WS 通道 | `plugin/room`：`/{roomId}/{userId}`、`AppName/Size/Private/Verify`、userjoin/leave/msg 广播 | **已实现基础版**：`/room/{room}/{user}`、token、joined/userjoin/msg/userleave、ping/pong、`M7S_ROOM_PASSWORDS`、`M7S_ROOM_SIZE`、`M7S_ROOM_VERIFY_URL` | ✅ |
 | 7 | WebRTC DataChannel/H265/BatchV2 | `plugin/webrtc`：`EnableDC`、H265、`batchv2.go`、DELETE teardown | WHIP/WHEP、H264/Opus、PLI、NACK；无 DC/H265/batch | S1 |
 | 8 | GB28181 高级能力 | 79 RPC：groups、preset/cruise/scan/wiper/auxiliary、talk、download、alarm、SIP TCP/TLS、port bitmap | 注册/Catalog/INVITE/PTZ/回放/录像查询/广播/级联 REGISTER+Catalog+媒体转发/设备下载与转封装；高级设备控制与 SIP TCP/TLS 未齐全 | S1 |
 | 9 | ONVIF 设备注册表与 API | `plugin/onvif` 14 个 handler | **已实现 V6 别名基础版**：`/onvif/api/{list,adddevice,deldevice,status,capability,ptzPreset,setPtzPreset,gotoPtzPreset,removePtzPreset,pull,close,ptz}`；ImageProfile/SetImageProfile 走 Imaging SOAP（`serviceUrl` 可选） | ✅ |

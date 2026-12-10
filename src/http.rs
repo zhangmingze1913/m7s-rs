@@ -1406,6 +1406,14 @@ where
     if let Some(rest) = path.strip_prefix("/room/") {
         let parts: Vec<&str> = rest.split('/').collect();
         if parts.len() == 2 && is_websocket_upgrade(head) {
+            if !crate::room_ws::verify_remote().await {
+                return respond_json(
+                    &mut socket,
+                    403,
+                    &json!({"code":403,"message":"verify failed"}),
+                )
+                .await;
+            }
             let password = target
                 .split_once('?')
                 .map(|(_, q)| q)

@@ -41,6 +41,43 @@ fn password_ok(room: &str, password: &str) -> bool {
     true
 }
 
+fn room_size() -> Option<usize> {
+    std::env::var("M7S_ROOM_SIZE")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|v| *v > 0)
+}
+
+/// Optional external identity verification (`Verify.URL` in Monibuca).
+/// Returns true when unset; otherwise performs a GET and requires HTTP 200.
+pub async fn verify_remote() -> bool {
+    let Ok(url) = std::env::var("M7S_ROOM_VERIFY_URL") else {
+        return true;
+    };
+    if url.is_empty() {
+        return true;
+    }
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let path = format!("/{path}");
+    let Ok(mut socket) = tokio::net::TcpStream::connect(host).await else {
+        return false;
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    if socket.write_all(req.as_bytes()).await.is_err() {
+        return false;
+    }
+    let mut buf = Vec::new();
+    if socket.read_to_end(&mut buf).await.is_err() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&buf);
+    text.starts_with("HTTP/1.1 200") || text.starts_with("HTTP/1.0 200")
+}
+
 /// Join a room and return `(token, user_list, broadcast_receiver)`.
 pub fn join(
     room: &str,
@@ -53,6 +90,11 @@ pub fn join(
     });
     if room_state.users.contains_key(user) {
         return Err("user exist".to_string());
+    }
+    if let Some(max) = room_size()
+        && room_state.users.len() >= max
+    {
+        return Err("room full".to_string());
     }
     let token = format!("{room}:{user}:{}", next_token());
     room_state.users.insert(user.to_string(), token.clone());
@@ -121,6 +163,11 @@ pub fn rooms_json() -> Value {
 mod tests {
     use super::*;
 
+    fn env_guard() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn join_send_leave() {
         let (token, users, mut rx) = join("unit-room", "u1").unwrap();
@@ -141,6 +188,7 @@ mod tests {
 
     #[test]
     fn password_config() {
+        let _guard = env_guard();
         unsafe {
             std::env::set_var("M7S_ROOM_PASSWORDS", "secret=pass123");
         }
@@ -149,6 +197,57 @@ mod tests {
         assert!(password_ok("other", ""));
         unsafe {
             std::env::remove_var("M7S_ROOM_PASSWORDS");
+        }
+    }
+
+    #[test]
+    fn room_size_limit() {
+        let _guard = env_guard();
+        unsafe {
+            std::env::set_var("M7S_ROOM_SIZE", "1");
+        }
+        assert!(join("size-room", "a").is_ok());
+        assert!(join("size-room", "b").is_err());
+        leave("size-room", "a");
+        unsafe {
+            std::env::remove_var("M7S_ROOM_SIZE");
+        }
+    }
+
+    #[test]
+    fn remote_verify_status() {
+        let _guard = env_guard();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let listener =
+            rt.block_on(async { tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap() });
+        let addr = listener.local_addr().unwrap();
+        unsafe {
+            std::env::set_var("M7S_ROOM_VERIFY_URL", format!("http://{addr}/verify"));
+        }
+        let server = std::thread::spawn(move || {
+            rt.block_on(async move {
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                for status in ["403 Forbidden", "200 OK"] {
+                    let (mut s, _) = listener.accept().await.unwrap();
+                    let mut buf = [0u8; 1024];
+                    let _ = s.read(&mut buf).await;
+                    let resp = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n");
+                    let _ = s.write_all(resp.as_bytes()).await;
+                }
+            });
+        });
+        let rt2 = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        assert!(!rt2.block_on(verify_remote()));
+        assert!(rt2.block_on(verify_remote()));
+        server.join().unwrap();
+        unsafe {
+            std::env::remove_var("M7S_ROOM_VERIFY_URL");
         }
     }
 }
