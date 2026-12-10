@@ -6,7 +6,7 @@
 
 | 文档 | 用途 |
 |---|---|
-| [FINAL_DELIVERY_2026-12-09.md](FINAL_DELIVERY_2026-12-09.md) | 最终交付摘要（能力/质量门/未完成项） |\n| [PERF_OPTIMIZATION_2026-12-09.md](PERF_OPTIMIZATION_2026-12-09.md) | 干净环境性能基准与优化记录 |\n| [FINAL_PARITY_REPORT_2026-12-09.md](FINAL_PARITY_REPORT_2026-12-09.md) | 与 Monibuca v5/v6 的最终能力矩阵、差距与验证证据 |
+| [FINAL_DELIVERY_2026-12-09.md](FINAL_DELIVERY_2026-12-09.md) | 最终交付摘要（能力/质量门/未完成项） |\n| [PERF_OPTIMIZATION_2026-12-09.md](PERF_OPTIMIZATION_2026-12-09.md) | 干净环境性能基准与优化记录 |\n| [MONIBUCA_PLUGIN_GAP_PLAN_2026-12-10.md](MONIBUCA_PLUGIN_GAP_PLAN_2026-12-10.md) | Monibuca 协议插件差异与分阶段实施规划 |\n| [FINAL_PARITY_REPORT_2026-12-09.md](FINAL_PARITY_REPORT_2026-12-09.md) | 与 Monibuca v5/v6 的最终能力矩阵、差距与验证证据 |
 | [PARITY_STATUS_2026-12-09.md](PARITY_STATUS_2026-12-09.md) | 分项对齐状态与性能数据 |
 | [ACCEPTANCE_MATRIX.md](ACCEPTANCE_MATRIX.md) | 验收矩阵与明确未完成项 |
 | [DELIVERY.md](DELIVERY.md) | 交付说明、检查清单、发布流程 |

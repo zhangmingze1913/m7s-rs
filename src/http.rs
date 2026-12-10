@@ -120,6 +120,10 @@ fn flv_tag_packet(tag: &FlvTag) -> Vec<u8> {
     out
 }
 
+fn is_websocket_upgrade(head: &str) -> bool {
+    head.to_ascii_lowercase().contains("upgrade: websocket")
+}
+
 async fn serve_jessica<S>(socket: &mut S, state: &AppState, path: &str, head: &str) -> Result<()>
 where
     S: AsyncWrite + Unpin,
@@ -144,6 +148,7 @@ where
     socket.flush().await?;
     let raw = path.split('?').next().unwrap_or(path);
     let (app, name) = raw.split_once('/').unwrap_or(("live", raw));
+    let name = name.strip_suffix(".flv").unwrap_or(name);
     let Some(stream) = state.streams.get(app, name) else {
         return Ok(());
     };
@@ -2921,6 +2926,9 @@ where
                     .await;
                 }
             }
+        }
+        if is_websocket_upgrade(head) {
+            return serve_jessica(&mut socket, &state, &format!("{app}/{name}"), head).await;
         }
         let start = target
             .split_once('?')
