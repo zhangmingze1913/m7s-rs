@@ -2977,6 +2977,79 @@ where
             None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"devices":[]}})).await,
         };
     }
+    if let Some(action) = path.strip_prefix("/onvif/api/") {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let arg = |name: &str| {
+            q.split('&')
+                .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+                .unwrap_or("")
+        };
+        let endpoint = arg("endpoint");
+        let profile = if arg("profileToken").is_empty() {
+            "profile1"
+        } else {
+            arg("profileToken")
+        };
+        let result: Result<Value, String> = match action {
+            "list" => Ok(json!({"code":0,"data":{"list":crate::onvif_api::list()}})),
+            "adddevice" => {
+                if crate::onvif_api::add(endpoint, arg("user"), arg("password")) {
+                    Ok(json!({"code":0,"endpoint":endpoint}))
+                } else {
+                    Err("device exists or invalid endpoint".to_string())
+                }
+            }
+            "deldevice" => Ok(json!({
+                "code":0,
+                "removed":crate::onvif_api::remove(endpoint)
+            })),
+            "status" => match crate::onvif_api::client(endpoint) {
+                Some(client) => client
+                    .get_device_information()
+                    .await
+                    .map(|xml| json!({"code":0,"xml":xml}))
+                    .map_err(|e| e.to_string()),
+                None => Err("device not registered".to_string()),
+            },
+            "capability" => crate::onvif_api::capability(endpoint)
+                .await
+                .map(|xml| json!({"code":0,"xml":xml})),
+            "ptzPreset" => {
+                crate::onvif_api::ptz_soap(endpoint, &crate::onvif_api::ptz_presets_body(profile))
+                    .await
+                    .map(|xml| json!({"code":0,"xml":xml}))
+            }
+            "gotoPtzPreset" => crate::onvif_api::ptz_soap(
+                endpoint,
+                &crate::onvif_api::ptz_goto_body(profile, arg("presetToken")),
+            )
+            .await
+            .map(|xml| json!({"code":0,"xml":xml})),
+            "removePtzPreset" => crate::onvif_api::ptz_soap(
+                endpoint,
+                &crate::onvif_api::ptz_remove_body(profile, arg("presetToken")),
+            )
+            .await
+            .map(|xml| json!({"code":0,"xml":xml})),
+            "setPtzPreset" => crate::onvif_api::ptz_soap(
+                endpoint,
+                &crate::onvif_api::ptz_set_body(profile, arg("presetName")),
+            )
+            .await
+            .map(|xml| json!({"code":0,"xml":xml})),
+            "pull" | "close" | "ptz" => {
+                return respond_redirect(&mut socket, &format!("/api/onvif/{action}?{q}")).await;
+            }
+            "imageProfile" | "setImageProfile" => {
+                return respond_redirect(&mut socket, &format!("/api/onvif/profiles?{q}")).await;
+            }
+            _ => Err(format!("unknown ONVIF action: {action}")),
+        };
+        return match result {
+            Ok(v) => respond_json(&mut socket, 200, &v).await,
+            Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
+        };
+    }
     if path == "/api/onvif/device/discover" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;

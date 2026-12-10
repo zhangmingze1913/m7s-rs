@@ -78,6 +78,43 @@ pub fn client(endpoint: &str) -> Option<m7s_plugin_onvif::client::OnvifClient> {
     let d = list.iter().find(|d| d.endpoint == endpoint)?;
     Some(m7s_plugin_onvif::client::OnvifClient::new(endpoint).with_auth(&d.user, &d.password))
 }
+
+/// Raw ONVIF PTZ SOAP call (V6-compatible preset endpoints).
+pub async fn ptz_soap(endpoint: &str, body: &str) -> Result<String, String> {
+    let Some(client) = client(endpoint) else {
+        return Err("device not registered".to_string());
+    };
+    client
+        .call(&m7s_plugin_onvif::client::envelope(body))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub fn ptz_presets_body(profile: &str) -> String {
+    format!("<tptz:GetPresets><tptz:ProfileToken>{profile}</tptz:ProfileToken></tptz:GetPresets>")
+}
+
+pub fn ptz_goto_body(profile: &str, preset: &str) -> String {
+    format!(
+        "<tptz:GotoPreset><tptz:ProfileToken>{profile}</tptz:ProfileToken><tptz:PresetToken>{preset}</tptz:PresetToken></tptz:GotoPreset>"
+    )
+}
+
+pub fn ptz_remove_body(profile: &str, preset: &str) -> String {
+    format!(
+        "<tptz:RemovePreset><tptz:ProfileToken>{profile}</tptz:ProfileToken><tptz:PresetToken>{preset}</tptz:PresetToken></tptz:RemovePreset>"
+    )
+}
+
+pub fn ptz_set_body(profile: &str, name: &str) -> String {
+    format!(
+        "<tptz:SetPreset><tptz:ProfileToken>{profile}</tptz:ProfileToken><tptz:PresetName>{name}</tptz:PresetName></tptz:SetPreset>"
+    )
+}
+
+pub async fn capability(endpoint: &str) -> Result<String, String> {
+    ptz_soap(endpoint, "<tds:GetCapabilities/>").await
+}
 pub fn restore() {
     let Some(db) = crate::meta_db::global() else {
         return;
