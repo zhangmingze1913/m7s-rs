@@ -152,6 +152,126 @@ where
     Ok(())
 }
 
+fn ws_text_frame(payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(payload.len() + 10);
+    out.push(0x81);
+    let len = payload.len();
+    if len < 126 {
+        out.push(len as u8);
+    } else if len <= u16::MAX as usize {
+        out.push(126);
+        out.extend_from_slice(&(len as u16).to_be_bytes());
+    } else {
+        out.push(127);
+        out.extend_from_slice(&(len as u64).to_be_bytes());
+    }
+    out.extend_from_slice(payload);
+    out
+}
+
+async fn ws_read_text<R>(reader: &mut R) -> Result<Option<String>>
+where
+    R: AsyncRead + Unpin,
+{
+    let mut head = [0u8; 2];
+    reader.read_exact(&mut head).await?;
+    let opcode = head[0] & 0x0f;
+    let masked = head[1] & 0x80 != 0;
+    let mut len = (head[1] & 0x7f) as usize;
+    if len == 126 {
+        let mut b = [0u8; 2];
+        reader.read_exact(&mut b).await?;
+        len = u16::from_be_bytes(b) as usize;
+    } else if len == 127 {
+        let mut b = [0u8; 8];
+        reader.read_exact(&mut b).await?;
+        len = u64::from_be_bytes(b) as usize;
+    }
+    let mut mask = [0u8; 4];
+    if masked {
+        reader.read_exact(&mut mask).await?;
+    }
+    let mut payload = vec![0u8; len];
+    reader.read_exact(&mut payload).await?;
+    if masked {
+        for (i, b) in payload.iter_mut().enumerate() {
+            *b ^= mask[i % 4];
+        }
+    }
+    if opcode == 8 {
+        return Ok(None);
+    }
+    if opcode != 1 && opcode != 2 {
+        return Ok(Some(String::new()));
+    }
+    Ok(Some(String::from_utf8_lossy(&payload).to_string()))
+}
+
+fn ws_event_target(v: &Value) -> (String, String) {
+    (
+        v["session_id"].as_str().unwrap_or("").to_string(),
+        v["agent_id"].as_str().unwrap_or("").to_string(),
+    )
+}
+
+async fn serve_customer_ws<S>(mut socket: S, head: &str) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    ws_handshake(&mut socket, head).await?;
+    socket
+        .write_all(&ws_text_frame(
+            br#"{"type":"connected","service":"customer-service"}"#,
+        ))
+        .await?;
+    let (mut read_half, mut write_half) = tokio::io::split(socket);
+    let mut events = crate::customer_service::subscribe();
+    let writer = tokio::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(msg) => {
+                    if write_half
+                        .write_all(&ws_text_frame(msg.as_bytes()))
+                        .await
+                        .is_err()
+                        || write_half.flush().await.is_err()
+                    {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+    });
+    while let Ok(Some(text)) = ws_read_text(&mut read_half).await {
+        if text.is_empty() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let action = v["action"].as_str().unwrap_or("");
+        let (session, agent) = ws_event_target(&v);
+        let _ = match action {
+            "accept_call" => crate::customer_service::accept(&agent),
+            "reject_call" => crate::customer_service::reject(&agent),
+            "transfer_call" => crate::customer_service::transfer(
+                &session,
+                v["target_agent_id"].as_str().unwrap_or(""),
+            ),
+            "end_call" => {
+                crate::customer_service::delete_session(&session);
+                Ok(json!({"type":"call_ended","session_id":session}))
+            }
+            "mute_user" | "unmute_user" => Ok(json!({"type":action,"session_id":session})),
+            _ => Ok(json!({"type":"unknown","action":action})),
+        };
+    }
+    writer.abort();
+    Ok(())
+}
+
 async fn serve_gb_events<S>(mut socket: S, head: &str) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
@@ -1131,6 +1251,12 @@ where
             }
         }
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
+    }
+    if path == "/customer-service/ws" {
+        if !is_websocket_upgrade(head) {
+            return respond_text(&mut socket, 400, "text/plain", "websocket required").await;
+        }
+        return serve_customer_ws(socket, head).await;
     }
     if let Some(rest) = path.strip_prefix("/customer-service/") {
         if !crate::customer_service::enabled() {

@@ -219,6 +219,24 @@ fn service() -> &'static Mutex<Service> {
     SERVICE.get_or_init(|| Mutex::new(Service::new()))
 }
 
+fn events() -> &'static tokio::sync::broadcast::Sender<String> {
+    static EVENTS: OnceLock<tokio::sync::broadcast::Sender<String>> = OnceLock::new();
+    EVENTS.get_or_init(|| tokio::sync::broadcast::channel(256).0)
+}
+
+fn emit(event: Value) {
+    let _ = events().send(event.to_string());
+}
+
+/// Subscribe to customer-service signaling events (WebSocket fan-out).
+pub fn subscribe() -> tokio::sync::broadcast::Receiver<String> {
+    events().subscribe()
+}
+
+fn event(kind: &str, session_id: &str, agent_id: &str) {
+    emit(json!({"type":kind,"session_id":session_id,"agent_id":agent_id}));
+}
+
 fn lock() -> std::sync::MutexGuard<'static, Service> {
     service().lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -290,7 +308,12 @@ pub fn delete_session(id: &str) -> bool {
 
 pub fn assign(id: &str, agent_id: &str) -> Result<Value, (u16, String)> {
     let mut s = lock();
-    s.assign_locked(id, agent_id)
+    let result = s.assign_locked(id, agent_id);
+    drop(s);
+    if result.is_ok() {
+        event("agent_assignment", id, agent_id);
+    }
+    result
 }
 
 pub fn transfer(id: &str, agent_id: &str) -> Result<Value, (u16, String)> {
@@ -312,6 +335,8 @@ pub fn transfer(id: &str, agent_id: &str) -> Result<Value, (u16, String)> {
     if let Some(session) = s.sessions.get_mut(id) {
         session.status = "active";
     }
+    drop(s);
+    event("call_transferred", id, agent_id);
     Ok(json!({"session_id": id, "agent_id": agent_id, "status": "active"}))
 }
 
@@ -326,6 +351,8 @@ pub fn rate(id: &str, rating: u8, comment: Option<&str>) -> Result<Value, (u16, 
     session.rating = Some(rating);
     session.comment = comment.map(|c| c.to_string());
     s.ratings.push(rating);
+    drop(s);
+    event("call_rated", id, "");
     Ok(json!({"session_id": id, "rating": rating}))
 }
 
@@ -378,12 +405,22 @@ pub fn available(id: &str) -> Result<Value, (u16, String)> {
 
 pub fn accept(id: &str) -> Result<Value, (u16, String)> {
     let mut s = lock();
-    s.accept_locked(id)
+    let result = s.accept_locked(id);
+    drop(s);
+    if let Ok(v) = &result {
+        event("call_accepted", v["session_id"].as_str().unwrap_or(""), id);
+    }
+    result
 }
 
 pub fn reject(id: &str) -> Result<Value, (u16, String)> {
     let mut s = lock();
-    s.reject_locked(id)
+    let result = s.reject_locked(id);
+    drop(s);
+    if result.is_ok() {
+        event("call_rejected", "", id);
+    }
+    result
 }
 
 pub fn agents() -> Value {
