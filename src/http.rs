@@ -1538,18 +1538,30 @@ where
         let id = rest.trim_end_matches('/');
         return match crate::gb_state() {
             Some(s) => {
-                if method == "POST" && id.ends_with("/convert") {
-                    let id = id.trim_end_matches("/convert");
+                if method == "POST" && (id.ends_with("/convert") || id.ends_with("/convert/ts")) {
+                    let ts = id.ends_with("/convert/ts");
+                    let id = id
+                        .trim_end_matches("/convert/ts")
+                        .trim_end_matches("/convert");
                     let input = format!("data/gb_downloads/{id}.ps");
-                    let output = format!("data/gb_downloads/{id}.flv");
-                    return match crate::gb28181::ps_flv::convert_ps_to_flv(
-                        std::path::Path::new(&input),
-                        std::path::Path::new(&output),
-                    ) {
+                    let output =
+                        format!("data/gb_downloads/{id}.{}", if ts { "ts" } else { "flv" });
+                    let result = if ts {
+                        crate::gb28181::ps_flv::convert_ps_to_ts(
+                            std::path::Path::new(&input),
+                            std::path::Path::new(&output),
+                        )
+                    } else {
+                        crate::gb28181::ps_flv::convert_ps_to_flv(
+                            std::path::Path::new(&input),
+                            std::path::Path::new(&output),
+                        )
+                    };
+                    return match result {
                         Ok((bytes, videos, audios)) => respond_json(
                             &mut socket,
                             200,
-                            &json!({"code":0,"url":format!("/gb28181/download/{id}.flv"),"bytes":bytes,"videos":videos,"audios":audios}),
+                            &json!({"code":0,"url":format!("/gb28181/download/{id}.{}", if ts {"ts"} else {"flv"}),"bytes":bytes,"videos":videos,"audios":audios}),
                         )
                         .await,
                         Err(e) => respond_json(
@@ -1601,6 +1613,13 @@ where
             return match std::fs::read(&path) {
                 Ok(data) => respond_bytes(&mut socket, 200, "video/x-flv", &data).await,
                 Err(_) => respond_text(&mut socket, 404, "text/plain", "flv not found").await,
+            };
+        }
+        if let Some(name) = id.strip_suffix(".ts") {
+            let path = format!("data/gb_downloads/{name}.ts");
+            return match std::fs::read(&path) {
+                Ok(data) => respond_bytes(&mut socket, 200, "video/mp2t", &data).await,
+                Err(_) => respond_text(&mut socket, 404, "text/plain", "ts not found").await,
             };
         }
         let path = format!("data/gb_downloads/{id}.ps");

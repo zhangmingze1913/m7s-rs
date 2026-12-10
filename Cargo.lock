@@ -1706,6 +1706,7 @@ dependencies = [
  "anyhow",
  "log",
  "m7s-codec",
+ "m7s-plugin-hls",
  "m7s-sdk",
  "md-5",
  "serde_json",
@@ -1868,7 +1869,7 @@ version = "0.1.0"
 
 [[package]]
 name = "m7s-rs"
-version = "0.6.27"
+version = "0.6.28"
 dependencies = [
  "aes 0.9.3",
  "anyhow",

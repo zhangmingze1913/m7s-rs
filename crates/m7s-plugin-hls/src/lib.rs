@@ -188,6 +188,11 @@ impl Segmenter {
         }
     }
 
+    /// Flush the buffered segment (used by offline PS/TS conversion).
+    pub fn flush(&mut self, out: &mut Vec<Output>) {
+        self.finalize(out);
+    }
+
     /// Bytes accumulated for the segment currently being built.
     pub fn buffer(&self) -> &[u8] {
         &self.buffer
