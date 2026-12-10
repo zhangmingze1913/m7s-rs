@@ -21,6 +21,7 @@ pub mod license_server;
 pub mod media;
 pub mod meta_db;
 pub mod mp4;
+pub mod mp4_demux;
 pub mod mysql_users;
 pub mod onvif;
 pub mod onvif_api;

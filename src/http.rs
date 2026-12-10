@@ -1765,6 +1765,30 @@ where
                 )
                 .await;
             }
+            "demux" => {
+                let path = arg("path").unwrap_or("");
+                if path.is_empty() {
+                    return respond_json(
+                        &mut socket,
+                        400,
+                        &json!({"code":400,"message":"path required"}),
+                    )
+                    .await;
+                }
+                return match crate::mp4_demux::demux_to_flv(std::path::Path::new(path)) {
+                    Ok(out) => {
+                        respond_json(
+                            &mut socket,
+                            200,
+                            &json!({"code":0,"path":out.display().to_string()}),
+                        )
+                        .await
+                    }
+                    Err(e) => {
+                        respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await
+                    }
+                };
+            }
             "extract" => {
                 let path = arg("path").unwrap_or("");
                 if path.is_empty() {
