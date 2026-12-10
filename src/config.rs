@@ -358,9 +358,102 @@ impl Default for ClusterConfig {
 
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
-        let cfg: Config = m7s_config::load(path)?;
+        let mut cfg: Config = m7s_config::load(path)?;
+        cfg.apply_env();
         cfg.validate()?;
         Ok(cfg)
+    }
+
+    /// Environment overrides (Monibuca-style layered config subset).
+    /// Explicit env vars win over the TOML file.
+    pub fn apply_env(&mut self) {
+        fn s(name: &str) -> Option<String> {
+            std::env::var(name).ok().filter(|v| !v.is_empty())
+        }
+        fn b(name: &str) -> Option<bool> {
+            s(name).map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        }
+        fn n<T: std::str::FromStr>(name: &str) -> Option<T> {
+            s(name).and_then(|v| v.parse().ok())
+        }
+        if let Some(v) = s("M7S_HTTP_BIND") {
+            self.server.http_bind = v;
+        }
+        if let Some(v) = s("M7S_RTMP_BIND") {
+            self.server.rtmp_bind = v;
+        }
+        if let Some(v) = s("M7S_RTMPS_BIND") {
+            self.server.rtmps_bind = v;
+        }
+        if let Some(v) = n("M7S_BACKLOG") {
+            self.server.backlog = v;
+        }
+        if let Some(v) = n("M7S_GOP_CACHE") {
+            self.server.gop_cache = v;
+        }
+        if let Some(v) = b("M7S_RTMP_ENABLED") {
+            self.rtmp.enabled = v;
+        }
+        if let Some(v) = n("M7S_RTMP_CHUNK_SIZE") {
+            self.rtmp.chunk_size = v;
+        }
+        if let Some(v) = b("M7S_RTSP_ENABLED") {
+            self.rtsp.enabled = v;
+        }
+        if let Some(v) = s("M7S_RTSP_BIND") {
+            self.rtsp.bind = v;
+        }
+        if let Some(v) = b("M7S_SRT_ENABLED") {
+            self.srt.enabled = v;
+        }
+        if let Some(v) = s("M7S_SRT_LISTEN") {
+            self.srt.listen = v;
+        }
+        if let Some(v) = s("M7S_SRT_PASSPHRASE") {
+            self.srt.passphrase = v;
+        }
+        if let Some(v) = n("M7S_SRT_LATENCY_MS") {
+            self.srt.latency_ms = v;
+        }
+        if let Some(v) = s("M7S_WEBRTC_PUBLIC_IP") {
+            self.webrtc.public_ip = v;
+        }
+        if let Some(v) = s("M7S_WEBRTC_PORT_RANGE") {
+            self.webrtc.port_range = v;
+        }
+        if let Some(v) = n("M7S_WEBRTC_NACK_BUFFER") {
+            self.webrtc.nack_buffer_size = v;
+        }
+        if let Some(v) = n("M7S_WEBRTC_PLI_INTERVAL") {
+            self.webrtc.pli_interval = v;
+        }
+        if let Some(v) = s("M7S_HLS_OUTPUT_DIR") {
+            self.hls.output_dir = v;
+        }
+        if let Some(v) = n("M7S_HLS_SEGMENT_SECS") {
+            self.hls.segment_secs = v;
+        }
+        if let Some(v) = b("M7S_HLS_WRITE_TO_DISK") {
+            self.hls.write_to_disk = v;
+        }
+        if let Some(v) = n("M7S_HLS_DVR_WINDOW") {
+            self.hls.dvr_window = v;
+        }
+        if let Some(v) = b("M7S_RECORD_ENABLED") {
+            self.record.enabled = v;
+        }
+        if let Some(v) = s("M7S_RECORD_DIR") {
+            self.record.dir = v;
+        }
+        if let Some(v) = b("M7S_CLUSTER_ENABLED") {
+            self.cluster.enabled = v;
+        }
+        if let Some(v) = s("M7S_NODE_ID") {
+            self.cluster.node_id = v;
+        }
+        if let Some(v) = s("M7S_CLUSTER_ADVERTISE") {
+            self.cluster.advertise = v;
+        }
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -434,6 +527,38 @@ mod tests {
     #[test]
     fn default_valid() {
         Config::default().validate().unwrap();
+    }
+
+    #[test]
+    fn env_overrides_win() {
+        unsafe {
+            std::env::set_var("M7S_HTTP_BIND", "127.0.0.1:18888");
+            std::env::set_var("M7S_RTMP_CHUNK_SIZE", "8192");
+            std::env::set_var("M7S_RECORD_ENABLED", "true");
+            std::env::set_var("M7S_HLS_SEGMENT_SECS", "6");
+            std::env::set_var("M7S_CLUSTER_ENABLED", "true");
+            std::env::set_var("M7S_NODE_ID", "env-node");
+            std::env::set_var("M7S_CLUSTER_ADVERTISE", "127.0.0.1:18888");
+        }
+        let mut cfg = Config::default();
+        cfg.apply_env();
+        unsafe {
+            std::env::remove_var("M7S_HTTP_BIND");
+            std::env::remove_var("M7S_RTMP_CHUNK_SIZE");
+            std::env::remove_var("M7S_RECORD_ENABLED");
+            std::env::remove_var("M7S_HLS_SEGMENT_SECS");
+            std::env::remove_var("M7S_CLUSTER_ENABLED");
+            std::env::remove_var("M7S_NODE_ID");
+            std::env::remove_var("M7S_CLUSTER_ADVERTISE");
+        }
+        assert_eq!(cfg.server.http_bind, "127.0.0.1:18888");
+        assert_eq!(cfg.rtmp.chunk_size, 8192);
+        assert!(cfg.record.enabled);
+        assert_eq!(cfg.hls.segment_secs, 6);
+        assert!(cfg.cluster.enabled);
+        assert_eq!(cfg.cluster.node_id, "env-node");
+        assert_eq!(cfg.cluster.advertise, "127.0.0.1:18888");
+        cfg.validate().unwrap();
     }
 
     #[test]

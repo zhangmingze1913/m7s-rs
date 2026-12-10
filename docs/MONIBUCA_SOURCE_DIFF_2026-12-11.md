@@ -39,7 +39,7 @@ m7s-rs 此前只有 `POST /api/login`。本轮新增：
 | 8 | GB28181 高级能力 | 79 RPC：groups、preset/cruise/scan/wiper/auxiliary、talk、download、alarm、SIP TCP/TLS、port bitmap | 注册/Catalog/INVITE/PTZ/回放/录像查询/广播/级联 REGISTER+Catalog+媒体转发/设备下载与转封装；高级设备控制与 SIP TCP/TLS 未齐全 | S1 |
 | 9 | ONVIF 设备注册表与 API | `plugin/onvif` 14 个 handler | **已实现 V6 别名基础版**：`/onvif/api/{list,adddevice,deldevice,status,capability,ptzPreset,setPtzPreset,gotoPtzPreset,removePtzPreset,pull,close,ptz}`；ImageProfile 转 `profiles` | 🟡 |
 | 10 | 插件 ABI/WASM 市场 | `plugin.go` 动态 `.so` + WASM 实验 | `src/dynamic.rs` C ABI + `src/wasm_plugin.rs`；无插件市场/签名/隔离 | S2 |
-| 11 | 配置系统 4 层合并/Formily | `pkg/config`、插件 config schema | TOML `deny_unknown_fields` + `/api/config/*` 局部更新 | S2 |
+| 11 | 配置系统 4 层合并/Formily | `pkg/config`、插件 config schema | TOML + **`M7S_*` 环境变量覆盖** + `/api/config/*` 局部更新；无 Formily schema | 🟡 |
 
 ## 3. 已在 m7s-rs 中实现、无需再对齐（源码核对）
 
