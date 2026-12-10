@@ -1707,6 +1707,92 @@ where
             Err(_) => respond_text(&mut socket, 404, "text/plain", "download not found").await,
         };
     }
+    if path.starts_with("/plan/api/") || path.starts_with("/planstream/api/") {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let body: Value = serde_json::from_str(request_body).unwrap_or(Value::Null);
+        let arg = |name: &str| -> String {
+            q.split('&')
+                .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+                .map(str::to_string)
+                .or_else(|| body[name].as_str().map(str::to_string))
+                .or_else(|| body[name].as_u64().map(|v| v.to_string()))
+                .unwrap_or_default()
+        };
+        let flag = |name: &str| -> Option<bool> {
+            q.split('&')
+                .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+                .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+                .or_else(|| body[name].as_bool())
+        };
+        if path == "/plan/api/list" {
+            let page = arg("page").parse().unwrap_or(1);
+            let size = arg("pageSize").parse().unwrap_or(10);
+            return respond_json(
+                &mut socket,
+                200,
+                &m7s_plugin_crontab::list_plans(page, size),
+            )
+            .await;
+        }
+        if path == "/plan/api/add" {
+            return match m7s_plugin_crontab::add_plan(
+                &arg("name"),
+                &arg("plan"),
+                flag("enable").unwrap_or(true),
+            ) {
+                Ok(v) => respond_json(&mut socket, 200, &json!({"code":0,"data":v})).await,
+                Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
+            };
+        }
+        if path == "/plan/api/update" {
+            let id = arg("id").parse().unwrap_or(0);
+            let name = arg("name");
+            let plan = arg("plan");
+            return match m7s_plugin_crontab::update_plan(
+                id,
+                if name.is_empty() { None } else { Some(&name) },
+                if plan.is_empty() { None } else { Some(&plan) },
+                flag("enable"),
+            ) {
+                Ok(v) => respond_json(&mut socket, 200, &json!({"code":0,"data":v})).await,
+                Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
+            };
+        }
+        if path == "/plan/api/delete" {
+            let id = arg("id").parse().unwrap_or(0);
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"deleted":m7s_plugin_crontab::delete_plan(id)}),
+            )
+            .await;
+        }
+        if path == "/planstream/api/list" {
+            return respond_json(&mut socket, 200, &m7s_plugin_crontab::list_streams()).await;
+        }
+        if path == "/planstream/api/add" {
+            return match m7s_plugin_crontab::add_stream(
+                arg("planId").parse().unwrap_or(0),
+                &arg("streamPath"),
+                &arg("recordType"),
+                &arg("filePath"),
+                flag("enable").unwrap_or(true),
+            ) {
+                Ok(v) => respond_json(&mut socket, 200, &json!({"code":0,"data":v})).await,
+                Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
+            };
+        }
+        if path == "/planstream/api/delete" {
+            let id = arg("id").parse().unwrap_or(0);
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"deleted":m7s_plugin_crontab::delete_stream(id)}),
+            )
+            .await;
+        }
+        return respond_text(&mut socket, 404, "text/plain", "not found").await;
+    }
     if path == "/rtmp/api/push/list" {
         return respond_json(
             &mut socket,

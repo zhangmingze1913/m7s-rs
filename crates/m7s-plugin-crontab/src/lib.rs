@@ -1,9 +1,21 @@
-//! Minimal interval scheduler.
+//! Recording plans (Monibuca v5 `plugin/crontab` subset).
+//!
+//! A plan is 168 bits: 7 weekdays × 24 hours, local time, `1` = record.
+//! Plans are attached to stream paths; a scheduler ticks every 30 s and calls
+//! the registered recorder when the current hour is enabled.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
 pub struct Every {
     period: Duration,
     last: Instant,
 }
+
 impl Every {
     pub fn new(secs: u64) -> Self {
         Self {
@@ -20,11 +32,296 @@ impl Every {
         }
     }
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Plan {
+    pub id: u64,
+    pub name: String,
+    pub plan: String,
+    pub enable: bool,
+    pub created: i64,
+    pub updated: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlanStream {
+    pub id: u64,
+    pub plan_id: u64,
+    pub stream_path: String,
+    pub record_type: String,
+    pub file_path: String,
+    pub enable: bool,
+}
+
+/// Host recorder used by the plan scheduler.
+pub trait Recorder: Send + Sync {
+    fn start(&self, stream_path: &str, record_type: &str, file_path: &str) -> Option<u64>;
+    fn stop(&self, id: u64) -> bool;
+}
+
+fn recorder() -> &'static Mutex<Option<Arc<dyn Recorder>>> {
+    static REC: OnceLock<Mutex<Option<Arc<dyn Recorder>>>> = OnceLock::new();
+    REC.get_or_init(|| Mutex::new(None))
+}
+
+pub fn set_recorder(rec: Arc<dyn Recorder>) {
+    *recorder().lock().unwrap_or_else(|e| e.into_inner()) = Some(rec);
+}
+
+#[derive(Default)]
+struct Store {
+    plans: HashMap<u64, Plan>,
+    streams: HashMap<u64, PlanStream>,
+    next_plan: u64,
+    next_stream: u64,
+}
+
+fn store() -> &'static Mutex<Store> {
+    static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
+    STORE.get_or_init(|| Mutex::new(Store::default()))
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Validate and normalize a 168-bit plan string.
+pub fn normalize_plan(plan: &str) -> Result<String, String> {
+    let plan = plan.trim();
+    if plan.len() != 168 {
+        return Err("plan must be 168 characters (7 days × 24 hours)".to_string());
+    }
+    if !plan.chars().all(|c| c == '0' || c == '1') {
+        return Err("plan may only contain 0/1".to_string());
+    }
+    Ok(plan.to_string())
+}
+
+/// Bit for the current local weekday/hour.
+pub fn active_now(plan: &str, weekday: u32, hour: u32) -> bool {
+    let index = (weekday as usize % 7) * 24 + (hour as usize % 24);
+    plan.as_bytes().get(index) == Some(&b'1')
+}
+
+pub fn add_plan(name: &str, plan: &str, enable: bool) -> Result<Value, String> {
+    let plan = normalize_plan(plan)?;
+    if name.trim().is_empty() {
+        return Err("name is required".to_string());
+    }
+    let mut s = store().lock().unwrap_or_else(|e| e.into_inner());
+    if s.plans.values().any(|p| p.name == name) {
+        return Err("plan name already exists".to_string());
+    }
+    s.next_plan += 1;
+    let id = s.next_plan;
+    let p = Plan {
+        id,
+        name: name.to_string(),
+        plan,
+        enable,
+        created: now_ms(),
+        updated: now_ms(),
+    };
+    s.plans.insert(id, p.clone());
+    Ok(serde_json::to_value(p).unwrap_or_default())
+}
+
+pub fn list_plans(page: u64, size: u64) -> Value {
+    let s = store().lock().unwrap_or_else(|e| e.into_inner());
+    let mut plans: Vec<&Plan> = s.plans.values().collect();
+    plans.sort_by_key(|p| p.id);
+    let total = plans.len();
+    let size = size.max(1) as usize;
+    let start = ((page.max(1) - 1) as usize * size).min(total);
+    let data: Vec<Value> = plans[start..total.min(start + size)]
+        .iter()
+        .map(|p| serde_json::to_value(*p).unwrap_or_default())
+        .collect();
+    json!({"code":0,"data":data,"totalCount":total,"pageNum":page.max(1),"pageSize":size})
+}
+
+pub fn update_plan(
+    id: u64,
+    name: Option<&str>,
+    plan: Option<&str>,
+    enable: Option<bool>,
+) -> Result<Value, String> {
+    let mut s = store().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(p) = s.plans.get_mut(&id) else {
+        return Err("plan not found".to_string());
+    };
+    if let Some(name) = name {
+        p.name = name.to_string();
+    }
+    if let Some(plan) = plan {
+        p.plan = normalize_plan(plan)?;
+    }
+    if let Some(enable) = enable {
+        p.enable = enable;
+    }
+    p.updated = now_ms();
+    Ok(serde_json::to_value(&*p).unwrap_or_default())
+}
+
+pub fn delete_plan(id: u64) -> bool {
+    let mut s = store().lock().unwrap_or_else(|e| e.into_inner());
+    let removed = s.plans.remove(&id).is_some();
+    s.streams.retain(|_, v| v.plan_id != id);
+    removed
+}
+
+pub fn add_stream(
+    plan_id: u64,
+    stream_path: &str,
+    record_type: &str,
+    file_path: &str,
+    enable: bool,
+) -> Result<Value, String> {
+    if !matches!(record_type, "mp4" | "fmp4" | "flv" | "hls") {
+        return Err("record_type must be mp4, fmp4, flv or hls".to_string());
+    }
+    if !stream_path.contains('/') {
+        return Err("stream_path must be app/name".to_string());
+    }
+    let mut s = store().lock().unwrap_or_else(|e| e.into_inner());
+    if !s.plans.contains_key(&plan_id) {
+        return Err("plan not found".to_string());
+    }
+    s.next_stream += 1;
+    let id = s.next_stream;
+    let ps = PlanStream {
+        id,
+        plan_id,
+        stream_path: stream_path.to_string(),
+        record_type: record_type.to_string(),
+        file_path: file_path.to_string(),
+        enable,
+    };
+    s.streams.insert(id, ps.clone());
+    Ok(serde_json::to_value(ps).unwrap_or_default())
+}
+
+pub fn list_streams() -> Value {
+    let s = store().lock().unwrap_or_else(|e| e.into_inner());
+    let mut data: Vec<&PlanStream> = s.streams.values().collect();
+    data.sort_by_key(|p| p.id);
+    json!({"code":0,"data":data})
+}
+
+pub fn delete_stream(id: u64) -> bool {
+    store()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .streams
+        .remove(&id)
+        .is_some()
+}
+
+/// One scheduler decision: `(plan_stream_id, active)`.
+fn decisions(now: local_time::LocalTime) -> Vec<(u64, bool, PlanStream)> {
+    let s = store().lock().unwrap_or_else(|e| e.into_inner());
+    s.streams
+        .values()
+        .filter(|ps| ps.enable)
+        .filter_map(|ps| {
+            let plan = s.plans.get(&ps.plan_id)?;
+            if !plan.enable {
+                return None;
+            }
+            Some((
+                ps.id,
+                active_now(&plan.plan, now.weekday, now.hour),
+                ps.clone(),
+            ))
+        })
+        .collect()
+}
+
+/// Small local-time helper.
+mod local_time {
+    #[derive(Clone, Copy)]
+    pub struct LocalTime {
+        pub weekday: u32,
+        pub hour: u32,
+    }
+    pub fn now() -> LocalTime {
+        let offset = std::env::var("M7S_TZ_OFFSET_MINUTES")
+            .ok()
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(480);
+        let now = time::OffsetDateTime::now_utc() + time::Duration::minutes(offset);
+        LocalTime {
+            weekday: now.weekday().number_days_from_monday() as u32,
+            hour: now.hour() as u32,
+        }
+    }
+}
+
+/// Scheduler loop; keeps at most one recording job per plan stream.
+pub async fn scheduler_loop() {
+    let mut tick = Every::new(30);
+    let mut active: HashMap<u64, u64> = HashMap::new();
+    loop {
+        if tick.due() {
+            let now = local_time::now();
+            let plan = decisions(now);
+            let rec = recorder().lock().unwrap_or_else(|e| e.into_inner()).clone();
+            for (stream_id, should_record, ps) in plan {
+                if should_record
+                    && !active.contains_key(&stream_id)
+                    && let Some(rec) = &rec
+                    && let Some(job) = rec.start(&ps.stream_path, &ps.record_type, &ps.file_path)
+                {
+                    active.insert(stream_id, job);
+                    log::info!("record plan start {} -> job {job}", ps.stream_path);
+                } else if !should_record
+                    && let (Some(job), Some(rec)) = (active.remove(&stream_id), &rec)
+                {
+                    rec.stop(job);
+                    log::info!("record plan stop {} job {job}", ps.stream_path);
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn not_due() {
-        assert!(!Every::new(60).due());
+    fn plan_bits_and_validation() {
+        assert!(normalize_plan(&"0".repeat(167)).is_err());
+        let mut plan = "0".repeat(168);
+        // Monday 12:00 => index 1*24+12
+        plan.replace_range(36..37, "1");
+        assert!(active_now(&plan, 1, 12));
+        assert!(!active_now(&plan, 1, 13));
+        assert!(!active_now(&plan, 2, 12));
+    }
+
+    #[test]
+    fn add_and_list_plan() {
+        let value = add_plan("test-plan", &"1".repeat(168), true).unwrap();
+        assert!(value["id"].as_u64().unwrap() > 0);
+        let listed = list_plans(1, 10);
+        assert!(listed["totalCount"].as_u64().unwrap() >= 1);
+        let id = value["id"].as_u64().unwrap();
+        assert!(update_plan(id, None, None, Some(false)).is_ok());
+        assert!(delete_plan(id));
+    }
+
+    #[test]
+    fn stream_validation() {
+        let plan = add_plan("stream-plan", &"0".repeat(168), true).unwrap();
+        let plan_id = plan["id"].as_u64().unwrap();
+        assert!(add_stream(plan_id, "live/cam", "mp4", "", true).is_ok());
+        assert!(add_stream(plan_id, "bad", "mp4", "", true).is_err());
+        assert!(add_stream(plan_id, "live/cam", "bogus", "", true).is_err());
+        delete_plan(plan_id);
     }
 }

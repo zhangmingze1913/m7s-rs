@@ -23,7 +23,7 @@ m7s-rs 此前只有 `POST /api/login`。本轮新增：
 - `POST /api/auth/logout` → `{"code":0,"message":"logged out"}`（JWT 无状态撤销，客户端丢弃 token）；
 - `GET /api/auth/userinfo` → 返回当前 `caller`/`role`（admin/tenant/api-token/guest）。
 
-### 1.2 RTMP 推流出口\n\n源码：`plugin/rtmp/api.go:11` `PushOut` → `/rtmp/api/push/{streamPath}`。\n\n本轮新增：\n\n- `m7s-plugin-rtmp/src/push.rs`：RTMP 客户端（握手、connect/createStream/publish、chunk、AMF0、metadata、tag 转发、状态/停止）；\n- `POST /rtmp/api/push?stream=app/name&url=rtmp://host/app/name`；\n- `GET /rtmp/api/push/list`；\n- `POST /rtmp/api/push/stop?id=`；\n- 集成测试 `tests/rtmp_push_out.rs`：本机 RTMP server 作为目标，验证 `live/push-dst` 被创建。\n\n测试门禁：WSL `cargo test --workspace`（见第 4 节）。
+### 1.2 Crontab 录像计划\n\n源码：`plugin/crontab/crontab.go`、`api.go`、`recordplan.go`、`recordplanstream.go`。\n\n本轮新增：\n\n- 168-bit 计划串（7 天 ×24 小时）校验与按小时位判断；\n- Plan / PlanStream 内存注册表；\n- HTTP：`/plan/api/{list,add,update,delete}`、`/planstream/api/{list,add,delete}`；\n- 30s 调度器：按当前本地小时位启动/停止录制；\n- `Recorder` trait 与主程序 `PlanRecorder` 接入 `start_flv/start_mp4box/start_hls/start_fmp4` 及 stop；\n- 测试：`tests/record_plan.rs`、插件内计划位校验。\n\n仍待补：数据库持久化、重试 watcher、跨重启恢复。\n\n### 1.3 RTMP 推流出口\n\n源码：`plugin/rtmp/api.go:11` `PushOut` → `/rtmp/api/push/{streamPath}`。\n\n本轮新增：\n\n- `m7s-plugin-rtmp/src/push.rs`：RTMP 客户端（握手、connect/createStream/publish、chunk、AMF0、metadata、tag 转发、状态/停止）；\n- `POST /rtmp/api/push?stream=app/name&url=rtmp://host/app/name`；\n- `GET /rtmp/api/push/list`；\n- `POST /rtmp/api/push/stop?id=`；\n- 集成测试 `tests/rtmp_push_out.rs`：本机 RTMP server 作为目标，验证 `live/push-dst` 被创建。\n\n测试门禁：WSL `cargo test --workspace`（见第 4 节）。
 
 ## 2. 源码确认仍存在的差异（未在本轮实现）
 
@@ -33,7 +33,7 @@ m7s-rs 此前只有 `POST /api/login`。本轮新增：
 | 2 | MP4 原生封装/目录/片段提取 | `plugin/mp4/`（native muxer/demuxer、catalog、extract、snap） | `/api/record/mp4` 调用 FFmpeg 子进程写文件；无 catalog/extract | S1 |
 | 3 | 截图水印/批量/按时间查询 | `plugin/snap/api.go:52` `snap()`，watermark、batchSnap、querySnap | `/api/snapshot` 单次 FFmpeg 抓帧，无 watermark/batch/query | S1 |
 | 4 | 转码 launch/close/list | `plugin/transcode` RPC 与 TransTwin | `/api/transcode` 一次性 FFmpeg 到文件 | S2 |
-| 5 | 录像计划（Crontab plan） | `plugin/crontab`（plan/planstream RPC、DB、重试） | `m7s-plugin-crontab` 仅有 `Every` 定时器 | S1 |
+| 5 | 录像计划（Crontab plan） | `plugin/crontab`（plan/planstream RPC、DB、重试） | **已实现基础版**：168-bit 计划、`/plan/api/*`、`/planstream/api/*`、30s 调度器、Recorder 回调接入 mp4/hls 录制 | 🟡 |
 | 6 | Room 专用 WS 通道 | `plugin/room`：`/{roomId}/{userId}`、`AppName/Size/Private/Verify`、userjoin/leave/msg 广播 | 已有 live/meeting/customer HTTP+`/room/api/ws`，但无 Room 级 token/verify/私有房 | S1 |
 | 7 | WebRTC DataChannel/H265/BatchV2 | `plugin/webrtc`：`EnableDC`、H265、`batchv2.go`、DELETE teardown | WHIP/WHEP、H264/Opus、PLI、NACK；无 DC/H265/batch | S1 |
 | 8 | GB28181 高级能力 | 79 RPC：groups、preset/cruise/scan/wiper/auxiliary、talk、download、alarm、SIP TCP/TLS、port bitmap | 注册/Catalog/INVITE/PTZ/回放/录像查询/广播/级联 REGISTER+Catalog+媒体转发/设备下载与转封装；高级设备控制与 SIP TCP/TLS 未齐全 | S1 |

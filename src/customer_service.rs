@@ -531,25 +531,34 @@ pub fn trend(days: u64) -> Value {
 mod tests {
     use super::*;
 
+    fn guard() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn queue_assign_accept_rate() {
+        let _guard = guard();
         register_agent(&json!({"agent_id":"a1","agent_name":"A"})).unwrap();
         let joined = queue_join(&json!({"visitor_id":"v1"})).unwrap();
         assert_eq!(joined["result"], "assigned");
-        let sid = joined["session_id"].as_str().unwrap();
-        assert_eq!(accept("a1").unwrap()["state"], "Busy");
-        lock().sessions.get_mut(sid).unwrap().status = "ended";
-        rate(sid, 5, Some("ok")).unwrap();
-        assert_eq!(rating(sid).unwrap()["rating"], 5);
+        let sid = joined["session_id"].as_str().unwrap().to_string();
+        let aid = joined["agent_id"].as_str().unwrap().to_string();
+        assert_eq!(accept(&aid).unwrap()["state"], "Busy");
+        lock().sessions.get_mut(&sid).unwrap().status = "ended";
+        rate(&sid, 5, Some("ok")).unwrap();
+        assert_eq!(rating(&sid).unwrap()["rating"], 5);
         assert!(stats()["ratings"]["count"].as_u64().unwrap() >= 1);
     }
 
     #[test]
     fn reject_requeues() {
+        let _guard = guard();
         register_agent(&json!({"agent_id":"a2"})).unwrap();
         let joined = queue_join(&json!({"visitor_id":"v2"})).unwrap();
         assert_eq!(joined["result"], "assigned");
-        reject("a2").unwrap();
+        let aid = joined["agent_id"].as_str().unwrap().to_string();
+        reject(&aid).unwrap();
         assert!(queue_status()["length"].as_u64().unwrap() >= 1);
     }
 }

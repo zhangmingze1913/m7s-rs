@@ -1680,6 +1680,13 @@ dependencies = [
 [[package]]
 name = "m7s-plugin-crontab"
 version = "0.1.0"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+]
 
 [[package]]
 name = "m7s-plugin-crypto"
@@ -1870,7 +1877,7 @@ version = "0.1.0"
 
 [[package]]
 name = "m7s-rs"
-version = "0.6.40"
+version = "0.6.41"
 dependencies = [
  "aes 0.9.3",
  "anyhow",
@@ -1889,6 +1896,7 @@ dependencies = [
  "m7s-codec",
  "m7s-config",
  "m7s-plugin-cluster",
+ "m7s-plugin-crontab",
  "m7s-plugin-flv",
  "m7s-plugin-gb28181",
  "m7s-plugin-hls",

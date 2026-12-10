@@ -74,6 +74,40 @@ fn main() -> ExitCode {
     }
 }
 
+struct PlanRecorder {
+    streams: std::sync::Arc<StreamManager>,
+    hls: std::sync::Arc<HlsManager>,
+}
+
+impl m7s_plugin_crontab::Recorder for PlanRecorder {
+    fn start(&self, stream_path: &str, record_type: &str, _file_path: &str) -> Option<u64> {
+        let (app, name) = stream_path.split_once('/')?;
+        Some(match record_type {
+            "flv" => {
+                m7s_rs::mp4::start_flv(self.streams.clone(), app.to_string(), name.to_string(), 60)
+            }
+            "hls" => m7s_rs::mp4::start_hls(self.hls.clone(), app.to_string(), name.to_string()),
+            "mp4" => m7s_rs::mp4::start_mp4box(
+                self.streams.clone(),
+                app.to_string(),
+                name.to_string(),
+                60,
+            ),
+            _ => m7s_rs::mp4::start_fmp4(
+                self.streams.clone(),
+                app.to_string(),
+                name.to_string(),
+                60,
+                true,
+            ),
+        })
+    }
+
+    fn stop(&self, id: u64) -> bool {
+        m7s_rs::mp4::stop_job(id) || m7s_rs::mp4::stop_hls(id)
+    }
+}
+
 async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     let cfg = Config::load(&path)?;
     m7s_rs::config::set_reload_path(path.clone());
@@ -110,6 +144,11 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         node_id: cfg.cluster.node_id.clone(),
         api_token: cfg.auth.api_token.clone(),
     };
+    m7s_plugin_crontab::set_recorder(std::sync::Arc::new(PlanRecorder {
+        streams: state.streams.clone(),
+        hls: state.hls.clone(),
+    }));
+    tokio::spawn(m7s_plugin_crontab::scheduler_loop());
     let http_listener = bind_listener(&cfg.server.http_bind, cfg.server.backlog)?;
     let rtmp_listener = bind_listener(&cfg.server.rtmp_bind, cfg.server.backlog)?;
     let rtsp_listener = if cfg.rtsp.enabled {

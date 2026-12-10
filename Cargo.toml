@@ -1,6 +1,6 @@
 [package]
 name = "m7s-rs"
-version = "0.6.40"
+version = "0.6.41"
 edition = "2024"
 rust-version = "1.85"
 description = "Rust streaming server (Monibuca-compatible subset): RTMP ingest, HTTP-FLV, Origin/Edge cluster"
@@ -30,6 +30,7 @@ m7s-plugin-live = { path = "crates/m7s-plugin-live" }
 m7s-plugin-meeting = { path = "crates/m7s-plugin-meeting" }
 m7s-plugin-cluster = { path = "crates/m7s-plugin-cluster" }
 m7s-plugin-transcode = { path = "crates/m7s-plugin-transcode" }
+m7s-plugin-crontab = { path = "crates/m7s-plugin-crontab" }
 anyhow = "1.0.104"
 base64 = "0.22.1"
 bytes = "1"
