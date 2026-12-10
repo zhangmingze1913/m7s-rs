@@ -9,7 +9,7 @@
 - **HTTP API**：流列表、健康检查、集群状态/会话/Relay
 - **单元测试 + 真实 TCP 集成测试**
 
-> **状态：v0.6.32（2026-12-10）。** 已交付 RTMP/HTTP-FLV、HLS TS/fMP4/LL-HLS/AES、H264/H265/AV1/VP9 编解码链路、RTSP H264/H265 推流/拉流 + AAC、SRT、WHEP/WHIP、WebTransport、GB28181 信令、ONVIF、QUIC 集群/故障切换、gRPC TLS/token、SQLite 迁移、Room/Live/Meeting、Admin RBAC/审计、Web SDK 重连/ABR、WASM 市场/热更新、原生 SEI/Mix/scale、告警规则、Edition 授权；Windows 10K/20K 观众、10K 真实 RTMP、Linux 容器 10K/20K 观众已验证；K8s 3 节点/多副本/自愈、ONVIF/GB28181 外部设备、WHEP 双轨（Pion）、MCP SSE、/jessica、/extract 均已验证。完整矩阵见 [ACCEPTANCE_MATRIX.md](docs/ACCEPTANCE_MATRIX.md)，差异见 [FINAL_PARITY_REPORT_2026-12-09.md](docs/FINAL_PARITY_REPORT_2026-12-09.md)、[PARITY_STATUS_2026-12-09.md](docs/PARITY_STATUS_2026-12-09.md) 与 [REMAINING_GAPS.md](docs/REMAINING_GAPS.md)，交付见 [DELIVERY.md](docs/DELIVERY.md)，最终摘要见 [FINAL_DELIVERY_2026-12-09.md](docs/FINAL_DELIVERY_2026-12-09.md)。
+> **状态：v0.6.33（2026-12-10）。** 已交付 RTMP/HTTP-FLV、HLS TS/fMP4/LL-HLS/AES、H264/H265/AV1/VP9 编解码链路、RTSP H264/H265 推流/拉流 + AAC、SRT、WHEP/WHIP、WebTransport、GB28181 信令、ONVIF、QUIC 集群/故障切换、gRPC TLS/token、SQLite 迁移、Room/Live/Meeting、Admin RBAC/审计、Web SDK 重连/ABR、WASM 市场/热更新、原生 SEI/Mix/scale、告警规则、Edition 授权；Windows 10K/20K 观众、10K 真实 RTMP、Linux 容器 10K/20K 观众已验证；K8s 3 节点/多副本/自愈、ONVIF/GB28181 外部设备、WHEP 双轨（Pion）、MCP SSE、/jessica、/extract 均已验证。完整矩阵见 [ACCEPTANCE_MATRIX.md](docs/ACCEPTANCE_MATRIX.md)，差异见 [FINAL_PARITY_REPORT_2026-12-09.md](docs/FINAL_PARITY_REPORT_2026-12-09.md)、[PARITY_STATUS_2026-12-09.md](docs/PARITY_STATUS_2026-12-09.md) 与 [REMAINING_GAPS.md](docs/REMAINING_GAPS.md)，交付见 [DELIVERY.md](docs/DELIVERY.md)，最终摘要见 [FINAL_DELIVERY_2026-12-09.md](docs/FINAL_DELIVERY_2026-12-09.md)。
 >
 > v0.3.0：构建/测试/CI/交付文档已准备；第三方 Chrome/VLC 二进制、`tools/` 运行时文件不进入仓库；测试证书仅为 fixtures。
 

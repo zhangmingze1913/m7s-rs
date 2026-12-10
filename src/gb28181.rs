@@ -2,11 +2,16 @@ pub use m7s_plugin_gb28181::*;
 
 use std::path::Path;
 
-/// Convert a PS download to a fragmented MP4 file (init + media segments).
+/// Convert a PS download to MP4. Uses an available FFmpeg for a standard MP4
+/// remux and falls back to the built-in fragmented MP4 packer.
 pub fn convert_ps_to_mp4(input: &Path, output: &Path) -> anyhow::Result<(u64, u32)> {
     let data = std::fs::read(input)?;
     let (parts, videos, _) =
         m7s_plugin_gb28181::ps_flv::ps_tags(&data).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    let _ = m7s_plugin_mp4::record(&input.display().to_string(), output, 86_400);
+    if m7s_plugin_mp4::is_mp4(output) {
+        return Ok((std::fs::metadata(output)?.len(), videos));
+    }
     let tags: Vec<crate::flv::FlvTag> = parts
         .into_iter()
         .map(|(kind, timestamp, data)| crate::flv::FlvTag::new(kind, timestamp, data))
