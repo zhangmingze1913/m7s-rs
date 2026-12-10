@@ -234,6 +234,14 @@ impl HlsStream {
         self.part_ms
     }
 
+    pub fn has_segments(&self) -> bool {
+        !self
+            .segments
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty()
+    }
+
     /// Next sequence number after the newest completed or in-progress segment.
     pub fn latest_seq(&self) -> u64 {
         let segments = self.segments.read().unwrap_or_else(|e| e.into_inner());
@@ -360,6 +368,14 @@ impl HlsManager {
 
     pub fn encrypt(&self) -> bool {
         self.cfg.read().unwrap_or_else(|e| e.into_inner()).encrypt
+    }
+
+    pub fn target_secs(&self) -> u64 {
+        self.cfg
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .segment_secs
+            .max(1)
     }
 
     /// Configured ABR master for `app/name`, if any.

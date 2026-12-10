@@ -5836,6 +5836,15 @@ where
         let rewind = query
             .split('&')
             .any(|kv| kv.eq_ignore_ascii_case("_HLS_rewind=YES"));
+        if !rewind && !hls.has_segments() && state.streams.get(app, name).is_some() {
+            // A lazy HLS stream starts segmenting on first request. Hold the
+            // first playlist briefly so clients do not cache an empty list.
+            let target = state.hls.target_secs().clamp(1, 4);
+            let deadline = std::time::Instant::now() + Duration::from_secs(target);
+            while !hls.has_segments() && std::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
         let playlist = if rewind {
             hls.playlist_rewind(4)
         } else {

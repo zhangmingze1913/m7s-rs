@@ -205,3 +205,10 @@ release 重新构建后，干净环境官方 stress 100 推 + 100 拉：
 结果：
 - 官方 stress `--push 1 --push-url http://127.0.0.1:8180/webrtc/push/live/wr_%d` 成功建立 WebRTC 推流，`/api/summary` streams=1、bytes≈57KB；\n- `--push 10`（同一 URL 模式）：streams=10、bytes≈1.13MB、RSS 20.5MiB，10 路 WebRTC 推流全部建立；
 - WebRTC 拉流（stress pull URL）当前 stress 将 `http://.../webrtc/pull/...` 识别为 FLV 协议而失败，未计入矩阵；WHEP 直连需真实浏览器/WebRTC 客户端验证。
+## 13. HLS 首包预热（v0.6.38）
+
+HLS 原本在首个 playlist 请求时才启动切片，首个请求可能拿到空列表。现在：
+
+- 若底层流已存在且 HLS 尚无 segment，首个 playlist 请求最多等待 `segment_secs`（≤4s），避免客户端缓存空列表；
+- 若流不存在，立即返回空列表，不阻塞；
+- 官方 stress 100 路 HLS 拉流：100/100 成功、0 失败；stress bitrate 统计约 9–33 kbps，判断其口径主要覆盖 playlist 请求，不作为媒体带宽结论。
