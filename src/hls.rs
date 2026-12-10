@@ -65,8 +65,35 @@ impl HlsStream {
             }
             None
         };
+        let mut restored = VecDeque::new();
+        if let Some(dir) = &disk_dir {
+            if let Ok(text) = std::fs::read_to_string(dir.join("index.m3u8")) {
+                let mut duration: Option<f64> = None;
+                for line in text.lines() {
+                    if let Some(rest) = line.strip_prefix("#EXTINF:") {
+                        duration = rest.trim_end_matches(',').trim().parse::<f64>().ok();
+                    } else if line.starts_with("seg-") && line.ends_with(".ts") {
+                        if let (Some(duration), Some(seq)) = (
+                            duration,
+                            line.strip_prefix("seg-")
+                                .and_then(|s| s.strip_suffix(".ts"))
+                                .and_then(|s| s.parse::<u64>().ok()),
+                        ) {
+                            if let Ok(data) = std::fs::read(dir.join(line)) {
+                                restored.push_back(Segment {
+                                    seq,
+                                    duration,
+                                    data: Arc::new(data),
+                                });
+                            }
+                        }
+                        duration = None;
+                    }
+                }
+            }
+        }
         Self {
-            segments: RwLock::new(VecDeque::new()),
+            segments: RwLock::new(restored),
             running: AtomicBool::new(false),
             max_segments: max_segments.max(1),
             segment_secs: segment_secs.max(1),
@@ -92,20 +119,26 @@ impl HlsStream {
                 log::warn!("hls write segment {}: {e}", segment.seq);
             }
         }
-        let mut segments = self.segments.write().unwrap_or_else(|e| e.into_inner());
-        segments.push_back(segment);
-        let live_span = self.segment_secs * self.max_segments as u64;
-        let keep_span = live_span.saturating_add(self.dvr_secs);
-        let mut total: f64 = segments.iter().map(|s| s.duration).sum();
-        while total > keep_span as f64 && segments.len() > self.max_segments {
-            let Some(old) = segments.pop_front() else {
-                break;
-            };
-            total -= old.duration;
-            if let Some(dir) = &self.disk_dir {
-                let path = dir.join(format!("seg-{}.ts", old.seq));
-                let _ = std::fs::remove_file(path);
+        {
+            let mut segments = self.segments.write().unwrap_or_else(|e| e.into_inner());
+            segments.push_back(segment);
+            let live_span = self.segment_secs * self.max_segments as u64;
+            let keep_span = live_span.saturating_add(self.dvr_secs);
+            let mut total: f64 = segments.iter().map(|s| s.duration).sum();
+            while total > keep_span as f64 && segments.len() > self.max_segments {
+                let Some(old) = segments.pop_front() else {
+                    break;
+                };
+                total -= old.duration;
+                if let Some(dir) = &self.disk_dir {
+                    let path = dir.join(format!("seg-{}.ts", old.seq));
+                    let _ = std::fs::remove_file(path);
+                }
             }
+        }
+        if let Some(dir) = &self.disk_dir {
+            let text = self.render_playlist(self.segment_secs, true);
+            let _ = std::fs::write(dir.join("index.m3u8"), text);
         }
     }
 
@@ -563,6 +596,53 @@ mod tests {
             "exported playlist missing"
         );
         assert!(dir.join("vod/clip/seg-2.ts").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn dvr_reloads_from_disk() {
+        let dir = std::env::temp_dir().join(format!(
+            "m7s-hls-reload-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let first = HlsStream::with_dvr(
+            2,
+            1,
+            false,
+            "",
+            10,
+            true,
+            dir.to_str().unwrap(),
+            "live",
+            "reload",
+        );
+        for seq in 0..4u64 {
+            first.push(Segment {
+                seq,
+                duration: 1.0,
+                data: Arc::new(vec![0x47, seq as u8]),
+            });
+        }
+        drop(first);
+        let restored = HlsStream::with_dvr(
+            2,
+            1,
+            false,
+            "",
+            10,
+            true,
+            dir.to_str().unwrap(),
+            "live",
+            "reload",
+        );
+        let playlist = restored.playlist_rewind(1);
+        assert!(playlist.contains("seg-0.ts"), "{playlist}");
+        assert!(playlist.contains("seg-3.ts"), "{playlist}");
+        assert!(restored.segment(3).is_some());
         let _ = std::fs::remove_dir_all(dir);
     }
 
