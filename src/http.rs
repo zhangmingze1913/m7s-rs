@@ -120,11 +120,11 @@ fn flv_tag_packet(tag: &FlvTag) -> Vec<u8> {
     out
 }
 
-fn is_websocket_upgrade(head: &str) -> bool {
+pub(crate) fn is_websocket_upgrade(head: &str) -> bool {
     head.to_ascii_lowercase().contains("upgrade: websocket")
 }
 
-async fn ws_handshake<S>(socket: &mut S, head: &str) -> Result<()>
+pub(crate) async fn ws_handshake<S>(socket: &mut S, head: &str) -> Result<()>
 where
     S: AsyncWrite + Unpin,
 {
@@ -152,7 +152,7 @@ where
     Ok(())
 }
 
-fn ws_text_frame(payload: &[u8]) -> Vec<u8> {
+pub(crate) fn ws_text_frame(payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(payload.len() + 10);
     out.push(0x81);
     let len = payload.len();
@@ -169,7 +169,7 @@ fn ws_text_frame(payload: &[u8]) -> Vec<u8> {
     out
 }
 
-async fn ws_read_text<R>(reader: &mut R) -> Result<Option<String>>
+pub(crate) async fn ws_read_text<R>(reader: &mut R) -> Result<Option<String>>
 where
     R: AsyncRead + Unpin,
 {
@@ -317,6 +317,62 @@ where
     }
     socket.write_all(&response).await?;
     socket.flush().await?;
+    Ok(())
+}
+
+async fn serve_room_user_ws<S>(
+    mut socket: S,
+    head: &str,
+    room: &str,
+    user: &str,
+    password: &str,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    if let Err((code, message)) = crate::room_ws::validate(room, user, password) {
+        return respond_json(&mut socket, code, &json!({"code":code,"message":message})).await;
+    }
+    let (token, users, mut room_rx) = match crate::room_ws::join(room, user) {
+        Ok(v) => v,
+        Err(message) => {
+            return respond_json(&mut socket, 409, &json!({"code":409,"message":message})).await;
+        }
+    };
+    ws_handshake(&mut socket, head).await?;
+    socket
+        .write_all(&ws_text_frame(
+            json!({"event":"joined","data":{"token":token,"userList":users}})
+                .to_string()
+                .as_bytes(),
+        ))
+        .await?;
+    let (mut rd, mut wr) = tokio::io::split(socket);
+    let (direct_tx, mut direct_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let writer = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                msg = room_rx.recv() => match msg {
+                    Ok(msg) => { if wr.write_all(&ws_text_frame(msg.as_bytes())).await.is_err() { break; } }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                },
+                msg = direct_rx.recv() => match msg {
+                    Some(msg) => { if wr.write_all(&ws_text_frame(msg.as_bytes())).await.is_err() { break; } }
+                    None => break,
+                }
+            }
+        }
+    });
+    while let Ok(Some(text)) = ws_read_text(&mut rd).await {
+        if text == "ping" {
+            let _ = direct_tx.send("pong".to_string());
+        } else if !text.is_empty() {
+            crate::room_ws::send(room, user, &text);
+        }
+    }
+    crate::room_ws::leave(room, user);
+    writer.abort();
     Ok(())
 }
 
@@ -1346,6 +1402,17 @@ where
             }
         }
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
+    }
+    if let Some(rest) = path.strip_prefix("/room/") {
+        let parts: Vec<&str> = rest.split('/').collect();
+        if parts.len() == 2 && is_websocket_upgrade(head) {
+            let password = target
+                .split_once('?')
+                .map(|(_, q)| q)
+                .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("password=")))
+                .unwrap_or("");
+            return serve_room_user_ws(socket, head, parts[0], parts[1], password).await;
+        }
     }
     if path == "/room/api/events" {
         if method != "POST" {

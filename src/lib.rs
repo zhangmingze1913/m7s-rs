@@ -36,6 +36,7 @@ pub mod recording;
 pub mod ring;
 pub mod room_api;
 pub mod room_mix;
+pub mod room_ws;
 pub mod rtmp;
 pub mod rtsp;
 pub mod rtsp_pull;
