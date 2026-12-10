@@ -1098,6 +1098,17 @@ fn handle(text: &str, state: &GbState) -> Vec<String> {
                         .write()
                         .unwrap_or_else(|e| e.into_inner()) = body.to_string();
                 } else {
+                    let xml = catalog_xml(state, body);
+                    out[0] = response_with_body(
+                        &state.domain,
+                        &via,
+                        &from,
+                        &to,
+                        &call_id,
+                        &cseq,
+                        "Application/MANSCDP+xml",
+                        &xml,
+                    );
                     out.push(catalog_message(state, &from, &to, body));
                 }
             }
@@ -1347,6 +1358,58 @@ fn response(
         "Server: m7s-rs/{domain}\r\nContent-Length: 0\r\n\r\n"
     ));
     out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn response_with_body(
+    domain: &str,
+    via: &str,
+    from: &str,
+    to: &str,
+    call_id: &str,
+    cseq: &str,
+    content_type: &str,
+    body: &str,
+) -> String {
+    let to = if to.contains(";tag=") {
+        to.to_string()
+    } else {
+        format!("{to};tag=m7s")
+    };
+    format!(
+        "SIP/2.0 200 OK\r\nVia: {via}\r\nFrom: {from}\r\nTo: {to}\r\nCall-ID: {call_id}\r\nCSeq: {cseq}\r\nServer: m7s-rs/{domain}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+fn catalog_xml(state: &GbState, body: &str) -> String {
+    let sn = tag_value(body, "SN").unwrap_or("1");
+    let target = tag_value(body, "DeviceID")
+        .map(str::to_string)
+        .or_else(|| uri_user(body))
+        .unwrap_or_default();
+    let mut items = String::new();
+    let mut count = 0usize;
+    {
+        let devices = state.devices.read().unwrap_or_else(|e| e.into_inner());
+        for d in devices.values() {
+            items.push_str(&format!(
+                "<Item><DeviceID>{}</DeviceID><Name>{}</Name><Status>ON</Status></Item>",
+                d.id, d.id
+            ));
+            count += 1;
+        }
+    }
+    for stream in state.streams.list() {
+        items.push_str(&format!(
+            "<Item><DeviceID>stream:{}</DeviceID><Name>{}</Name><Status>ON</Status><Parental>0</Parental></Item>",
+            stream.key, stream.key
+        ));
+        count += 1;
+    }
+    format!(
+        "<?xml version=\"1.0\"?><Response><CmdType>Catalog</CmdType><SN>{sn}</SN><DeviceID>{target}</DeviceID><SumNum>{count}</SumNum><DeviceList Num=\"{count}\">{items}</DeviceList></Response>"
+    )
 }
 
 #[cfg(test)]
