@@ -272,6 +272,51 @@ where
     Ok(())
 }
 
+async fn serve_room_ws<S>(mut socket: S, head: &str) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    ws_handshake(&mut socket, head).await?;
+    socket
+        .write_all(&ws_text_frame(br#"{"type":"connected","service":"room"}"#))
+        .await?;
+    let (mut read_half, mut write_half) = tokio::io::split(socket);
+    let mut events = crate::room_api::subscribe();
+    let writer = tokio::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(msg) => {
+                    if write_half
+                        .write_all(&ws_text_frame(msg.as_bytes()))
+                        .await
+                        .is_err()
+                        || write_half.flush().await.is_err()
+                    {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+    });
+    while let Ok(Some(text)) = ws_read_text(&mut read_half).await {
+        if text.is_empty() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let kind = v["kind"].as_str().unwrap_or("");
+        let name = v["name"].as_str().unwrap_or("");
+        let action = v["action"].as_str().unwrap_or("");
+        let body = v.get("body").cloned().unwrap_or(Value::Null);
+        let _ = crate::room_api::action(kind, name, action, &body);
+    }
+    writer.abort();
+    Ok(())
+}
+
 async fn serve_gb_events<S>(mut socket: S, head: &str) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
@@ -1251,6 +1296,12 @@ where
             }
         }
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
+    }
+    if path == "/room/api/ws" {
+        if !is_websocket_upgrade(head) {
+            return respond_text(&mut socket, 400, "text/plain", "websocket required").await;
+        }
+        return serve_room_ws(socket, head).await;
     }
     if path == "/room/api/list" {
         return respond_json(&mut socket, 200, &crate::room_api::list()).await;

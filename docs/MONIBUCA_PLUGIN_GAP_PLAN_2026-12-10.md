@@ -43,7 +43,7 @@
 | Test | test | `m7s-plugin-test` | 存在 |
 | Device 4 | onvif/v4l2/alsa/homekit | 同名 crate 均存在 | Linux 设备依赖；行为对标未展开 |
 | Room 扩展 | live、meeting、customer-service | live、meeting；customer-service HTTP + `/customer-service/ws` 信令（accept/reject/transfer/end） | 🟡 | Room 统一回调、Admin 工作台、客服音频混音 |
-| 内置服务 | Room（引擎内置） | `RoomApi` trait + live/meeting/customer 适配器；`/room/api/*` 列表/详情/动作 | 🟡 | Room 回调/WS 广播内核 |
+| 内置服务 | Room（引擎内置） | `RoomApi` trait + live/meeting/customer 适配器；`/room/api/*` HTTP 与 `/room/api/ws` 事件广播 | 🟡 | Room 回调注册、跨进程广播 |
 | Advanced | cluster | `m7s-plugin-cluster` | 存在 |
 | 内置 | auth/license | `src/auth.rs`/配置 | 无独立 license 插件 |
 
@@ -188,7 +188,7 @@ cargo test --workspace
 - 完整 TS LL-HLS PART/PRELOAD；
 - GB28181 平台级联、设备端录像下载/保留、完整 Digest/NAT/多 SIP；
 - WebRTC PLI 间隔与 TCP ICE（后者受 webrtc-rs 0.11 上游限制）；
-- PluginManager 生命周期、Room WS 广播内核；
+- PluginManager 生命周期、Room 回调注册；
 - 真实硬件/浏览器/弱网联调。
 
 每个已完成项均有对应单测或协议回归；全 workspace 测试 285 个通过，clippy/fmt 门通过。

@@ -254,6 +254,21 @@ fn adapters() -> Vec<Box<dyn RoomApi>> {
     ]
 }
 
+fn events() -> &'static tokio::sync::broadcast::Sender<String> {
+    static EVENTS: std::sync::OnceLock<tokio::sync::broadcast::Sender<String>> =
+        std::sync::OnceLock::new();
+    EVENTS.get_or_init(|| tokio::sync::broadcast::channel(256).0)
+}
+
+fn emit(event: Value) {
+    let _ = events().send(event.to_string());
+}
+
+/// Subscribe to unified room events for `/room/api/ws`.
+pub fn subscribe() -> tokio::sync::broadcast::Receiver<String> {
+    events().subscribe()
+}
+
 pub fn list() -> Value {
     let mut rooms = Vec::new();
     for adapter in adapters() {
@@ -272,11 +287,21 @@ pub fn get(kind: &str, name: &str) -> Option<Value> {
 }
 
 pub fn action(kind: &str, name: &str, action: &str, body: &Value) -> Result<Value, (u16, String)> {
-    adapters()
+    let result = adapters()
         .into_iter()
         .find(|a| a.kind() == kind)
         .ok_or((404, "unknown room kind".to_string()))?
-        .action(name, action, body)
+        .action(name, action, body);
+    if let Ok(value) = &result {
+        emit(json!({
+            "type": "room_action",
+            "kind": kind,
+            "name": name,
+            "action": action,
+            "data": value,
+        }));
+    }
+    result
 }
 
 #[cfg(test)]
