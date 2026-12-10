@@ -24,8 +24,12 @@ impl OnvifClient {
     }
 
     pub async fn call(&self, body: &str) -> Result<String> {
-        let rest = self
-            .endpoint
+        self.call_to(&self.endpoint, body).await
+    }
+
+    /// POST a SOAP body to an explicit service URL (e.g. imaging service).
+    pub async fn call_to(&self, url: &str, body: &str) -> Result<String> {
+        let rest = url
             .strip_prefix("http://")
             .context("only http:// ONVIF endpoints supported")?;
         let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
@@ -89,6 +93,16 @@ pub fn envelope(body: &str) -> String {
          xmlns:tds=\"http://www.onvif.org/ver10/device/wsdl\" \
          xmlns:trt=\"http://www.onvif.org/ver10/media/wsdl\" \
          xmlns:tptz=\"http://www.onvif.org/ver20/ptz/wsdl\" \
+         xmlns:tt=\"http://www.onvif.org/ver10/schema\">\
+         <s:Body>{body}</s:Body></s:Envelope>"
+    )
+}
+
+pub fn imaging_envelope(body: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+         <s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" \
+         xmlns:timg=\"http://www.onvif.org/ver20/imaging/wsdl\" \
          xmlns:tt=\"http://www.onvif.org/ver10/schema\">\
          <s:Body>{body}</s:Body></s:Envelope>"
     )

@@ -3040,8 +3040,34 @@ where
             "pull" | "close" | "ptz" => {
                 return respond_redirect(&mut socket, &format!("/api/onvif/{action}?{q}")).await;
             }
-            "imageProfile" | "setImageProfile" => {
-                return respond_redirect(&mut socket, &format!("/api/onvif/profiles?{q}")).await;
+            "imageProfile" => {
+                let service = if arg("serviceUrl").is_empty() {
+                    crate::onvif_api::imaging_service_url(endpoint)
+                } else {
+                    arg("serviceUrl").to_string()
+                };
+                crate::onvif_api::imaging_get(endpoint, &service, profile)
+                    .await
+                    .map(|xml| json!({"code":0,"xml":xml}))
+            }
+            "setImageProfile" => {
+                let settings = arg("settings");
+                if settings.is_empty() {
+                    return respond_json(
+                        &mut socket,
+                        400,
+                        &json!({"code":400,"message":"settings XML required"}),
+                    )
+                    .await;
+                }
+                let service = if arg("serviceUrl").is_empty() {
+                    crate::onvif_api::imaging_service_url(endpoint)
+                } else {
+                    arg("serviceUrl").to_string()
+                };
+                crate::onvif_api::imaging_set(endpoint, &service, profile, settings)
+                    .await
+                    .map(|xml| json!({"code":0,"xml":xml}))
             }
             _ => Err(format!("unknown ONVIF action: {action}")),
         };

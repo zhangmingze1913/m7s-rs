@@ -115,6 +115,51 @@ pub fn ptz_set_body(profile: &str, name: &str) -> String {
 pub async fn capability(endpoint: &str) -> Result<String, String> {
     ptz_soap(endpoint, "<tds:GetCapabilities/>").await
 }
+
+/// Derive the ONVIF imaging service URL from the device service URL.
+pub fn imaging_service_url(endpoint: &str) -> String {
+    match endpoint.rsplit_once('/') {
+        Some((base, _)) => format!("{base}/imaging_service"),
+        None => format!("{endpoint}/onvif/imaging_service"),
+    }
+}
+
+pub async fn imaging_get(endpoint: &str, service_url: &str, token: &str) -> Result<String, String> {
+    let Some(client) = client(endpoint) else {
+        return Err("device not registered".to_string());
+    };
+    let body = format!(
+        "<timg:GetImagingSettings><timg:VideoSourceToken>{token}</timg:VideoSourceToken></timg:GetImagingSettings>"
+    );
+    client
+        .call_to(
+            service_url,
+            &m7s_plugin_onvif::client::imaging_envelope(&body),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub async fn imaging_set(
+    endpoint: &str,
+    service_url: &str,
+    token: &str,
+    settings_xml: &str,
+) -> Result<String, String> {
+    let Some(client) = client(endpoint) else {
+        return Err("device not registered".to_string());
+    };
+    let body = format!(
+        "<timg:SetImagingSettings><timg:VideoSourceToken>{token}</timg:VideoSourceToken><timg:ImagingSettings>{settings_xml}</timg:ImagingSettings></timg:SetImagingSettings>"
+    );
+    client
+        .call_to(
+            service_url,
+            &m7s_plugin_onvif::client::imaging_envelope(&body),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
 pub fn restore() {
     let Some(db) = crate::meta_db::global() else {
         return;

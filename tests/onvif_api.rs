@@ -69,5 +69,37 @@ fn onvif_v6_device_aliases() {
             .await;
             assert_eq!(status, 200, "{body}");
             assert!(body.contains("removed"), "{body}");
+
+            // Imaging service: fake SOAP endpoint.
+            let fake = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let fake_addr = fake.local_addr().unwrap();
+            tokio::spawn(async move {
+                let (mut s, _) = fake.accept().await.unwrap();
+                let mut buf = vec![0u8; 8192];
+                let n = s.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                assert!(req.starts_with("POST /onvif/imaging_service"), "{req}");
+                assert!(req.contains("GetImagingSettings"), "{req}");
+                let xml = "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:timg=\"http://www.onvif.org/ver20/imaging/wsdl\" xmlns:tt=\"http://www.onvif.org/ver10/schema\"><s:Body><timg:GetImagingSettingsResponse><timg:ImagingSettings><tt:Brightness>50</tt:Brightness></timg:ImagingSettings></timg:GetImagingSettingsResponse></s:Body></s:Envelope>";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{xml}",
+                    xml.len()
+                );
+                s.write_all(resp.as_bytes()).await.unwrap();
+            });
+            let endpoint = format!("http://{fake_addr}/onvif/device_service");
+            let path = format!("/onvif/api/adddevice?endpoint={endpoint}");
+            let (status, body) = request(port, "POST", &path).await;
+            assert_eq!(status, 200, "{body}");
+            let service = format!("http://{fake_addr}/onvif/imaging_service");
+            let path = format!(
+                "/onvif/api/imageProfile?endpoint={endpoint}&serviceUrl={service}&profileToken=t1"
+            );
+            let (status, body) = request(port, "GET", &path).await;
+            assert_eq!(status, 200, "{body}");
+            assert!(
+                body.contains("ImagingSettings") && body.contains("50"),
+                "{body}"
+            );
         });
 }
