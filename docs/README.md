@@ -38,3 +38,5 @@ node web/sdk_test.cjs
 node web/admin/test.cjs
 powershell -File scripts/perf_gate.ps1 -Viewers 5000
 ```
+
+| [MONIBUCA_SOURCE_DIFF_2026-12-11.md](MONIBUCA_SOURCE_DIFF_2026-12-11.md) | Monibuca v5 源码复核与当前差异 |

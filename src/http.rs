@@ -5187,6 +5187,8 @@ where
                 Err(e) => json!({"code":500,"message":e}),
             }
         }
+        "/api/auth/logout" => json!({"code":0,"message":"logged out"}),
+        "/api/auth/userinfo" => json!({"code":0,"data":{"name":caller,"role":role}}),
         "/api/plugins" => crate::plugins::list(),
         "/api/plugins/start" | "/api/plugins/stop" => {
             let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");

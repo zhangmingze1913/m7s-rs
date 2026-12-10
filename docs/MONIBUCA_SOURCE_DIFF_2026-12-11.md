@@ -1,0 +1,65 @@
+# Monibuca v5 源码 → m7s-rs 差异复核（2026-12-11）
+
+## 0. 源码与版本
+
+| 侧 | 路径 | 版本 |
+|---|---|---|
+| Monibuca v5（Go） | `C:\Users\Administrator\Documents\deepseek-harness\default-workspace\monibuca` | `3c33109e34209c3ed4925c617d6b290b100185fc`（`m7s.live/v5`, go 1.24），517 个 `.go` 文件 |
+| m7s-rs | `C:\Users\Administrator\Documents\deepseek-harness\default-workspace\m7s-rs` | v0.6.39（本轮提交） |
+
+本轮按源码目录逐个读取，不复用旧文档中已过时的“缺失”结论。行号可能随上游提交变化，以下引用只对应上述 commit。
+
+## 1. 本轮从源码确认并补齐的差异
+
+### 1.1 Auth：Logout / UserInfo
+
+Monibuca 源码：
+
+- `pb/auth.proto` 的 `Logout`、`GetUserInfo`，网关路由 `/api/auth/logout`、`/api/auth/userinfo`；
+- `pkg/auth` 维护 JWT 用户上下文。
+
+m7s-rs 此前只有 `POST /api/login`。本轮新增：
+
+- `POST /api/auth/logout` → `{"code":0,"message":"logged out"}`（JWT 无状态撤销，客户端丢弃 token）；
+- `GET /api/auth/userinfo` → 返回当前 `caller`/`role`（admin/tenant/api-token/guest）。
+
+测试门禁：`cargo test --workspace`（结果见本轮提交说明）。
+
+## 2. 源码确认仍存在的差异（未在本轮实现）
+
+| # | 功能 | Monibuca v5 源码 | m7s-rs 现状 | 优先级 |
+|---|---|---|---|---|
+| 1 | RTMP 推流出口 API | `plugin/rtmp/api.go:11` `PushOut`，`/rtmp/api/push/{streamPath}` | 无 RTMP 客户端推流（只有 RTMP ingest/play） | S1 |
+| 2 | MP4 原生封装/目录/片段提取 | `plugin/mp4/`（native muxer/demuxer、catalog、extract、snap） | `/api/record/mp4` 调用 FFmpeg 子进程写文件；无 catalog/extract | S1 |
+| 3 | 截图水印/批量/按时间查询 | `plugin/snap/api.go:52` `snap()`，watermark、batchSnap、querySnap | `/api/snapshot` 单次 FFmpeg 抓帧，无 watermark/batch/query | S1 |
+| 4 | 转码 launch/close/list | `plugin/transcode` RPC 与 TransTwin | `/api/transcode` 一次性 FFmpeg 到文件 | S2 |
+| 5 | 录像计划（Crontab plan） | `plugin/crontab`（plan/planstream RPC、DB、重试） | `m7s-plugin-crontab` 仅有 `Every` 定时器 | S1 |
+| 6 | Room 专用 WS 通道 | `plugin/room`：`/{roomId}/{userId}`、`AppName/Size/Private/Verify`、userjoin/leave/msg 广播 | 已有 live/meeting/customer HTTP+`/room/api/ws`，但无 Room 级 token/verify/私有房 | S1 |
+| 7 | WebRTC DataChannel/H265/BatchV2 | `plugin/webrtc`：`EnableDC`、H265、`batchv2.go`、DELETE teardown | WHIP/WHEP、H264/Opus、PLI、NACK；无 DC/H265/batch | S1 |
+| 8 | GB28181 高级能力 | 79 RPC：groups、preset/cruise/scan/wiper/auxiliary、talk、download、alarm、SIP TCP/TLS、port bitmap | 注册/Catalog/INVITE/PTZ/回放/录像查询/广播/级联 REGISTER+Catalog+媒体转发/设备下载与转封装；高级设备控制与 SIP TCP/TLS 未齐全 | S1 |
+| 9 | ONVIF 设备注册表与 API | `plugin/onvif` 14 个 handler：add/del/list/status/capability/imageProfile/PTZ preset | ONVIF server+discovery+client pull；缺完整 device registry 与 image/PTZ preset API | S2 |
+| 10 | 插件 ABI/WASM 市场 | `plugin.go` 动态 `.so` + WASM 实验 | `src/dynamic.rs` C ABI + `src/wasm_plugin.rs`；无插件市场/签名/隔离 | S2 |
+| 11 | 配置系统 4 层合并/Formily | `pkg/config`、插件 config schema | TOML `deny_unknown_fields` + `/api/config/*` 局部更新 | S2 |
+
+## 3. 已在 m7s-rs 中实现、无需再对齐（源码核对）
+
+- `/api/stream/{list,info,pause,resume,stop,alias}`：`src/http.rs` 已实现；
+- pull/push proxy：`/api/proxy/pull|push/{list,start,stop,info}` 已实现；
+- recording：`/api/record/*`、`/api/recordings`、DVR 导出；
+- HLS TS/fMP4/LL-HLS、ABR、AES、DVR、VoD 导出；
+- WebRTC `/webrtc/push|pull` 兼容代理、PLI/NACK/CORS/TURN；
+- GB28181 V6 API 别名、级联 REGISTER/Catalog/媒体转发、设备录像下载与 FLV/TS/MP4 转封装；
+- Room `RoomApi` trait、HTTP/WS 广播、回调、webhook 跨进程；
+- customer-service 会话/坐席/队列/评分/WS 信令；
+- 插件生命周期状态与真实监听器 stop。
+
+## 4. 测试环境（WSL）
+
+本轮按要求在 **WSL2（Ubuntu 26.04）** 中运行 Rust 测试：
+
+- WSL 内核：`6.18.58.1-microsoft-standard-WSL2`，4 vCPU / 9.7 GiB；
+- 安装 `build-essential pkg-config` 与 rustup 1.100.1；
+- 源码通过 `/mnt/c/.../m7s-rs` 访问，`CARGO_TARGET_DIR=$HOME/m7s-target`（ext4）；
+- 测试命令：`cargo test --workspace`，日志 `$HOME/wsl-test.log`。
+
+> Kiri 在本机未找到可执行文件；本轮使用 WSL 完成测试要求。
