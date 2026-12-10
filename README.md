@@ -1,4 +1,4 @@
-# m7s-rs — Rust 流媒体服务器（Monibuca 对标子集）
+# m7s-rs — Rust 流媒体服务器
 
 `m7s-rs` 是一个 Rust 实现的流媒体服务器参考工程，对标 Monibuca 的核心链路：
 
