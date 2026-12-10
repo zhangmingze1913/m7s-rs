@@ -106,6 +106,9 @@ pub fn set_enabled(name: &str, enabled: bool) -> Result<Vec<String>, String> {
         list.push(name.to_string());
     }
     save_disabled(&path, &list).map_err(|e| e.to_string())?;
+    if !enabled {
+        crate::plugin_lifecycle::stop(name);
+    }
     touch(name, enabled);
     Ok(list)
 }

@@ -5195,6 +5195,14 @@ where
                 .find_map(|kv| kv.strip_prefix("name="))
                 .unwrap_or("");
             let enabled = path == "/api/plugins/start";
+            if enabled && !crate::plugin_lifecycle::can_restart(name) {
+                return respond_json(
+                    &mut socket,
+                    409,
+                    &json!({"code":409,"message":"plugin listener was stopped; restart the process to bind it again"}),
+                )
+                .await;
+            }
             let result = crate::plugins::set_enabled(name, enabled);
             let ok = result.is_ok();
             crate::audit::log(&caller, &role, "plugin.lifecycle", name, ok);

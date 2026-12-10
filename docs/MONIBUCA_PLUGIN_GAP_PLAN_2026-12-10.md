@@ -68,7 +68,7 @@
 
 | 维度 | V6 | 本地 | 影响 |
 |---|---|---|---|
-| 加载方式 | 内置预编译 + `.so/.dylib/.dll` 动态加载 + WASM（实验） | `src/dynamic.rs` C ABI、`src/wasm_plugin.rs`；PluginManager 生命周期状态（running/stopped/started_at/restarts、start/stop API） | 🟡 | 运行时真正启停监听器、WASM 能力边界 |
+| 加载方式 | 内置预编译 + `.so/.dylib/.dll` 动态加载 + WASM（实验） | `src/dynamic.rs` C ABI、`src/wasm_plugin.rs`；PluginManager 状态；**运行时监听器真实 stop（HTTP/RTMP/RTSP/SRT/gRPC/WebRTC/GB/WebTransport/ONVIF/cluster）** | 🟡 | 停止后重新绑定/监督重启、WASM 能力边界 |
 | 生命周期 | Created/Initialized/Running/Stopped/Disabled，`PluginManager` 统一管理 | 各插件 `run()` 任务 + 全局 enable 开关/`M7S_PLUGINS_DISABLED` | 无统一初始化顺序、依赖注入和优雅停机契约 |
 | 配置 | `ConfigSchema` derive、`enable` 配置节、部分热重载 | 单一 `config.toml` + 环境变量 | 配置面不统一，运维体验差距 |
 | 契约 | 只依赖 `monibuca-sdk`（EngineContext、StreamManagerApi、TransformApi、PlaybackApi） | 已有 `m7s-sdk`（EngineContext/StreamApi/TagSink），部分插件已迁移 | 已具备基础，未强制/未覆盖全部插件 |
@@ -188,7 +188,7 @@ cargo test --workspace
 - 完整 TS LL-HLS PART/PRELOAD；
 - GB28181 平台级联、设备端录像下载/保留、完整 Digest/NAT/多 SIP；
 - WebRTC PLI 间隔与 TCP ICE（后者受 webrtc-rs 0.11 上游限制）；
-- 运行时插件启停（当前为配置级生命周期）、跨进程 Room 广播；
+- 停止后重新绑定/监督重启；
 - 真实硬件/浏览器/弱网联调。
 
 每个已完成项均有对应单测或协议回归；全 workspace 测试 285 个通过，clippy/fmt 门通过。

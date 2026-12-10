@@ -171,13 +171,13 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         let plain_streams = streams.clone();
         let plain_cfg = cfg_rtmp.clone();
         let plain_recorder = recorder.clone();
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("rtmp", async move {
             if let Err(e) = rtmp::run(rtmp_listener, plain_streams, plain_cfg, plain_recorder).await
             {
                 log::error!("RTMP server stopped: {e:#}");
             }
         });
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("rtmp", async move {
             if let Err(e) =
                 rtmp::run_tls(rtmps_listener, streams, cfg_rtmp, recorder, rtmps_acceptor).await
             {
@@ -185,7 +185,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             }
         });
     } else {
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("rtmp", async move {
             let result = if let Some(acceptor) = rtmp_tls {
                 rtmp::run_tls(rtmp_listener, streams, cfg_rtmp, recorder, acceptor).await
             } else {
@@ -218,7 +218,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         );
         m7s_rs::set_gb_state(state.clone());
         let sip_state = state.clone();
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("gb28181", async move {
             if let Err(e) = gb28181::run(socket, sip_state).await {
                 log::error!("GB28181 stopped: {e:#}");
             }
@@ -226,7 +226,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         let media =
             tokio::net::UdpSocket::bind(format!("0.0.0.0:{}", cfg.gb28181.media_port)).await?;
         let media_state = state.clone();
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("gb28181", async move {
             if let Err(e) = gb28181::run_media(media, media_state).await {
                 log::error!("GB28181 media stopped: {e:#}");
             }
@@ -269,7 +269,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             }
         }
         let rtsp_ctx = ctx.clone();
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("rtsp", async move {
             if let Err(e) = rtsp::run_with_context(listener, rtsp_ctx).await {
                 log::error!("RTSP server stopped: {e:#}");
             }
@@ -320,7 +320,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             }
         }
         let whep_ctx = ctx.clone();
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("webrtc", async move {
             if let Err(e) = webrtc::run_with_context(whep_listener, whep_ctx).await {
                 log::error!("WHEP server stopped: {e:#}");
             }
@@ -335,7 +335,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         && m7s_rs::license::premium_allowed()
     {
         let whip_ctx = ctx.clone();
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("webrtc", async move {
             if let Err(e) = whip::run_with_context(whip_listener, whip_ctx).await {
                 log::error!("WHIP server stopped: {e:#}");
             }
@@ -345,12 +345,12 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     }
     let onvif_listener = bind_listener("0.0.0.0:8083", cfg.server.backlog)?;
     if m7s_rs::plugins::enabled("onvif") && m7s_rs::license::premium_allowed() {
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("onvif", async move {
             if let Err(e) = onvif::run(onvif_listener).await {
                 log::error!("ONVIF server stopped: {e:#}");
             }
         });
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("onvif", async move {
             if let Err(e) = onvif::discovery().await {
                 log::error!("ONVIF discovery stopped: {e:#}");
             }
@@ -361,7 +361,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     let quic_streams = state.streams.clone();
     let quic_advertise = cfg.cluster.advertise.clone();
     if m7s_rs::plugins::enabled("cluster-quic") && m7s_rs::license::cluster_allowed() {
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("cluster", async move {
             if let Err(e) = quic_cluster::run(quic_streams, quic_advertise).await {
                 log::error!("QUIC cluster stopped: {e:#}");
             }
@@ -392,7 +392,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         }
         let wt_addr = cfg.webtransport.listen.clone();
         let wt_ctx = ctx.clone();
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("webtransport", async move {
             if let Err(e) = webtransport::run_with_context(&wt_addr, wt_ctx).await {
                 log::error!("WebTransport stopped: {e:#}");
             }
@@ -410,7 +410,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         }
         let srt_addr = cfg.srt.listen.clone();
         let srt_ctx = ctx.clone();
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("srt", async move {
             if let Err(e) = srt::run_with_context(&srt_addr, srt_ctx).await {
                 log::error!("SRT server stopped: {e:#}");
             }
@@ -424,7 +424,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         } else {
             None
         };
-        tokio::spawn(async move {
+        m7s_rs::plugin_lifecycle::spawn("grpc", async move {
             let result = if let Some(acceptor) = grpc_tls {
                 grpc::run_tls_with_context(grpc_listener, grpc_ctx, acceptor).await
             } else {
@@ -436,7 +436,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         });
     }
     let state_http = state.clone();
-    tokio::spawn(async move {
+    m7s_rs::plugin_lifecycle::spawn("http", async move {
         let result = match tls_acceptor {
             Some(acceptor) => run_tls(http_listener, state_http, acceptor).await,
             None => http_run(http_listener, state_http).await,

@@ -25,6 +25,7 @@ pub mod mysql_users;
 pub mod onvif;
 pub mod onvif_api;
 pub mod onvif_pull;
+pub mod plugin_lifecycle;
 pub mod plugins;
 pub mod proc_stats;
 pub mod pull_proxy;
