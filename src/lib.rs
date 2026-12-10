@@ -33,6 +33,7 @@ pub mod quic_cluster;
 pub mod record;
 pub mod recording;
 pub mod ring;
+pub mod room_api;
 pub mod room_mix;
 pub mod rtmp;
 pub mod rtsp;

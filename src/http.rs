@@ -1252,6 +1252,38 @@ where
         }
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
     }
+    if path == "/room/api/list" {
+        return respond_json(&mut socket, 200, &crate::room_api::list()).await;
+    }
+    if let Some(rest) = path.strip_prefix("/room/api/") {
+        let mut parts = rest.split('/');
+        let kind = parts.next().unwrap_or("");
+        let name = parts.next().unwrap_or("");
+        let action = parts.next().unwrap_or("");
+        if name.is_empty() {
+            return respond_text(&mut socket, 404, "text/plain", "room not specified").await;
+        }
+        if action.is_empty() && method == "GET" {
+            return match crate::room_api::get(kind, name) {
+                Some(v) => respond_json(&mut socket, 200, &v).await,
+                None => {
+                    respond_json(
+                        &mut socket,
+                        404,
+                        &json!({"code":404,"message":"room not found"}),
+                    )
+                    .await
+                }
+            };
+        }
+        let body: Value = serde_json::from_str(request_body).unwrap_or(Value::Null);
+        return match crate::room_api::action(kind, name, action, &body) {
+            Ok(v) => respond_json(&mut socket, 200, &v).await,
+            Err((code, message)) => {
+                respond_json(&mut socket, code, &json!({"code":code,"message":message})).await
+            }
+        };
+    }
     if path == "/customer-service/ws" {
         if !is_websocket_upgrade(head) {
             return respond_text(&mut socket, 400, "text/plain", "websocket required").await;
