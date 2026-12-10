@@ -1655,6 +1655,118 @@ where
     if path == "/api/gb28181/platforms" || path == "/gb28181/api/platforms" {
         return respond_json(&mut socket, 200, &crate::gb28181::platform::status_json()).await;
     }
+    if let Some(rest) = path.strip_prefix("/mp4/api/") {
+        let (action, tail) = rest.split_once('/').unwrap_or((rest, ""));
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let arg = |name: &str| {
+            q.split('&')
+                .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+        };
+        let db = crate::meta_db::global();
+        match action {
+            "list" | "catalog" => {
+                let filter = if tail.is_empty() {
+                    arg("stream").unwrap_or("").to_string()
+                } else {
+                    tail.to_string()
+                };
+                let list: Vec<Value> = db
+                    .and_then(|db| db.list_records().ok())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|r| matches!(r.3.as_str(), "mp4" | "fmp4" | "flv" | "hls"))
+                    .filter(|r| filter.is_empty() || r.1 == filter)
+                    .map(|(id, stream, file, kind, start, end, size)| {
+                        json!({"id":id,"stream":stream,"path":file,"type":kind,"start":start,"end":end,"duration":end.saturating_sub(start),"size":size})
+                    })
+                    .collect();
+                return respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":{"list":list,"totalCount":list.len()}}),
+                )
+                .await;
+            }
+            "delete" => {
+                let id = if tail.is_empty() {
+                    arg("id").and_then(|v| v.parse().ok()).unwrap_or(0)
+                } else {
+                    tail.parse().unwrap_or(0)
+                };
+                let removed = db
+                    .and_then(|db| db.delete_record(id).ok())
+                    .flatten()
+                    .map(|file| std::fs::remove_file(file).is_ok())
+                    .unwrap_or(false);
+                return respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"deleted":removed,"id":id}),
+                )
+                .await;
+            }
+            "stop" => {
+                let id = arg("id").and_then(|v| v.parse().ok()).unwrap_or(0);
+                return respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"stopped":crate::mp4::stop_job(id)}),
+                )
+                .await;
+            }
+            "start" => {
+                let stream = arg("stream").unwrap_or("");
+                let Some((app, name)) = stream.split_once('/') else {
+                    return respond_json(
+                        &mut socket,
+                        400,
+                        &json!({"code":400,"message":"stream=app/name required"}),
+                    )
+                    .await;
+                };
+                let kind = arg("type").unwrap_or("fmp4");
+                let secs = arg("secs").and_then(|v| v.parse().ok()).unwrap_or(60);
+                let id = match kind {
+                    "flv" => crate::mp4::start_flv(
+                        state.streams.clone(),
+                        app.to_string(),
+                        name.to_string(),
+                        secs,
+                    ),
+                    "mp4" => crate::mp4::start_mp4box(
+                        state.streams.clone(),
+                        app.to_string(),
+                        name.to_string(),
+                        secs,
+                    ),
+                    "hls" => {
+                        crate::mp4::start_hls(state.hls.clone(), app.to_string(), name.to_string())
+                    }
+                    _ => crate::mp4::start_fmp4(
+                        state.streams.clone(),
+                        app.to_string(),
+                        name.to_string(),
+                        secs,
+                        true,
+                    ),
+                };
+                return respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"id":id,"stream":stream,"type":kind}),
+                )
+                .await;
+            }
+            _ => {
+                return respond_json(
+                    &mut socket,
+                    404,
+                    &json!({"code":404,"message":"unknown mp4 action"}),
+                )
+                .await;
+            }
+        }
+    }
     if let Some(rest) = path.strip_prefix("/gb28181/api/download/") {
         let id = rest.trim_end_matches('/');
         return match crate::gb_state() {
