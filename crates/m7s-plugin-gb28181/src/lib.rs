@@ -2173,4 +2173,115 @@ mod broadcast_tests {
             assert!(got_rtp);
         });
     }
+
+    #[test]
+    fn cascade_forward_sends_rtp() {
+        use m7s_sdk::{Tag, TagReader, TagSink, TagStream};
+
+        struct FakeReader {
+            tags: Vec<Tag>,
+        }
+        impl TagReader for FakeReader {
+            fn try_next(&mut self) -> Option<Tag> {
+                if self.tags.is_empty() {
+                    None
+                } else {
+                    Some(self.tags.remove(0))
+                }
+            }
+        }
+        struct FakeStream {
+            tags: Vec<Tag>,
+        }
+        impl TagSink for FakeStream {
+            fn push_tag(&self, _tag_type: u8, _timestamp: u32, _data: Vec<u8>) {}
+            fn leave(&self) {}
+        }
+        impl TagStream for FakeStream {
+            fn tag_reader(&self) -> Box<dyn TagReader> {
+                Box::new(FakeReader {
+                    tags: self.tags.clone(),
+                })
+            }
+            fn snapshot(&self) -> Vec<Tag> {
+                self.tags.clone()
+            }
+            fn tap(&self) -> tokio::sync::broadcast::Receiver<std::sync::Arc<Tag>> {
+                tokio::sync::broadcast::channel(1).1
+            }
+        }
+        struct FakeStreams {
+            stream: Arc<dyn TagStream>,
+        }
+        impl StreamApi for FakeStreams {
+            fn stream(&self, _app: &str, _name: &str) -> Option<Arc<dyn TagStream>> {
+                Some(self.stream.clone())
+            }
+            fn get(&self, _app: &str, _name: &str) -> Option<Arc<dyn TagStream>> {
+                Some(self.stream.clone())
+            }
+            fn list(&self) -> Vec<m7s_sdk::StreamInfo> {
+                Vec::new()
+            }
+            fn count(&self) -> usize {
+                1
+            }
+        }
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let recv = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let target = recv.local_addr().unwrap();
+            let sps = [0x67, 0x42, 0x00, 0x1e];
+            let pps = [0x68, 0xce, 0x3c, 0x80];
+            let mut cfg = vec![1, 0x42, 0, 0x1e, 0xff, 0xe1];
+            cfg.extend_from_slice(&(sps.len() as u16).to_be_bytes());
+            cfg.extend_from_slice(&sps);
+            cfg.push(1);
+            cfg.extend_from_slice(&(pps.len() as u16).to_be_bytes());
+            cfg.extend_from_slice(&pps);
+            let mut config = vec![0x17, 0, 0, 0, 0];
+            config.extend_from_slice(&cfg);
+            let mut frame = vec![0x17, 1, 0, 0, 0];
+            frame.extend_from_slice(&5u32.to_be_bytes());
+            frame.extend_from_slice(&[0x65, 1, 2, 3, 4]);
+            let stream: Arc<dyn TagStream> = Arc::new(FakeStream {
+                tags: vec![
+                    Tag {
+                        tag_type: 9,
+                        timestamp: 0,
+                        data: config,
+                    },
+                    Tag {
+                        tag_type: 9,
+                        timestamp: 40,
+                        data: frame,
+                    },
+                ],
+            });
+            let state = GbState::new(
+                "3402000000",
+                "",
+                30000,
+                Arc::new(FakeStreams { stream }),
+            );
+            let invite = format!(
+                "INVITE sip:3402000000@3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:platform@3402000000>;tag=p\r\nTo: <sip:3402000000@3402000000>\r\nCall-ID: 9\r\nCSeq: 1 INVITE\r\nContent-Type: application/sdp\r\nContent-Length: 120\r\n\r\nv=0\r\nc=IN IP4 127.0.0.1\r\nm=video {} RTP/AVP 96\r\na=recvonly\r\ny=live/foo\r\n",
+                target.port()
+            );
+            let responses = handle(&invite, &state);
+            assert!(responses[0].contains("a=sendonly"), "{}", responses[0]);
+            let mut buf = [0u8; 2048];
+            let (n, _) = timeout(Duration::from_secs(2), recv.recv_from(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(n > 16);
+            assert_eq!(buf[0], 0x80);
+            assert_eq!(&buf[12..16], &[0, 0, 1, 0xba]);
+        });
+    }
 }

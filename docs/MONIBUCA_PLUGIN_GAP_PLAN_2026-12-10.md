@@ -62,7 +62,7 @@
 | WebRTC | WHIP/WHEP、UDP/TCP ICE 双栈、port_range、public_ip、ICE/TURN、CORS、PLI/NACK | WHIP/WHEP、H.264、Opus、TURN 环境变量；`/webrtc/push|pull` 兼容代理；官方 stress WebRTC 推流已验证 | 🟡 | TCP ICE（webrtc-rs 0.11 限制）、WHEP 压测/浏览器矩阵 |
 | SRT | SRT 推/拉、AES、latency_ms、max_bandwidth、listen_addr 配置 | listener/egress、AES、环境变量 passphrase；参数多为默认 | 🟡 | 插件配置节（listen/latency/bandwidth/passphrase）；调用端加密协商；弱网验收 |
 | WebTransport | 推/拉、datagram/stream、TLS 证书配置、max_streams/idle/origins | QUIC datagram TS ingest/echo；证书/端口 env；仅 ingest/echo | 🟡 | 拉流 egress 标准化；配置节；浏览器兼容矩阵；stream 模式 |
-| GB28181 | 注册/目录/实时/PTZ/级联/录像查询回放下载/WS 事件/Digest/NAT | 注册/心跳/Catalog/INVITE/PTZ/回放/录像列表/广播；`/gb28181/ws`；V6 API 别名；上级平台级联 REGISTER + Catalog 响应 + **级联媒体转发（INVITE y=app/name → AVCC→Annex-B、SPS/PPS、RTP/PS）**；设备录像下载 + PS→FLV/TS/MP4（FFmpeg 标准 MP4，失败回退 fMP4） | 🟡 | 级联转发真机验证、Digest/NAT 双 IP、多 SIP 域名 |
+| GB28181 | 注册/目录/实时/PTZ/级联/录像查询回放下载/WS 事件/Digest/NAT | 注册/心跳/Catalog/INVITE/PTZ/回放/录像列表/广播；`/gb28181/ws`；V6 API 别名；上级平台级联 REGISTER + Catalog 响应 + **级联媒体转发（INVITE y=app/name → AVCC→Annex-B、SPS/PPS、RTP/PS；本机 RTP 单测通过）**；设备录像下载 + PS→FLV/TS/MP4（FFmpeg 标准 MP4，失败回退 fMP4） | 🟡 | 级联转发真机验证、Digest/NAT 双 IP、多 SIP 域名 |
 
 ## 4. 插件架构与生命周期差异
 
