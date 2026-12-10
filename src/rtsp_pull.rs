@@ -5,7 +5,8 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use base64::Engine;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::{TcpStream, UdpSocket};
+use tokio::sync::mpsc;
 
 use crate::flv::FlvTag;
 use crate::stream::StreamManager;
@@ -34,6 +35,199 @@ pub async fn pull_with_retry(
 }
 
 async fn pull_once(url: &str, streams: Arc<StreamManager>, app: &str, name: &str) -> Result<()> {
+    let transport = std::env::var("M7S_RTSP_PULL_TRANSPORT").unwrap_or_default();
+    let lower = url.to_ascii_lowercase();
+    if transport.eq_ignore_ascii_case("udp") || lower.contains("transport=udp") {
+        pull_udp_once(url, streams, app, name).await
+    } else {
+        pull_tcp_once(url, streams, app, name).await
+    }
+}
+
+#[derive(Clone, Copy)]
+enum RtpKind {
+    Video,
+    Audio,
+}
+
+async fn udp_rtp_reader(socket: UdpSocket, kind: RtpKind, tx: mpsc::Sender<(RtpKind, Vec<u8>)>) {
+    let mut buf = vec![0u8; 65536];
+    loop {
+        match socket.recv(&mut buf).await {
+            Ok(n) if n > 0 => {
+                if tx.send((kind, buf[..n].to_vec())).await.is_err() {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+}
+
+async fn udp_rtcp_reader(socket: UdpSocket, server: std::net::SocketAddr) {
+    let mut buf = [0u8; 2048];
+    loop {
+        match socket.recv(&mut buf).await {
+            Ok(n) if n > 0 => {
+                if let Some(ssrc) = parse_sr(&buf[..n]) {
+                    let rr = build_rr(ssrc);
+                    let _ = socket.send_to(&rr, server).await;
+                }
+            }
+            _ => break,
+        }
+    }
+}
+
+async fn bind_client_pair() -> Result<(UdpSocket, UdpSocket, u16, u16)> {
+    for _ in 0..200 {
+        let rtp = UdpSocket::bind("0.0.0.0:0").await?;
+        let p1 = rtp.local_addr()?.port();
+        if p1 == u16::MAX {
+            continue;
+        }
+        if let Ok(rtcp) = UdpSocket::bind(("0.0.0.0", p1 + 1)).await {
+            let p2 = rtcp.local_addr()?.port();
+            return Ok((rtp, rtcp, p1, p2));
+        }
+    }
+    bail!("no free local RTSP UDP port pair")
+}
+
+async fn setup_udp_track(
+    socket: &mut TcpStream,
+    path: &str,
+    track: u32,
+    cseq: u32,
+) -> Result<(UdpSocket, UdpSocket, std::net::SocketAddr)> {
+    let (rtp, rtcp, p1, p2) = bind_client_pair().await?;
+    let setup = request(
+        socket,
+        "SETUP",
+        &format!("{path}/trackID={track}"),
+        cseq,
+        &format!("Transport: RTP/AVP;unicast;client_port={p1}-{p2}\r\nSession: m7s\r\n"),
+    )
+    .await?;
+    if !setup.0.contains(" 200 ") {
+        bail!("SETUP udp: {}", setup.0.lines().next().unwrap_or(""));
+    }
+    let lower = setup.0.to_ascii_lowercase();
+    let ports = lower
+        .split("server_port=")
+        .nth(1)
+        .and_then(|v| v.split([';', '\r', '\n']).next())
+        .context("SETUP udp missing server_port")?;
+    let (sp1, sp2) = ports
+        .split_once('-')
+        .context("SETUP udp malformed server_port")?;
+    let sp2: u16 = sp2.trim().parse().context("server_port rtcp")?;
+    let _ = sp1;
+    let peer = socket.peer_addr()?;
+    Ok((rtp, rtcp, std::net::SocketAddr::new(peer.ip(), sp2)))
+}
+
+async fn pull_udp_once(
+    url: &str,
+    streams: Arc<StreamManager>,
+    app: &str,
+    name: &str,
+) -> Result<()> {
+    let (host, raw_path) = parse_url(url)?;
+    let path = raw_path.split('?').next().unwrap_or(&raw_path).to_string();
+    let mut socket = TcpStream::connect(&host).await.context("RTSP connect")?;
+    let describe = request(&mut socket, "DESCRIBE", &path, 1, "").await?;
+    if !describe.0.contains(" 200 ") {
+        bail!("DESCRIBE: {}", describe.0.lines().next().unwrap_or(""));
+    }
+    let (sps, pps) =
+        parse_sprop(&describe.1).with_context(|| format!("SDP missing sprop: {}", describe.1))?;
+    let asc = parse_audio_config(&describe.1);
+
+    let (video_rtp, video_rtcp, video_server_rtcp) =
+        setup_udp_track(&mut socket, &path, 0, 2).await?;
+    let mut audio = None;
+    if let Some(asc) = &asc {
+        let (rtp, rtcp, server_rtcp) = setup_udp_track(&mut socket, &path, 1, 3).await?;
+        let mut header = vec![0xAF, 0x00];
+        header.extend_from_slice(asc);
+        streams
+            .get_or_create(app, name)
+            .push(Arc::new(FlvTag::new(8, 0, header)));
+        audio = Some((rtp, rtcp, server_rtcp));
+    }
+    let play = request(&mut socket, "PLAY", &path, 4, "Session: m7s\r\n\r\n").await?;
+    if !play.0.contains(" 200 ") {
+        bail!("PLAY: {}", play.0.lines().next().unwrap_or(""));
+    }
+
+    let stream = streams.get_or_create(app, name);
+    let mut header = vec![0x17, 0, 0, 0, 0, 1];
+    header.extend_from_slice(&(sps.len() as u16).to_be_bytes());
+    header.extend_from_slice(&sps);
+    header.push(1);
+    header.extend_from_slice(&(pps.len() as u16).to_be_bytes());
+    header.extend_from_slice(&pps);
+    stream.push(Arc::new(FlvTag::new(9, 0, header)));
+
+    let (tx, mut rx) = mpsc::channel::<(RtpKind, Vec<u8>)>(512);
+    let video_rtp_task = tokio::spawn(udp_rtp_reader(video_rtp, RtpKind::Video, tx.clone()));
+    let video_rtcp_task = tokio::spawn(udp_rtcp_reader(video_rtcp, video_server_rtcp));
+    let audio_tasks = audio.map(|(rtp, rtcp, server_rtcp)| {
+        (
+            tokio::spawn(udp_rtp_reader(rtp, RtpKind::Audio, tx.clone())),
+            tokio::spawn(udp_rtcp_reader(rtcp, server_rtcp)),
+        )
+    });
+
+    let mut fu: Vec<u8> = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        tokio::select! {
+            read = socket.read(&mut buf) => {
+                match read {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+            packet = rx.recv() => {
+                let Some((kind, packet)) = packet else { break };
+                match kind {
+                    RtpKind::Video => {
+                        if let Some((ts, access)) = depacketize(&packet, &mut fu) {
+                            let (key, body) = annexb_to_avcc(&access);
+                            let mut data =
+                                vec![if key { 0x17 } else { 0x27 }, 0, 0, 0, 0];
+                            data.extend_from_slice(&body);
+                            stream.push(Arc::new(FlvTag::new(9, ts / 90, data)));
+                        }
+                    }
+                    RtpKind::Audio => {
+                        for (ts, au) in depacketize_audio(&packet) {
+                            let mut data = vec![0xAF, 0x01];
+                            data.extend_from_slice(&au);
+                            stream.push(Arc::new(FlvTag::new(8, ts / 90, data)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    video_rtp_task.abort();
+    video_rtcp_task.abort();
+    if let Some((rtp_task, rtcp_task)) = audio_tasks {
+        rtp_task.abort();
+        rtcp_task.abort();
+    }
+    Ok(())
+}
+
+async fn pull_tcp_once(
+    url: &str,
+    streams: Arc<StreamManager>,
+    app: &str,
+    name: &str,
+) -> Result<()> {
     let (host, path) = parse_url(url)?;
     let mut socket = TcpStream::connect(&host).await.context("RTSP connect")?;
     let describe = request(&mut socket, "DESCRIBE", &path, 1, "").await?;
