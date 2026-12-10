@@ -4840,7 +4840,14 @@ where
         return respond_bytes(&mut socket, 200, "application/octet-stream", &hls.key()).await;
     }
     if file == "index.m3u8" {
-        let playlist = hls.playlist(4);
+        let rewind = query
+            .split('&')
+            .any(|kv| kv.eq_ignore_ascii_case("_HLS_rewind=YES"));
+        let playlist = if rewind {
+            hls.playlist_rewind(4)
+        } else {
+            hls.playlist(4)
+        };
         return respond_text(
             &mut socket,
             200,

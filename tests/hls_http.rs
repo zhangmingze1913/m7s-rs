@@ -138,6 +138,7 @@ fn hls_aes128_playlist_and_key() {
                 max_segments: 4,
                 encrypt: true,
                 key: key.clone(),
+                ..Default::default()
             },
         );
         hls.ensure("live", "enc");

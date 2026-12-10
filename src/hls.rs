@@ -18,22 +18,52 @@ pub struct HlsStream {
     segments: RwLock<VecDeque<Segment>>,
     running: AtomicBool,
     max_segments: usize,
+    segment_secs: u64,
+    dvr_secs: u64,
+    disk_dir: Option<std::path::PathBuf>,
     encrypt: bool,
     key: [u8; 16],
 }
 
 impl HlsStream {
+    #[cfg(test)]
     fn new(max_segments: usize, encrypt: bool, key_hex: &str) -> Self {
+        Self::with_dvr(max_segments, 4, encrypt, key_hex, 0, false, "", "", "")
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with_dvr(
+        max_segments: usize,
+        segment_secs: u64,
+        encrypt: bool,
+        key_hex: &str,
+        dvr_secs: u64,
+        write_to_disk: bool,
+        output_dir: &str,
+        app: &str,
+        name: &str,
+    ) -> Self {
         let mut key = [0u8; 16];
         if key_hex.len() >= 32 {
             for (i, slot) in key.iter_mut().enumerate() {
                 *slot = u8::from_str_radix(&key_hex[i * 2..i * 2 + 2], 16).unwrap_or(0);
             }
         }
+        let disk_dir = if write_to_disk && dvr_secs > 0 {
+            Some(std::path::Path::new(output_dir).join(app).join(name))
+        } else {
+            if dvr_secs > 0 {
+                log::warn!("hls dvr_window requires write_to_disk; DVR disabled");
+            }
+            None
+        };
         Self {
             segments: RwLock::new(VecDeque::new()),
             running: AtomicBool::new(false),
             max_segments: max_segments.max(1),
+            segment_secs: segment_secs.max(1),
+            dvr_secs,
+            disk_dir,
             encrypt,
             key,
         }
@@ -44,23 +74,56 @@ impl HlsStream {
             segment.data =
                 std::sync::Arc::new(encrypt_segment(&segment.data, &self.key, segment.seq));
         }
+        if let Some(dir) = &self.disk_dir {
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                log::warn!("hls create {}: {e}", dir.display());
+            } else if let Err(e) = std::fs::write(
+                dir.join(format!("seg-{}.ts", segment.seq)),
+                segment.data.as_slice(),
+            ) {
+                log::warn!("hls write segment {}: {e}", segment.seq);
+            }
+        }
         let mut segments = self.segments.write().unwrap_or_else(|e| e.into_inner());
         segments.push_back(segment);
-        while segments.len() > self.max_segments {
-            segments.pop_front();
+        let live_span = self.segment_secs * self.max_segments as u64;
+        let keep_span = live_span.saturating_add(self.dvr_secs);
+        let mut total: f64 = segments.iter().map(|s| s.duration).sum();
+        while total > keep_span as f64 && segments.len() > self.max_segments {
+            let Some(old) = segments.pop_front() else {
+                break;
+            };
+            total -= old.duration;
+            if let Some(dir) = &self.disk_dir {
+                let path = dir.join(format!("seg-{}.ts", old.seq));
+                let _ = std::fs::remove_file(path);
+            }
         }
     }
 
-    pub fn playlist(&self, target_secs: u64) -> String {
+    fn render_playlist(&self, target_secs: u64, rewind: bool) -> String {
         let segments = self.segments.read().unwrap_or_else(|e| e.into_inner());
+        let start = if rewind {
+            0
+        } else {
+            segments.len().saturating_sub(self.max_segments)
+        };
         let items: Vec<m7s_plugin_hls::PlaylistSegment> = segments
             .iter()
+            .skip(start)
             .map(|s| m7s_plugin_hls::PlaylistSegment {
                 seq: s.seq,
                 duration: s.duration,
             })
             .collect();
         let mut out = m7s_plugin_hls::playlist(&items, target_secs);
+        if rewind {
+            out = out.replacen(
+                "#EXT-X-VERSION:3\n",
+                "#EXT-X-VERSION:3\n#EXT-X-PLAYLIST-TYPE:EVENT\n",
+                1,
+            );
+        }
         if self.encrypt {
             out = out.replacen(
                 "#EXTM3U\n",
@@ -69,6 +132,15 @@ impl HlsStream {
             );
         }
         out
+    }
+
+    pub fn playlist(&self, target_secs: u64) -> String {
+        self.render_playlist(target_secs, false)
+    }
+
+    /// Full retained DVR window as an EVENT playlist (`?_HLS_rewind=YES`).
+    pub fn playlist_rewind(&self, target_secs: u64) -> String {
+        self.render_playlist(target_secs, true)
     }
 
     pub fn key(&self) -> [u8; 16] {
@@ -144,7 +216,17 @@ impl HlsManager {
             map.entry(key.clone())
                 .or_insert_with(|| {
                     let cfg = self.cfg.read().unwrap_or_else(|e| e.into_inner());
-                    Arc::new(HlsStream::new(cfg.max_segments, cfg.encrypt, &cfg.key))
+                    Arc::new(HlsStream::with_dvr(
+                        cfg.max_segments,
+                        cfg.segment_secs,
+                        cfg.encrypt,
+                        &cfg.key,
+                        cfg.dvr_window,
+                        cfg.write_to_disk,
+                        &cfg.output_dir,
+                        app,
+                        name,
+                    ))
                 })
                 .clone()
         };
@@ -249,6 +331,48 @@ mod tests {
             let segment = playlist.segment(0).expect("segment");
             assert_eq!(segment[0], 0x47);
         });
+    }
+
+    #[test]
+    fn dvr_rewind_and_disk_retention() {
+        let dir = std::env::temp_dir().join(format!(
+            "m7s-hls-dvr-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let h = HlsStream::with_dvr(
+            2,
+            1,
+            false,
+            "",
+            3,
+            true,
+            dir.to_str().unwrap(),
+            "live",
+            "dvr",
+        );
+        for seq in 0..10u64 {
+            h.push(Segment {
+                seq,
+                duration: 1.0,
+                data: Arc::new(vec![0x47, seq as u8]),
+            });
+        }
+        let live = h.playlist(1);
+        assert!(live.contains("seg-9.ts"), "{live}");
+        assert!(!live.contains("seg-0.ts"), "{live}");
+        let rewind = h.playlist_rewind(1);
+        assert!(rewind.contains("#EXT-X-PLAYLIST-TYPE:EVENT"), "{rewind}");
+        assert!(rewind.contains("seg-5.ts"), "{rewind}");
+        assert!(rewind.contains("seg-9.ts"), "{rewind}");
+        assert!(!rewind.contains("seg-4.ts"), "{rewind}");
+        let seg_dir = dir.join("live").join("dvr");
+        assert!(seg_dir.join("seg-9.ts").exists());
+        assert!(!seg_dir.join("seg-4.ts").exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

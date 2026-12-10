@@ -119,6 +119,11 @@ pub struct HlsConfig {
     pub max_segments: usize,
     pub encrypt: bool,
     pub key: String,
+    /// Write TS segments to disk; required for DVR.
+    pub write_to_disk: bool,
+    pub output_dir: String,
+    /// Extra seconds retained beyond the live tail for `_HLS_rewind=YES`.
+    pub dvr_window: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -207,6 +212,9 @@ impl Default for HlsConfig {
             max_segments: 6,
             encrypt: false,
             key: String::new(),
+            write_to_disk: false,
+            output_dir: "./hls".to_string(),
+            dvr_window: 0,
         }
     }
 }
