@@ -137,6 +137,24 @@ pub struct HlsConfig {
     pub output_dir: String,
     /// Extra seconds retained beyond the live tail for `_HLS_rewind=YES`.
     pub dvr_window: u64,
+    /// Configured multivariant masters (`master` = "app/stream").
+    pub abr: Vec<AbrConfig>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AbrConfig {
+    pub master: String,
+    pub renditions: Vec<AbrRendition>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AbrRendition {
+    pub path: String,
+    pub bandwidth: u32,
+    pub resolution: String,
+    pub codecs: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -232,6 +250,7 @@ impl Default for HlsConfig {
             write_to_disk: false,
             output_dir: "./hls".to_string(),
             dvr_window: 0,
+            abr: Vec::new(),
         }
     }
 }

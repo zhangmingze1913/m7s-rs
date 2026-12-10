@@ -202,6 +202,35 @@ impl HlsManager {
         self.cfg.read().unwrap_or_else(|e| e.into_inner()).encrypt
     }
 
+    /// Configured ABR master for `app/name`, if any.
+    pub fn master_playlist(&self, app: &str, name: &str) -> Option<String> {
+        let key = format!("{app}/{name}");
+        let cfg = self.cfg.read().unwrap_or_else(|e| e.into_inner());
+        let abr = cfg.abr.iter().find(|a| a.master == key)?;
+        if abr.renditions.is_empty() {
+            return None;
+        }
+        let mut out = String::from("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-INDEPENDENT-SEGMENTS\n");
+        for r in &abr.renditions {
+            out.push_str(&format!("#EXT-X-STREAM-INF:BANDWIDTH={}", r.bandwidth));
+            if !r.resolution.is_empty() {
+                out.push_str(&format!(",RESOLUTION={}", r.resolution));
+            }
+            if !r.codecs.is_empty() {
+                out.push_str(&format!(",CODECS=\"{}\"", r.codecs));
+            }
+            out.push('\n');
+            let path = r.path.trim_matches('/');
+            if path.starts_with("http://") || path.starts_with("https://") {
+                out.push_str(path);
+            } else {
+                out.push_str(&format!("/hls/{path}/index.m3u8"));
+            }
+            out.push('\n');
+        }
+        Some(out)
+    }
+
     pub fn key_bytes(&self) -> [u8; 16] {
         parse_key(&self.cfg.read().unwrap_or_else(|e| e.into_inner()).key)
     }
@@ -331,6 +360,45 @@ mod tests {
             let segment = playlist.segment(0).expect("segment");
             assert_eq!(segment[0], 0x47);
         });
+    }
+
+    #[test]
+    fn abr_master_from_config() {
+        use crate::config::{AbrConfig, AbrRendition, HlsConfig};
+        let cfg = HlsConfig {
+            enabled: true,
+            abr: vec![AbrConfig {
+                master: "live/show".to_string(),
+                renditions: vec![
+                    AbrRendition {
+                        path: "live/show_720p".to_string(),
+                        bandwidth: 2_500_000,
+                        resolution: "1280x720".to_string(),
+                        codecs: "avc1.64001f,mp4a.40.2".to_string(),
+                    },
+                    AbrRendition {
+                        path: "live/show_480p".to_string(),
+                        bandwidth: 1_200_000,
+                        resolution: "854x480".to_string(),
+                        codecs: String::new(),
+                    },
+                ],
+            }],
+            ..Default::default()
+        };
+        let manager = HlsManager::new(StreamManager::new(1), cfg);
+        let master = manager.master_playlist("live", "show").unwrap();
+        assert!(master.contains("BANDWIDTH=2500000"), "{master}");
+        assert!(master.contains("RESOLUTION=1280x720"), "{master}");
+        assert!(
+            master.contains("/hls/live/show_720p/index.m3u8"),
+            "{master}"
+        );
+        assert!(
+            master.contains("/hls/live/show_480p/index.m3u8"),
+            "{master}"
+        );
+        assert!(manager.master_playlist("live", "other").is_none());
     }
 
     #[test]

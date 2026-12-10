@@ -4822,7 +4822,10 @@ where
         return respond_text(&mut socket, 404, "text/plain", "HLS disabled").await;
     };
     if file == "master.m3u8" {
-        let master = hls_master(&state, app, name);
+        let master = state
+            .hls
+            .master_playlist(app, name)
+            .or_else(|| hls_master(&state, app, name));
         return match master {
             Some(text) => {
                 respond_text(
@@ -4840,6 +4843,15 @@ where
         return respond_bytes(&mut socket, 200, "application/octet-stream", &hls.key()).await;
     }
     if file == "index.m3u8" {
+        if let Some(master) = state.hls.master_playlist(app, name) {
+            return respond_text(
+                &mut socket,
+                200,
+                "application/vnd.apple.mpegurl",
+                &signed_hls(&master, query),
+            )
+            .await;
+        }
         let rewind = query
             .split('&')
             .any(|kv| kv.eq_ignore_ascii_case("_HLS_rewind=YES"));

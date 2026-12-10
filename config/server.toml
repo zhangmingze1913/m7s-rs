@@ -51,6 +51,10 @@ password = ""
 enabled = true
 segment_secs = 4
 max_segments = 6
+write_to_disk = false
+output_dir = "./hls"
+dvr_window = 0
+abr = []
 
 [record]
 enabled = true
