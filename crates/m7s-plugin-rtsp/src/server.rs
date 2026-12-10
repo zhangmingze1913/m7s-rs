@@ -20,6 +20,36 @@ use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, BufWriter, ReadHalf, sp
 
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
+fn udp_port_range() -> (u16, u16) {
+    let min = std::env::var("M7S_RTSP_UDP_PORT_MIN")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10_000u16);
+    let max = std::env::var("M7S_RTSP_UDP_PORT_MAX")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20_000u16);
+    if min >= max {
+        (min, min.saturating_add(1000))
+    } else {
+        (min, max)
+    }
+}
+
+async fn bind_udp_pair() -> Result<(UdpSocket, UdpSocket)> {
+    let (min, max) = udp_port_range();
+    let mut port = min;
+    while port < max {
+        if let Ok(rtp) = UdpSocket::bind(("0.0.0.0", port)).await {
+            if let Ok(rtcp) = UdpSocket::bind(("0.0.0.0", port + 1)).await {
+                return Ok((rtp, rtcp));
+            }
+        }
+        port = port.saturating_add(2);
+    }
+    bail!("no free RTSP UDP port pair in {min}-{max}")
+}
+
 fn multicast_interface() -> std::net::Ipv4Addr {
     if let Ok(v) = std::env::var("M7S_RTSP_MULTICAST_IF") {
         if let Ok(ip) = v.parse() {
@@ -309,9 +339,9 @@ async fn handle(
                 } else if let Some((cp1, cp2)) = client_ports(&request.headers) {
                     let peer = socket.peer_addr()?;
 
-                    let rtp = Arc::new(UdpSocket::bind("0.0.0.0:0").await?);
-
-                    let rtcp = Arc::new(UdpSocket::bind("0.0.0.0:0").await?);
+                    let (rtp, rtcp) = bind_udp_pair().await?;
+                    let rtp = Arc::new(rtp);
+                    let rtcp = Arc::new(rtcp);
 
                     let sp1 = rtp.local_addr()?.port();
 

@@ -171,6 +171,8 @@ pub struct AuthConfig {
 pub struct RtspConfig {
     pub enabled: bool,
     pub bind: String,
+    pub udp_port_min: u16,
+    pub udp_port_max: u16,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -200,6 +202,8 @@ impl Default for RtspConfig {
         Self {
             enabled: false,
             bind: "0.0.0.0:8554".to_string(),
+            udp_port_min: 10_000,
+            udp_port_max: 20_000,
         }
     }
 }

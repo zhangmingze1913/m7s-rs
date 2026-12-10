@@ -19,4 +19,6 @@ fn rtmp_config_defaults_and_chunk_bounds() {
     assert_eq!(cfg.webrtc.whep_bind, "0.0.0.0:8081");
     assert_eq!(cfg.webrtc.whip_bind, "0.0.0.0:8082");
     assert_eq!(cfg.webtransport.listen, "0.0.0.0:4443");
+    assert_eq!(cfg.rtsp.udp_port_min, 10_000);
+    assert_eq!(cfg.rtsp.udp_port_max, 20_000);
 }

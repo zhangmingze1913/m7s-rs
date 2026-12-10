@@ -204,6 +204,14 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         });
     }
     if let Some(listener) = rtsp_listener {
+        if cfg.rtsp.enabled {
+            // SAFETY: startup is still single-threaded; the RTSP server reads
+            // these when SETUP allocates UDP ports.
+            unsafe {
+                std::env::set_var("M7S_RTSP_UDP_PORT_MIN", cfg.rtsp.udp_port_min.to_string());
+                std::env::set_var("M7S_RTSP_UDP_PORT_MAX", cfg.rtsp.udp_port_max.to_string());
+            }
+        }
         let rtsp_ctx = ctx.clone();
         tokio::spawn(async move {
             if let Err(e) = rtsp::run_with_context(listener, rtsp_ctx).await {
