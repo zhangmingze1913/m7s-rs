@@ -1,7 +1,9 @@
 //! ONVIF device registry and operations exposed through the admin API.
 
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Serialize)]
 pub struct OnvifDevice {
@@ -45,6 +47,10 @@ pub fn remove(endpoint: &str) -> bool {
     if let Some(db) = crate::meta_db::global() {
         let _ = db.delete_onvif(endpoint);
     }
+    capability_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(endpoint);
     n != list.len()
 }
 
@@ -112,8 +118,35 @@ pub fn ptz_set_body(profile: &str, name: &str) -> String {
     )
 }
 
+fn capability_cache() -> &'static Mutex<HashMap<String, (Instant, String)>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, (Instant, String)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn capability_ttl() -> Duration {
+    let secs = std::env::var("M7S_ONVIF_CACHE_TTL")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(60);
+    Duration::from_secs(secs)
+}
+
+/// Cached ONVIF capabilities (default TTL 60 s, `M7S_ONVIF_CACHE_TTL`).
 pub async fn capability(endpoint: &str) -> Result<String, String> {
-    ptz_soap(endpoint, "<tds:GetCapabilities/>").await
+    {
+        let cache = capability_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, xml)) = cache.get(endpoint)
+            && at.elapsed() < capability_ttl()
+        {
+            return Ok(xml.clone());
+        }
+    }
+    let xml = ptz_soap(endpoint, "<tds:GetCapabilities/>").await?;
+    capability_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(endpoint.to_string(), (Instant::now(), xml.clone()));
+    Ok(xml)
 }
 
 /// Derive the ONVIF imaging service URL from the device service URL.
@@ -178,5 +211,36 @@ pub fn restore() {
             password: crate::secret::decrypt(&password),
             added: crate::time::now_ms() as u64,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capability_cache_ttl() {
+        capability_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert("cam1".to_string(), (Instant::now(), "<xml/>".to_string()));
+        {
+            let cache = capability_cache().lock().unwrap_or_else(|e| e.into_inner());
+            let (at, xml) = cache.get("cam1").unwrap();
+            assert!(at.elapsed() < capability_ttl());
+            assert_eq!(xml, "<xml/>");
+        }
+        capability_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove("cam1");
+    }
+
+    #[test]
+    fn imaging_url_derivation() {
+        assert_eq!(
+            imaging_service_url("http://cam/onvif/device_service"),
+            "http://cam/onvif/imaging_service"
+        );
     }
 }
