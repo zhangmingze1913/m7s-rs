@@ -242,6 +242,13 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
                 std::env::set_var("M7S_TURN_PASS", &cfg.webrtc.turn_pass);
             }
         }
+        // SAFETY: startup-only environment setup.
+        unsafe {
+            std::env::set_var(
+                "M7S_WEBRTC_NACK_BUFFER",
+                cfg.webrtc.nack_buffer_size.to_string(),
+            );
+        }
         if let Some(rest) = cfg.webrtc.port_range.strip_prefix("udp:")
             && let Some((min, max)) = rest.split_once('-')
             && let (Ok(min), Ok(max)) = (min.trim().parse::<u16>(), max.trim().parse::<u16>())

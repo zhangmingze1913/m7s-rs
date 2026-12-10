@@ -72,6 +72,8 @@ pub struct WebrtcConfig {
     pub turn_url: String,
     pub turn_user: String,
     pub turn_pass: String,
+    /// NACK retransmission buffer; rounded up to a power of two (64..32768).
+    pub nack_buffer_size: usize,
 }
 
 impl Default for WebrtcConfig {
@@ -86,6 +88,7 @@ impl Default for WebrtcConfig {
             turn_url: String::new(),
             turn_user: String::new(),
             turn_pass: String::new(),
+            nack_buffer_size: 200,
         }
     }
 }

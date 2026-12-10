@@ -356,6 +356,18 @@ pub fn registry(key: &str) -> Registry {
     r.add(Box::new(RembBuilder {
         key: key.to_string(),
     }));
+    let nack = std::env::var("M7S_WEBRTC_NACK_BUFFER")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(200)
+        .clamp(64, 32768);
+    let log2 = nack.next_power_of_two().trailing_zeros().clamp(6, 15) as u8;
+    r.add(Box::new(
+        interceptor::nack::generator::Generator::builder().with_log2_size_minus_6(log2 - 6),
+    ));
+    r.add(Box::new(
+        interceptor::nack::responder::Responder::builder().with_log2_size(log2),
+    ));
     r
 }
 
