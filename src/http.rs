@@ -1529,6 +1529,28 @@ where
         let id = rest.trim_end_matches('/');
         return match crate::gb_state() {
             Some(s) => {
+                if method == "POST" && id.ends_with("/convert") {
+                    let id = id.trim_end_matches("/convert");
+                    let input = format!("data/gb_downloads/{id}.ps");
+                    let output = format!("data/gb_downloads/{id}.flv");
+                    return match crate::gb28181::ps_flv::convert_ps_to_flv(
+                        std::path::Path::new(&input),
+                        std::path::Path::new(&output),
+                    ) {
+                        Ok((bytes, videos, audios)) => respond_json(
+                            &mut socket,
+                            200,
+                            &json!({"code":0,"url":format!("/gb28181/download/{id}.flv"),"bytes":bytes,"videos":videos,"audios":audios}),
+                        )
+                        .await,
+                        Err(e) => respond_json(
+                            &mut socket,
+                            500,
+                            &json!({"code":500,"message":e.to_string()}),
+                        )
+                        .await,
+                    };
+                }
                 if method == "POST" && id.ends_with("/stop") {
                     let id = id.trim_end_matches("/stop");
                     match s.stop_download(id) {
@@ -1565,6 +1587,13 @@ where
     }
     if let Some(rest) = path.strip_prefix("/gb28181/download/") {
         let id = rest.trim_end_matches('/');
+        if let Some(name) = id.strip_suffix(".flv") {
+            let path = format!("data/gb_downloads/{name}.flv");
+            return match std::fs::read(&path) {
+                Ok(data) => respond_bytes(&mut socket, 200, "video/x-flv", &data).await,
+                Err(_) => respond_text(&mut socket, 404, "text/plain", "flv not found").await,
+            };
+        }
         let path = format!("data/gb_downloads/{id}.ps");
         return match std::fs::read(&path) {
             Ok(data) => respond_bytes(&mut socket, 200, "application/octet-stream", &data).await,

@@ -8,6 +8,7 @@
 
 pub mod platform;
 pub mod ps;
+pub mod ps_flv;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, RwLock};
@@ -738,7 +739,7 @@ fn process_payload(stream: &Arc<dyn m7s_sdk::TagStream>, session: &mut GbSession
         session.ts = session.ts.wrapping_add(40);
     }
 }
-fn adts_frame(data: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+pub(crate) fn adts_frame(data: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     if data.len() < 7 || data[0] != 0xff || data[1] & 0xf0 != 0xf0 {
         return None;
     }
@@ -765,7 +766,7 @@ fn avc_config(sps: &[u8], pps: &[u8]) -> Vec<u8> {
     out.extend_from_slice(pps);
     out
 }
-fn annexb_nalus(data: &[u8]) -> Vec<&[u8]> {
+pub(crate) fn annexb_nalus(data: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
     let mut i = 0;
     while i + 3 <= data.len() {
