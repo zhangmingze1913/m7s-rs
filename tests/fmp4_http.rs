@@ -57,6 +57,19 @@ fn fmp4_playlist_blocking_reload() {
             let (status, part) = get_range(port, "/fmp4/live/fm/seg-0.m4s", "bytes=0-9").await;
             assert_eq!(status, 206);
             assert_eq!(part.len(), 10);
+
+            let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            s.write_all(b"GET /hls/live/fm/index.m3u8?_HLS_msn=0 HTTP/1.1\r\nHost: t\r\n\r\n")
+                .await
+                .unwrap();
+            let mut buf = Vec::new();
+            s.read_to_end(&mut buf).await.unwrap();
+            let text = String::from_utf8_lossy(&buf);
+            assert!(text.starts_with("HTTP/1.1 307"), "{text}");
+            assert!(
+                text.contains("Location: /fmp4/live/fm/index.m3u8?_HLS_msn=0"),
+                "{text}"
+            );
         });
 }
 

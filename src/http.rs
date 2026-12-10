@@ -4880,6 +4880,12 @@ where
     let Some(hls) = state.hls.ensure(app, name) else {
         return respond_text(&mut socket, 404, "text/plain", "HLS disabled").await;
     };
+    if file == "index.m3u8" && query.split('&').any(|kv| kv.starts_with("_HLS_msn=")) {
+        // LL-HLS parts are produced by the fMP4 pipeline; keep the V6 HLS
+        // entry point working by handing the client to that endpoint.
+        let location = format!("/fmp4/{app}/{name}/index.m3u8?{query}");
+        return respond_redirect(&mut socket, &location).await;
+    }
     if file == "master.m3u8" {
         let master = state
             .hls
