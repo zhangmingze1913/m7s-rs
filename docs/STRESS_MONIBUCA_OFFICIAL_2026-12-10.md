@@ -135,3 +135,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\perf_monibuca_stress
 ```
 
 Go v5 client 见 `tools/m7s-go-client/`（`go.mod` 使用本地 `replace`，需要先克隆 v5 源码到 `tools/monibuca-v5`；`m7s-client.exe`、`go.sum` 已 gitignore）。
+
+## 8. 多进程扩展测试（补充）
+
+为绕开官方 stress 单进程 100 路拉流限制，新增
+[scripts/perf_monibuca_stress_multi.ps1](../scripts/perf_monibuca_stress_multi.ps1)：
+
+- 动态选择空闲控制端口（避免 8787 系列端口被其它进程占用）；
+- 每个 stress 进程最多 100 路，推流前缀按进程区分；
+- 等待所有 push active 后再启动 pull。
+
+结果：
+
+| 场景 | 服务端结果 | 说明 |
+|---|---|---|
+| 5 进程 × 100 推流 + 5 进程 × 100 拉流 | 500 streams、push active 500、RSS 216.8MiB、CPU 2.03s/5s；pull 失败 500 | 官方 stress 在多进程并发拉流时出现客户端侧 `tcp set_nodelay error 10022`/解码失败 |
+| 1 进程 × 100 推流 + 10 进程 × 100 拉流 | 100 streams、push active 100；pull 失败 1000 | 拉流未建立，仍为客户端侧限制 |
+| 跨进程 1×100 推 + 1×100 拉 | 100 streams、subscribers 100、pull active 100、failed 0 | 证明服务端跨 stress 进程可正常服务；失败与多进程并发拉流有关 |
+
+结论：
+
+- 服务端 500 路 RTMP ingest 可运行（CPU 约 40% 单核、RSS 217MiB）；
+- 官方 stress 单进程 100 路拉流稳定；多进程同时拉流在本机 Windows 上受工具/句柄限制，不作为服务端容量结论；
+- 后续容量测试应在多机或多进程错峰拉流下进行。
