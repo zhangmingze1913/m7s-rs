@@ -62,7 +62,7 @@
 | WebRTC | WHIP/WHEP、UDP/TCP ICE 双栈、port_range、public_ip、ICE/TURN、CORS、PLI/NACK | WHIP/WHEP、H.264、Opus、TURN 环境变量 | 🟡 | `port_range`/双栈/`public_ip`/`pli_interval`/`nack_buffer_size`/CORS 配置；浏览器互操作验收 |
 | SRT | SRT 推/拉、AES、latency_ms、max_bandwidth、listen_addr 配置 | listener/egress、AES、环境变量 passphrase；参数多为默认 | 🟡 | 插件配置节（listen/latency/bandwidth/passphrase）；调用端加密协商；弱网验收 |
 | WebTransport | 推/拉、datagram/stream、TLS 证书配置、max_streams/idle/origins | QUIC datagram TS ingest/echo；证书/端口 env；仅 ingest/echo | 🟡 | 拉流 egress 标准化；配置节；浏览器兼容矩阵；stream 模式 |
-| GB28181 | 注册/目录/实时/PTZ/级联/录像查询回放下载/WS 事件/Digest/NAT | 注册/心跳/Catalog/INVITE/PTZ/回放/录像列表/广播；`/gb28181/ws` 设备事件；单 SIP 配置 | 🟡 | 平台级联、设备端录像下载与保留、Digest/NAT 双 IP、多 SIP 域名；真机联调 |
+| GB28181 | 注册/目录/实时/PTZ/级联/录像查询回放下载/WS 事件/Digest/NAT | 注册/心跳/Catalog/INVITE/PTZ/回放/录像列表/广播；`/gb28181/ws` 设备事件；V6 `/gb28181/api/devices|channels|ptz|invite|bye|playback` 别名 | 🟡 | 平台级联、设备端录像下载与保留、Digest/NAT 双 IP、多 SIP 域名；真机联调 |
 
 ## 4. 插件架构与生命周期差异
 

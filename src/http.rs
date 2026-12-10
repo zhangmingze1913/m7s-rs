@@ -1132,6 +1132,166 @@ where
         }
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
     }
+    if path == "/gb28181/api/devices" {
+        return match crate::gb_state() {
+            Some(s) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":s.devices_json()["devices"]}),
+                )
+                .await
+            }
+            None => respond_json(&mut socket, 200, &json!({"code":0,"data":[]})).await,
+        };
+    }
+    if path == "/gb28181/api/channels" {
+        return match crate::gb_state() {
+            Some(s) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":s.catalog_channels()}),
+                )
+                .await
+            }
+            None => respond_json(&mut socket, 200, &json!({"code":0,"data":[]})).await,
+        };
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/devices/") {
+        let mut parts = rest.split('/');
+        let device = parts.next().unwrap_or("");
+        let action = parts.next().unwrap_or("");
+        if !device.is_empty() {
+            let body: Value = serde_json::from_str(request_body).unwrap_or(Value::Null);
+            match action {
+                "ptz" if method == "POST" => {
+                    let cmd = body["cmd"]
+                        .as_str()
+                        .or_else(|| {
+                            target.split_once('?').and_then(|(_, q)| {
+                                q.split('&').find_map(|kv| kv.strip_prefix("cmd="))
+                            })
+                        })
+                        .unwrap_or("stop");
+                    return match crate::gb_state() {
+                        Some(s) => match s.send_ptz(device, cmd).await {
+                            Ok(()) => {
+                                respond_json(
+                                    &mut socket,
+                                    200,
+                                    &json!({"code":0,"device":device,"cmd":cmd}),
+                                )
+                                .await
+                            }
+                            Err(e) => {
+                                respond_json(
+                                    &mut socket,
+                                    502,
+                                    &json!({"code":502,"message":e.to_string()}),
+                                )
+                                .await
+                            }
+                        },
+                        None => {
+                            respond_json(
+                                &mut socket,
+                                400,
+                                &json!({"code":400,"message":"gb28181 disabled"}),
+                            )
+                            .await
+                        }
+                    };
+                }
+                "invite" if method == "POST" => {
+                    let stream = body["streamPath"]
+                        .as_str()
+                        .or_else(|| body["channelId"].as_str())
+                        .unwrap_or("live/test");
+                    return match crate::gb_state() {
+                        Some(s) => match s.send_invite(device, stream).await {
+                            Ok(()) => {
+                                respond_json(
+                                    &mut socket,
+                                    200,
+                                    &json!({"code":0,"device":device,"stream":stream}),
+                                )
+                                .await
+                            }
+                            Err(e) => {
+                                respond_json(
+                                    &mut socket,
+                                    502,
+                                    &json!({"code":502,"message":e.to_string()}),
+                                )
+                                .await
+                            }
+                        },
+                        None => {
+                            respond_json(
+                                &mut socket,
+                                400,
+                                &json!({"code":400,"message":"gb28181 disabled"}),
+                            )
+                            .await
+                        }
+                    };
+                }
+                "bye" if method == "POST" => {
+                    return match crate::gb_state() {
+                        Some(s) => match s.send_bye(device).await {
+                            Ok(()) => respond_json(&mut socket, 200, &json!({"code":0})).await,
+                            Err(e) => {
+                                respond_json(
+                                    &mut socket,
+                                    502,
+                                    &json!({"code":502,"message":e.to_string()}),
+                                )
+                                .await
+                            }
+                        },
+                        None => {
+                            respond_json(
+                                &mut socket,
+                                400,
+                                &json!({"code":400,"message":"gb28181 disabled"}),
+                            )
+                            .await
+                        }
+                    };
+                }
+                "playback" if method == "POST" => {
+                    let start = body["start"].as_str().unwrap_or("0");
+                    let end = body["end"].as_str().unwrap_or("0");
+                    return match crate::gb_state() {
+                        Some(s) => match s.send_playback(device, start, end).await {
+                            Ok(()) => {
+                                respond_json(&mut socket, 200, &json!({"code":0,"device":device}))
+                                    .await
+                            }
+                            Err(e) => {
+                                respond_json(
+                                    &mut socket,
+                                    502,
+                                    &json!({"code":502,"message":e.to_string()}),
+                                )
+                                .await
+                            }
+                        },
+                        None => {
+                            respond_json(
+                                &mut socket,
+                                400,
+                                &json!({"code":400,"message":"gb28181 disabled"}),
+                            )
+                            .await
+                        }
+                    };
+                }
+                _ => {}
+            }
+        }
+    }
     if path == "/gb28181/download" {
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
         let id = q
