@@ -43,7 +43,7 @@
 | Test | test | `m7s-plugin-test` | 存在 |
 | Device 4 | onvif/v4l2/alsa/homekit | 同名 crate 均存在 | Linux 设备依赖；行为对标未展开 |
 | Room 扩展 | live、meeting、customer-service | live、meeting；customer-service HTTP + `/customer-service/ws` 信令（accept/reject/transfer/end） | 🟡 | Room 统一回调、Admin 工作台、客服音频混音 |
-| 内置服务 | Room（引擎内置） | `RoomApi` trait + 三适配器；`/room/api/*` HTTP、`/room/api/ws` 广播、进程内 `RoomCallback` 注册 | 🟡 | 跨进程广播 |
+| 内置服务 | Room（引擎内置） | `RoomApi` trait + 三适配器；HTTP、WS 广播、`RoomCallback`、**跨进程 webhook 转发/接收**（`M7S_ROOM_WEBHOOKS` + `/room/api/events`） | ✅ | 集群内鉴权/重试 |
 | Advanced | cluster | `m7s-plugin-cluster` | 存在 |
 | 内置 | auth/license | `src/auth.rs`/配置 | 无独立 license 插件 |
 

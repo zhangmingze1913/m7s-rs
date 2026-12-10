@@ -1299,6 +1299,15 @@ where
         }
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
     }
+    if path == "/room/api/events" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        if let Ok(event) = serde_json::from_str::<Value>(request_body) {
+            crate::room_api::publish_external(event);
+        }
+        return respond_json(&mut socket, 200, &json!({"code":0})).await;
+    }
     if path == "/room/api/ws" {
         if !is_websocket_upgrade(head) {
             return respond_text(&mut socket, 400, "text/plain", "websocket required").await;

@@ -291,6 +291,68 @@ fn notify(kind: &str, name: &str, action: &str, data: &Value) {
     for callback in list.iter() {
         callback(kind, name, action, data);
     }
+    drop(list);
+}
+
+fn webhooks() -> Vec<String> {
+    std::env::var("M7S_ROOM_WEBHOOKS")
+        .map(|v| {
+            v.split([',', ';', ' '])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+async fn post_json(url: &str, body: &str) -> std::io::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let rest = url.strip_prefix("http://").unwrap_or(url);
+    let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let mut stream = tokio::net::TcpStream::connect(authority).await?;
+    let request = format!(
+        "POST /{path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).await?;
+    stream.flush().await?;
+    let mut buf = [0u8; 256];
+    let _ = stream.read(&mut buf).await;
+    Ok(())
+}
+
+fn forward_event(event: &Value) {
+    let urls = webhooks();
+    if urls.is_empty() {
+        return;
+    }
+    let body = event.to_string();
+    for url in urls {
+        let body = body.clone();
+        tokio::spawn(async move {
+            let _ = post_json(&url, &body).await;
+        });
+    }
+}
+
+/// Re-publish an event received from a peer node into local Room WS clients.
+pub fn publish_external(event: Value) {
+    forward_event(&event);
+    emit(event);
+}
+
+fn dispatch_event(kind: &str, name: &str, action: &str, data: &Value) {
+    notify(kind, name, action, data);
+    let event = json!({
+        "type": "room_action",
+        "kind": kind,
+        "name": name,
+        "action": action,
+        "data": data,
+    });
+    forward_event(&event);
+    emit(event);
 }
 
 /// Subscribe to unified room events for `/room/api/ws`.
@@ -322,14 +384,7 @@ pub fn action(kind: &str, name: &str, action: &str, body: &Value) -> Result<Valu
         .ok_or((404, "unknown room kind".to_string()))?
         .action(name, action, body);
     if let Ok(value) = &result {
-        notify(kind, name, action, value);
-        emit(json!({
-            "type": "room_action",
-            "kind": kind,
-            "name": name,
-            "action": action,
-            "data": value,
-        }));
+        dispatch_event(kind, name, action, value);
     }
     result
 }
@@ -337,6 +392,23 @@ pub fn action(kind: &str, name: &str, action: &str, body: &Value) -> Result<Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_event_broadcast() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let mut rx = subscribe();
+            publish_external(json!({"type":"peer_event","kind":"live","name":"x"}));
+            let msg = tokio::time::timeout(std::time::Duration::from_secs(1), rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(msg.contains("peer_event"), "{msg}");
+        });
+    }
 
     #[test]
     fn adapters_dispatch_live_and_customer() {
