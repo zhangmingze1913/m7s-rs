@@ -13,6 +13,13 @@ struct Track {
     avcc: Vec<u8>,
 }
 
+#[derive(Clone, Debug)]
+struct AudioTrack {
+    id: u32,
+    timescale: u32,
+    asc: Vec<u8>,
+}
+
 struct Sample {
     ts_ms: u64,
     key: bool,
@@ -62,6 +69,76 @@ fn find_avcc(data: &[u8]) -> Option<Vec<u8>> {
         i += 1;
     }
     None
+}
+
+fn find_raw_box<'a>(data: &'a [u8], typ: &[u8; 4]) -> Option<&'a [u8]> {
+    let mut i = 4usize;
+    while i + 4 <= data.len() {
+        if &data[i..i + 4] == typ {
+            let size = u32::from_be_bytes(data[i - 4..i].try_into().ok()?) as usize;
+            if size >= 8 && i - 4 + size <= data.len() {
+                return Some(&data[i + 4..i - 4 + size]);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn parse_asc(esds: &[u8]) -> Option<Vec<u8>> {
+    let mut i = 4usize;
+    while i < esds.len() {
+        let tag = esds[i];
+        i += 1;
+        let mut len = 0usize;
+        for _ in 0..4 {
+            let b = *esds.get(i)?;
+            i += 1;
+            len = (len << 7) | (b & 0x7f) as usize;
+            if b & 0x80 == 0 {
+                break;
+            }
+        }
+        if tag == 0x05 {
+            return Some(esds.get(i..i + len)?.to_vec());
+        }
+        i += len;
+    }
+    None
+}
+
+fn parse_audio(moov: &[u8]) -> Option<AudioTrack> {
+    let mut audio_trak: Option<&[u8]> = None;
+    for (typ, body) in boxes(moov) {
+        if &typ == b"trak"
+            && let Some(hdlr) = find(body, b"hdlr")
+            && hdlr.len() >= 12
+            && &hdlr[8..12] == b"soun"
+        {
+            audio_trak = Some(body);
+            break;
+        }
+    }
+    let trak = audio_trak?;
+    let tkhd = find(trak, b"tkhd")?;
+    let id = if *tkhd.first()? == 1 {
+        u32::from_be_bytes(tkhd.get(20..24)?.try_into().ok()?)
+    } else {
+        u32::from_be_bytes(tkhd.get(12..16)?.try_into().ok()?)
+    };
+    let mdhd = find(trak, b"mdhd")?;
+    let timescale = if *mdhd.first()? == 1 {
+        u32::from_be_bytes(mdhd.get(20..24)?.try_into().ok()?)
+    } else {
+        u32::from_be_bytes(mdhd.get(12..16)?.try_into().ok()?)
+    };
+    let stsd = find(trak, b"stsd")?;
+    let esds = find_raw_box(stsd, b"esds")?;
+    Some(AudioTrack {
+        id,
+        timescale,
+        asc: parse_asc(esds)?,
+    })
 }
 
 fn parse_moov(moov: &[u8]) -> Option<Track> {
@@ -138,7 +215,8 @@ fn trun_samples(
     data: &[u8],
     moof: &[u8],
     moof_start: usize,
-    track: &Track,
+    wanted_track: u32,
+    timescale: u32,
     base_ts: u64,
 ) -> Vec<Sample> {
     let mut out = Vec::new();
@@ -152,7 +230,7 @@ fn trun_samples(
         };
         let flags = u32::from_be_bytes(tfhd[0..4].try_into().unwrap()) & 0x00ff_ffff;
         let track_id = u32::from_be_bytes(tfhd[4..8].try_into().unwrap());
-        if track_id != track.id {
+        if track_id != wanted_track {
             continue;
         }
         let mut pos = 8;
@@ -240,7 +318,7 @@ fn trun_samples(
                 break;
             }
             out.push(Sample {
-                ts_ms: ts * 1000 / track.timescale as u64,
+                ts_ms: ts * 1000 / timescale as u64,
                 key: sflags & 0x0001_0000 == 0,
                 data: data[data_pos..data_pos + size as usize].to_vec(),
             });
@@ -255,14 +333,23 @@ fn trun_samples(
 pub fn demux_to_flv(input: &std::path::Path) -> Result<PathBuf, String> {
     let data = std::fs::read(input).map_err(|e| e.to_string())?;
     let moov = find(&data, b"moov").ok_or_else(|| "moov not found".to_string())?;
-    let track = parse_moov(moov).ok_or_else(|| "no video track".to_string())?;
-    let mut tags: Vec<u8> = Vec::new();
-    // FLV header + previous tag size 0.
-    tags.extend_from_slice(&crate::flv::flv_header(true, false));
-    let mut video_cfg = vec![0x17, 0, 0, 0, 0];
-    video_cfg.extend_from_slice(&track.avcc);
-    tags.extend_from_slice(&crate::flv::FlvTag::new(9, 0, video_cfg).to_bytes());
-    let mut written = 0;
+    let video = parse_moov(moov);
+    let audio = parse_audio(moov);
+    if video.is_none() && audio.is_none() {
+        return Err("no audio/video track".to_string());
+    }
+    let mut tags: Vec<u8> = crate::flv::flv_header(audio.is_some(), video.is_some()).to_vec();
+    if let Some(video) = &video {
+        let mut cfg = vec![0x17, 0, 0, 0, 0];
+        cfg.extend_from_slice(&video.avcc);
+        tags.extend_from_slice(&crate::flv::FlvTag::new(9, 0, cfg).to_bytes());
+    }
+    if let Some(audio) = &audio {
+        let mut cfg = vec![0xAF, 0];
+        cfg.extend_from_slice(&audio.asc);
+        tags.extend_from_slice(&crate::flv::FlvTag::new(8, 0, cfg).to_bytes());
+    }
+    let mut rows: Vec<(u64, Vec<u8>)> = Vec::new();
     let mut offset = 0usize;
     while offset + 8 <= data.len() {
         let size = u32::from_be_bytes(data[offset..offset + 4].try_into().unwrap()) as usize;
@@ -271,19 +358,30 @@ pub fn demux_to_flv(input: &std::path::Path) -> Result<PathBuf, String> {
         }
         if &data[offset + 4..offset + 8] == b"moof" {
             let moof = &data[offset + 8..offset + size];
-            for sample in trun_samples(&data, moof, offset, &track, 0) {
-                let mut body = vec![if sample.key { 0x17 } else { 0x27 }, 1, 0, 0, 0];
-                body.extend_from_slice(&sample.data);
-                tags.extend_from_slice(
-                    &crate::flv::FlvTag::new(9, sample.ts_ms as u32, body).to_bytes(),
-                );
-                written += 1;
+            if let Some(video) = &video {
+                for sample in trun_samples(&data, moof, offset, video.id, video.timescale, 0) {
+                    let mut body = vec![if sample.key { 0x17 } else { 0x27 }, 1, 0, 0, 0];
+                    body.extend_from_slice(&sample.data);
+                    rows.push((sample.ts_ms, body));
+                }
+            }
+            if let Some(audio) = &audio {
+                for sample in trun_samples(&data, moof, offset, audio.id, audio.timescale, 0) {
+                    let mut body = vec![0xAF, 1];
+                    body.extend_from_slice(&sample.data);
+                    rows.push((sample.ts_ms, body));
+                }
             }
         }
         offset += size;
     }
-    if written == 0 {
-        return Err("no video samples".to_string());
+    if rows.is_empty() {
+        return Err("no samples".to_string());
+    }
+    rows.sort_by_key(|(ts, _)| *ts);
+    for (ts, body) in rows {
+        let typ = if body[0] == 0xAF { 8 } else { 9 };
+        tags.extend_from_slice(&crate::flv::FlvTag::new(typ, ts as u32, body).to_bytes());
     }
     let path = PathBuf::from(format!("data/mp4/demux_{}.flv", crate::time::now_ms()));
     if let Some(dir) = path.parent() {
@@ -292,7 +390,6 @@ pub fn demux_to_flv(input: &std::path::Path) -> Result<PathBuf, String> {
     std::fs::write(&path, tags).map_err(|e| e.to_string())?;
     Ok(path)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,6 +418,7 @@ mod tests {
         let flv = std::fs::read(&out).unwrap();
         assert_eq!(&flv[0..3], b"FLV");
         assert!(flv.windows(2).any(|w| w == [0x17, 0]));
+        assert!(flv.windows(2).any(|w| w == [0xAF, 0]));
         let _ = std::fs::remove_file(input);
         let _ = std::fs::remove_file(out);
     }
