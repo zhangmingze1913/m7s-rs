@@ -5882,11 +5882,34 @@ where
                 .split_once('?')
                 .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("stream=")))
                 .unwrap_or("live/test");
+            let text = target
+                .split_once('?')
+                .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("text=")))
+                .filter(|t| !t.is_empty());
             let (app, name) = stream.split_once('/').unwrap_or(("live", "test"));
-            match crate::snap::capture(app, name).await {
+            match crate::snap::capture_with_watermark(app, name, text).await {
                 Ok(path) => json!({"code":0,"path":path}),
                 Err(e) => json!({"code":500,"message":e}),
             }
+        }
+        "/api/snapshot/batch" => {
+            let body: Value = serde_json::from_str(request_body).unwrap_or(Value::Null);
+            let text = body["text"].as_str().filter(|t| !t.is_empty());
+            let streams: Vec<(String, String)> = body["streams"]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|v| v.as_str())
+                        .filter_map(|s| {
+                            s.split_once('/')
+                                .map(|(a, n)| (a.to_string(), n.to_string()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let paths = crate::snap::capture_batch(&streams, text).await;
+            let count = paths.len();
+            json!({"code":0,"data":paths,"count":count})
         }
         "/api/dynamic/info" => crate::dynamic::info(),
         "/api/dynamic" => {

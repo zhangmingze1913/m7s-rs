@@ -1,6 +1,6 @@
 [package]
 name = "m7s-rs"
-version = "0.6.42"
+version = "0.6.43"
 edition = "2024"
 rust-version = "1.85"
 description = "Rust streaming server (Monibuca-compatible subset): RTMP ingest, HTTP-FLV, Origin/Edge cluster"
@@ -13,6 +13,7 @@ members = ["crates/m7s-codec", "crates/m7s-sdk", "crates/m7s-config", "crates/m7
 mp4 = "0.14"
 m7s-codec = { path = "crates/m7s-codec" }
 m7s-sdk = { path = "crates/m7s-sdk" }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 m7s-config = { path = "crates/m7s-config" }
 m7s-plugin-rtmp = { path = "crates/m7s-plugin-rtmp" }
 m7s-plugin-snap = { path = "crates/m7s-plugin-snap" }
