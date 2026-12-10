@@ -17,6 +17,7 @@ chunk_size = 4096
 enabled = true
 listen = "0.0.0.0:9000"
 passphrase = ""
+latency_ms = 120
 
 [webrtc]
 enabled = true

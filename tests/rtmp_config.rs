@@ -16,6 +16,7 @@ fn rtmp_config_defaults_and_chunk_bounds() {
 
     assert_eq!(cfg.srt.listen, "0.0.0.0:9000");
     assert!(cfg.srt.passphrase.is_empty());
+    assert_eq!(cfg.srt.latency_ms, 120);
     assert_eq!(cfg.webrtc.whep_bind, "0.0.0.0:8081");
     assert_eq!(cfg.webrtc.whip_bind, "0.0.0.0:8082");
     assert_eq!(cfg.webrtc.port_range, "udp:9000-9100");

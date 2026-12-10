@@ -44,6 +44,8 @@ pub struct SrtConfig {
     pub listen: String,
     /// AES passphrase (10-79 chars); empty disables encryption.
     pub passphrase: String,
+    /// SRT receive latency in milliseconds.
+    pub latency_ms: u32,
 }
 
 impl Default for SrtConfig {
@@ -52,6 +54,7 @@ impl Default for SrtConfig {
             enabled: true,
             listen: "0.0.0.0:9000".to_string(),
             passphrase: String::new(),
+            latency_ms: 120,
         }
     }
 }

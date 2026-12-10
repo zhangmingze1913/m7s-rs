@@ -333,6 +333,10 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             // this before accepting connections.
             unsafe { std::env::set_var("M7S_SRT_PASSPHRASE", &cfg.srt.passphrase) };
         }
+        // SAFETY: startup-only environment setup.
+        unsafe {
+            std::env::set_var("M7S_SRT_LATENCY_MS", cfg.srt.latency_ms.to_string());
+        }
         let srt_addr = cfg.srt.listen.clone();
         let srt_ctx = ctx.clone();
         tokio::spawn(async move {

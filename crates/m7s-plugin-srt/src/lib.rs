@@ -26,6 +26,12 @@ pub async fn run(bind: &str, streams: Arc<dyn StreamApi>) -> Result<()> {
     let socket = UdpSocket::bind(bind).await?;
     log::info!("SRT listening on {}", socket.local_addr()?);
     let mut config = Config::default();
+    if let Ok(v) = std::env::var("M7S_SRT_LATENCY_MS") {
+        if let Ok(ms) = v.parse::<u64>() {
+            config.latency = Duration::from_millis(ms.max(20));
+            log::info!("SRT latency {}ms", ms.max(20));
+        }
+    }
     if let Ok(pass) = std::env::var("M7S_SRT_PASSPHRASE") {
         config.crypto = Some(CryptoConfig::new(pass.into_bytes(), KeySize::Aes128)?);
         config.require_encryption = true;
