@@ -97,9 +97,12 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Video,
         None,
     )?;
+    let mut setting = webrtc::api::setting_engine::SettingEngine::default();
+    crate::apply_udp_port_range(&mut setting);
     let api = APIBuilder::new()
         .with_media_engine(media)
         .with_interceptor_registry(crate::registry(&key))
+        .with_setting_engine(setting)
         .build();
     let pc = Arc::new(api.new_peer_connection(crate::rtc_config()).await?);
 

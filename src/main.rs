@@ -230,6 +230,16 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             // any WHEP request task can read it.
             unsafe { std::env::set_var("M7S_WEBRTC_PUBLIC_IP", &cfg.webrtc.public_ip) };
         }
+        if let Some(rest) = cfg.webrtc.port_range.strip_prefix("udp:")
+            && let Some((min, max)) = rest.split_once('-')
+            && let (Ok(min), Ok(max)) = (min.trim().parse::<u16>(), max.trim().parse::<u16>())
+        {
+            // SAFETY: same startup-only environment setup as above.
+            unsafe {
+                std::env::set_var("M7S_WEBRTC_UDP_PORT_MIN", min.to_string());
+                std::env::set_var("M7S_WEBRTC_UDP_PORT_MAX", max.to_string());
+            }
+        }
         let whep_ctx = ctx.clone();
         tokio::spawn(async move {
             if let Err(e) = webrtc::run_with_context(whep_listener, whep_ctx).await {

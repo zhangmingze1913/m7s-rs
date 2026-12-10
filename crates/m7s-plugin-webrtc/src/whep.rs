@@ -145,6 +145,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     let public_ip =
         std::env::var("M7S_WEBRTC_PUBLIC_IP").unwrap_or_else(|_| "127.0.0.1".to_string());
     setting.set_nat_1to1_ips(vec![public_ip], RTCIceCandidateType::Host);
+    crate::apply_udp_port_range(&mut setting);
     let api = APIBuilder::new()
         .with_media_engine(media)
         .with_interceptor_registry(crate::registry(&key))

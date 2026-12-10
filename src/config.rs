@@ -62,6 +62,8 @@ pub struct WebrtcConfig {
     pub enabled: bool,
     pub whep_bind: String,
     pub whip_bind: String,
+    /// `udp:MIN-MAX` ICE port range; empty keeps ephemeral defaults.
+    pub port_range: String,
     /// Public IP written into server candidates; empty keeps loopback.
     pub public_ip: String,
 }
@@ -72,6 +74,7 @@ impl Default for WebrtcConfig {
             enabled: true,
             whep_bind: "0.0.0.0:8081".to_string(),
             whip_bind: "0.0.0.0:8082".to_string(),
+            port_range: "udp:9000-9100".to_string(),
             public_ip: String::new(),
         }
     }

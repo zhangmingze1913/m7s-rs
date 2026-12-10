@@ -3,9 +3,26 @@
 pub mod whep;
 pub mod whip;
 
+use webrtc::api::setting_engine::SettingEngine;
+use webrtc::ice::udp_network::{EphemeralUDP, UDPNetwork};
 use webrtc::ice_transport::ice_server::RTCIceServer;
 use webrtc::peer_connection::configuration::RTCConfiguration;
 use webrtc::peer_connection::policy::bundle_policy::RTCBundlePolicy;
+
+/// Restrict ICE UDP ports when `M7S_WEBRTC_UDP_PORT_MIN/MAX` are set.
+pub fn apply_udp_port_range(setting: &mut SettingEngine) {
+    let min = std::env::var("M7S_WEBRTC_UDP_PORT_MIN")
+        .ok()
+        .and_then(|v| v.parse().ok());
+    let max = std::env::var("M7S_WEBRTC_UDP_PORT_MAX")
+        .ok()
+        .and_then(|v| v.parse().ok());
+    if let (Some(min), Some(max)) = (min, max) {
+        if let Ok(ephemeral) = EphemeralUDP::new(min, max) {
+            setting.set_udp_network(UDPNetwork::Ephemeral(ephemeral));
+        }
+    }
+}
 
 pub fn ice_servers(urls: &str, username: &str, credential: &str) -> Vec<RTCIceServer> {
     urls.split(',')
