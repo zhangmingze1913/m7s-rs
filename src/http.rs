@@ -272,6 +272,54 @@ where
     Ok(())
 }
 
+async fn proxy_webrtc<S>(socket: &mut S, path: &str, head: &str, body: &str) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    let (push, rest) = match path.strip_prefix("/webrtc/push/") {
+        Some(rest) => (true, rest),
+        None => (false, path.strip_prefix("/webrtc/pull/").unwrap_or("")),
+    };
+    let port = if push { 8082 } else { 8081 };
+    let target_path = if push {
+        format!("/whip/{rest}")
+    } else {
+        format!("/whep/{rest}")
+    };
+    let mut stream = match tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
+        Ok(s) => s,
+        Err(e) => {
+            return respond_text(
+                socket,
+                502,
+                "text/plain",
+                &format!("webrtc upstream unavailable: {e}"),
+            )
+            .await;
+        }
+    };
+    let mut headers = String::new();
+    for line in head.lines().skip(1) {
+        if line.to_ascii_lowercase().starts_with("host:") {
+            continue;
+        }
+        headers.push_str(line);
+        headers.push_str("\r\n");
+    }
+    let request = format!("POST {target_path} HTTP/1.1\r\nHost: 127.0.0.1\r\n{headers}\r\n{body}");
+    if stream.write_all(request.as_bytes()).await.is_err() {
+        return respond_text(socket, 502, "text/plain", "webrtc upstream write failed").await;
+    }
+    let mut response = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(15), stream.read_to_end(&mut response)).await;
+    if response.is_empty() {
+        return respond_text(socket, 502, "text/plain", "webrtc upstream timeout").await;
+    }
+    socket.write_all(&response).await?;
+    socket.flush().await?;
+    Ok(())
+}
+
 async fn serve_room_ws<S>(mut socket: S, head: &str) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -1345,6 +1393,12 @@ where
                 respond_json(&mut socket, code, &json!({"code":code,"message":message})).await
             }
         };
+    }
+    if path.starts_with("/webrtc/push/") || path.starts_with("/webrtc/pull/") {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        return proxy_webrtc(&mut socket, &path, head, request_body).await;
     }
     if path == "/customer-service/ws" {
         if !is_websocket_upgrade(head) {

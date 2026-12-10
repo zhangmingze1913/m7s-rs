@@ -195,3 +195,13 @@ release 重新构建后，干净环境官方 stress 100 推 + 100 拉：
 | HLS | `http://127.0.0.1:8180/hls/live/.../index.m3u8` | 100/100，0 失败；stress 统计码率偏低（32.6 kbps），仅作连接/可用性验证 |
 
 说明：RTSP/HLS 拉流在 `/api/summary` 的 subscribers 统计口径不同（summary 仅聚合 HTTP-FLV 订阅者），以 stress 状态为准。
+## 12. WebRTC 官方 stress 验证（v0.6.30）
+
+为兼容官方 stress 的 WebRTC URL 形式，新增 HTTP 兼容代理：
+
+- `POST /webrtc/push/<app>/<name>` → 转发到 WHIP `127.0.0.1:8082/whip/<app>/<name>`；
+- `POST /webrtc/pull/<app>/<name>` → 转发到 WHEP `127.0.0.1:8081/whep/<app>/<name>`。
+
+结果：
+- 官方 stress `--push 1 --push-url http://127.0.0.1:8180/webrtc/push/live/wr_%d` 成功建立 WebRTC 推流，`/api/summary` streams=1、bytes≈57KB；
+- WebRTC 拉流（stress pull URL）当前 stress 将 `http://.../webrtc/pull/...` 识别为 FLV 协议而失败，未计入矩阵；WHEP 直连需真实浏览器/WebRTC 客户端验证。
