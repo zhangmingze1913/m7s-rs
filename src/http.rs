@@ -1523,6 +1523,52 @@ where
     if path == "/api/gb28181/platforms" || path == "/gb28181/api/platforms" {
         return respond_json(&mut socket, 200, &crate::gb28181::platform::status_json()).await;
     }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/download/") {
+        let id = rest.trim_end_matches('/');
+        return match crate::gb_state() {
+            Some(s) => {
+                if method == "POST" && id.ends_with("/stop") {
+                    let id = id.trim_end_matches("/stop");
+                    match s.stop_download(id) {
+                        Some(v) => {
+                            respond_json(&mut socket, 200, &json!({"code":0,"data":v})).await
+                        }
+                        None => {
+                            respond_json(
+                                &mut socket,
+                                404,
+                                &json!({"code":404,"message":"download not found"}),
+                            )
+                            .await
+                        }
+                    }
+                } else {
+                    respond_json(
+                        &mut socket,
+                        200,
+                        &json!({"code":0,"data":s.download_status()}),
+                    )
+                    .await
+                }
+            }
+            None => {
+                respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"gb28181 disabled"}),
+                )
+                .await
+            }
+        };
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/download/") {
+        let id = rest.trim_end_matches('/');
+        let path = format!("data/gb_downloads/{id}.ps");
+        return match std::fs::read(&path) {
+            Ok(data) => respond_bytes(&mut socket, 200, "application/octet-stream", &data).await,
+            Err(_) => respond_text(&mut socket, 404, "text/plain", "download not found").await,
+        };
+    }
     if path == "/gb28181/api/devices" {
         return match crate::gb_state() {
             Some(s) => {
@@ -1632,6 +1678,38 @@ where
                     return match crate::gb_state() {
                         Some(s) => match s.send_bye(device).await {
                             Ok(()) => respond_json(&mut socket, 200, &json!({"code":0})).await,
+                            Err(e) => {
+                                respond_json(
+                                    &mut socket,
+                                    502,
+                                    &json!({"code":502,"message":e.to_string()}),
+                                )
+                                .await
+                            }
+                        },
+                        None => {
+                            respond_json(
+                                &mut socket,
+                                400,
+                                &json!({"code":400,"message":"gb28181 disabled"}),
+                            )
+                            .await
+                        }
+                    };
+                }
+                "download" if method == "POST" => {
+                    let start = body["start"].as_str().unwrap_or("0");
+                    let end = body["end"].as_str().unwrap_or("0");
+                    return match crate::gb_state() {
+                        Some(s) => match s.start_download(device, start, end).await {
+                            Ok(id) => {
+                                respond_json(
+                                    &mut socket,
+                                    200,
+                                    &json!({"code":0,"id":id,"status":"downloading"}),
+                                )
+                                .await
+                            }
                             Err(e) => {
                                 respond_json(
                                     &mut socket,

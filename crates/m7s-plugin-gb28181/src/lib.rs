@@ -48,6 +48,14 @@ struct GbSession {
     pending: BTreeMap<u16, Vec<u8>>,
 }
 
+struct DownloadSink {
+    id: String,
+    path: std::path::PathBuf,
+    file: Option<std::fs::File>,
+    bytes: u64,
+    started_ms: i64,
+}
+
 pub struct GbState {
     domain: String,
     password: String,
@@ -63,6 +71,7 @@ pub struct GbState {
     playback_target: RwLock<Option<std::net::SocketAddr>>,
     dialogs: RwLock<HashMap<String, InviteDialog>>,
     last_catalog: RwLock<String>,
+    download: RwLock<Option<DownloadSink>>,
     last_record_info: RwLock<String>,
     context: Option<m7s_sdk::EngineContext>,
 }
@@ -98,6 +107,7 @@ impl GbState {
             playback_target: RwLock::new(None),
             dialogs: RwLock::new(HashMap::new()),
             last_catalog: RwLock::new(String::new()),
+            download: RwLock::new(None),
             last_record_info: RwLock::new(String::new()),
             context: None,
         })
@@ -289,6 +299,74 @@ impl GbState {
         self.invite_with_sdp(device_id, &sdp, "Playback")
             .await
             .map(|_| ())
+    }
+
+    /// Start a device recording download: INVITE playback and write raw PS to
+    /// `data/gb_downloads/<id>.ps` until `stop_download`.
+    pub async fn start_download(&self, device_id: &str, start: &str, end: &str) -> Result<String> {
+        let id = format!("gbdl_{}", now_ms());
+        let dir = std::path::Path::new("data/gb_downloads");
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join(format!("{id}.ps"));
+        let file = std::fs::File::create(&path)?;
+        *self.download.write().unwrap_or_else(|e| e.into_inner()) = Some(DownloadSink {
+            id: id.clone(),
+            path,
+            file: Some(file),
+            bytes: 0,
+            started_ms: now_ms(),
+        });
+        self.send_playback(device_id, start, end).await?;
+        Ok(id)
+    }
+
+    /// Append raw PS bytes received from the device while a download is active.
+    pub fn append_download(&self, payload: &[u8]) -> bool {
+        let mut guard = self.download.write().unwrap_or_else(|e| e.into_inner());
+        let Some(sink) = guard.as_mut() else {
+            return false;
+        };
+        if let Some(file) = sink.file.as_mut() {
+            use std::io::Write;
+            if file.write_all(payload).is_err() {
+                return false;
+            }
+            sink.bytes += payload.len() as u64;
+        }
+        true
+    }
+
+    pub fn stop_download(&self, id: &str) -> Option<Value> {
+        let mut guard = self.download.write().unwrap_or_else(|e| e.into_inner());
+        let sink = guard.as_ref()?;
+        if sink.id != id {
+            return None;
+        }
+        let mut sink = guard.take().unwrap();
+        if let Some(file) = sink.file.as_mut() {
+            use std::io::Write;
+            let _ = file.flush();
+        }
+        Some(json!({
+            "id": sink.id,
+            "path": sink.path.display().to_string(),
+            "bytes": sink.bytes,
+            "elapsed_ms": now_ms().saturating_sub(sink.started_ms),
+        }))
+    }
+
+    pub fn download_status(&self) -> Value {
+        let guard = self.download.read().unwrap_or_else(|e| e.into_inner());
+        match guard.as_ref() {
+            Some(sink) => json!({
+                "active": true,
+                "id": sink.id,
+                "path": sink.path.display().to_string(),
+                "bytes": sink.bytes,
+                "elapsed_ms": now_ms().saturating_sub(sink.started_ms),
+            }),
+            None => json!({"active": false}),
+        }
     }
 
     /// Send BYE for the remembered dialog.
@@ -564,10 +642,11 @@ pub async fn run_media(socket: UdpSocket, state: Arc<GbState>) -> Result<()> {
                 stats.ps_packets += 1;
             }
         }
+        state.append_download(payload);
         let key = peer.ip().to_string();
         let stream = state.streams.stream("gb", &key);
         let Some(stream) = stream else {
-            return Ok(());
+            continue;
         };
         let mut sessions = state.sessions.write().unwrap_or_else(|e| e.into_inner());
         let session = sessions.entry(key).or_default();
@@ -1300,6 +1379,25 @@ mod tests {
     }
 
     #[test]
+    fn download_sink_writes_raw_ps() {
+        let state = GbState::new("3402000000", "", 30000, null_streams());
+        let path = std::env::temp_dir().join(format!("gbdl_test_{}.ps", now_ms()));
+        let file = std::fs::File::create(&path).unwrap();
+        *state.download.write().unwrap() = Some(DownloadSink {
+            id: "dl1".to_string(),
+            path: path.clone(),
+            file: Some(file),
+            bytes: 0,
+            started_ms: now_ms(),
+        });
+        assert!(state.append_download(&[0, 0, 1, 0xba, 1, 2, 3]));
+        let stopped = state.stop_download("dl1").unwrap();
+        assert_eq!(stopped["bytes"], 7);
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 7);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn parses_user() {
         assert_eq!(
             uri_user("<sip:34020000001320000001@3402000000>"),
@@ -1628,6 +1726,7 @@ impl GbState {
             playback_target: RwLock::new(None),
             dialogs: RwLock::new(HashMap::new()),
             last_catalog: RwLock::new(String::new()),
+            download: RwLock::new(None),
             last_record_info: RwLock::new(String::new()),
             context: Some(ctx),
         })
