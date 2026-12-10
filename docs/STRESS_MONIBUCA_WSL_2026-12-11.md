@@ -82,3 +82,27 @@ connected=100 failed=0 bytes=30180654
 - HTTP-FLV hub 在 Linux loopback 下 100 订阅者约 **0.7s/5s（约 14% 单核）**、RSS 16 MiB；
 - 此前跨 NAT 的 3.1s/5s 主要来自 **100 路 RTMP 推流跨 Windows→WSL 虚拟网络**，不是 HTTP-FLV 广播热点；
 - 服务端代码在 Linux loopback 下无明显需要立即优化的热点；后续应在独立 Linux 主机做原生推流压测。
+## 6. WSL loopback 100 路 RTMP 推流（原生 Linux 客户端）
+
+为隔离 Windows→WSL NAT，新增 Rust 本地推流压测工具 `examples/rtmp_push_load.rs`，在 WSL 内直接向 `127.0.0.1:1935` 建立 100 路 RTMP 推流：
+
+```bash
+rtmp_push_load rtmp://127.0.0.1:1935/live/load_%d 100 25
+```
+
+服务端采样（WSL release）：
+
+| 指标 | 值 |
+|---|---|
+| 推流 | 100 路 RTMP（WSL loopback） |
+| RSS | 18,704 KiB |
+| CPU（5s） | 44 ticks ≈ 0.44s（约 9% 单核） |
+| `/api/summary` | streams=100 |
+
+对比：
+
+- WSL loopback 100 推：0.44s/5s；
+- WSL loopback 100 拉 +1 推：0.70s/5s；
+- Windows→WSL NAT 100 推 +100 拉：3.10s/5s。
+
+结论：RTMP 推流与 HTTP-FLV 拉流在 Linux 本机路径下都只有个位数到 14% 单核开销，跨 VM NAT 才是上一轮 CPU 偏高的主因；服务端数据面无需针对该场景做紧急优化。
