@@ -203,5 +203,5 @@ release 重新构建后，干净环境官方 stress 100 推 + 100 拉：
 - `POST /webrtc/pull/<app>/<name>` → 转发到 WHEP `127.0.0.1:8081/whep/<app>/<name>`。
 
 结果：
-- 官方 stress `--push 1 --push-url http://127.0.0.1:8180/webrtc/push/live/wr_%d` 成功建立 WebRTC 推流，`/api/summary` streams=1、bytes≈57KB；
+- 官方 stress `--push 1 --push-url http://127.0.0.1:8180/webrtc/push/live/wr_%d` 成功建立 WebRTC 推流，`/api/summary` streams=1、bytes≈57KB；\n- `--push 10`（同一 URL 模式）：streams=10、bytes≈1.13MB、RSS 20.5MiB，10 路 WebRTC 推流全部建立；
 - WebRTC 拉流（stress pull URL）当前 stress 将 `http://.../webrtc/pull/...` 识别为 FLV 协议而失败，未计入矩阵；WHEP 直连需真实浏览器/WebRTC 客户端验证。
