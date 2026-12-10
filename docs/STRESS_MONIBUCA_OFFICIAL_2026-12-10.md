@@ -184,3 +184,14 @@ release 重新构建后，干净环境官方 stress 100 推 + 100 拉：
 | streams / subscribers | 100 / 100 |
 
 结论：后续功能改动（HLS/Room/GB28181）未回归 HTTP-FLV/RTMP 性能。
+## 11. 多协议拉流矩阵（2026-12-10）
+
+同一台干净环境、100 路 RTMP 推流（`data/bench/h264a.flv`）下，用官方 stress 分别拉流：
+
+| 拉流协议 | 目标 | 结果 |
+|---|---|---|
+| HTTP-FLV | `http://127.0.0.1:8180/flv/live/...flv` | 100/100，0 失败，约 10.97 Mbps，RSS 38.2 MiB |
+| RTSP | `rtsp://127.0.0.1:8554/live/...` | 100/100，0 失败，约 11.11 Mbps |
+| HLS | `http://127.0.0.1:8180/hls/live/.../index.m3u8` | 100/100，0 失败；stress 统计码率偏低（32.6 kbps），仅作连接/可用性验证 |
+
+说明：RTSP/HLS 拉流在 `/api/summary` 的 subscribers 统计口径不同（summary 仅聚合 HTTP-FLV 订阅者），以 stress 状态为准。
