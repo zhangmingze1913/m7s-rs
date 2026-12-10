@@ -6,6 +6,7 @@
 //! RTP/PS media are not implemented yet; this is a real SIP registrar, not a
 //! stub, but it is not full GB28181.
 
+pub mod platform;
 pub mod ps;
 
 use std::collections::{BTreeMap, HashMap};

@@ -1469,6 +1469,9 @@ where
         }
         return respond_text(&mut socket, 404, "text/plain", "not found").await;
     }
+    if path == "/api/gb28181/platforms" || path == "/gb28181/api/platforms" {
+        return respond_json(&mut socket, 200, &crate::gb28181::platform::status_json()).await;
+    }
     if path == "/gb28181/api/devices" {
         return match crate::gb_state() {
             Some(s) => {

@@ -231,6 +231,33 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
                 log::error!("GB28181 media stopped: {e:#}");
             }
         });
+        for platform in &cfg.gb28181.platforms {
+            if platform.id.is_empty() || platform.ip.is_empty() {
+                continue;
+            }
+            let params = gb28181::platform::PlatformParams {
+                id: platform.id.clone(),
+                ip: platform.ip.clone(),
+                port: platform.port,
+                domain: if platform.domain.is_empty() {
+                    cfg.gb28181.domain.clone()
+                } else {
+                    platform.domain.clone()
+                },
+                username: if platform.username.is_empty() {
+                    platform.id.clone()
+                } else {
+                    platform.username.clone()
+                },
+                password: if platform.password.is_empty() {
+                    cfg.gb28181.password.clone()
+                } else {
+                    platform.password.clone()
+                },
+                expires: platform.expires.max(60),
+            };
+            tokio::spawn(gb28181::platform::run(params));
+        }
     }
     if let Some(listener) = rtsp_listener {
         if cfg.rtsp.enabled {

@@ -236,6 +236,34 @@ pub struct Gb28181Config {
     pub domain: String,
     pub password: String,
     pub media_port: u16,
+    /// Upper-level platforms this server registers to as a subordinate.
+    pub platforms: Vec<GbPlatformConfig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GbPlatformConfig {
+    pub id: String,
+    pub ip: String,
+    pub port: u16,
+    pub domain: String,
+    pub username: String,
+    pub password: String,
+    pub expires: u64,
+}
+
+impl Default for GbPlatformConfig {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            ip: String::new(),
+            port: 5060,
+            domain: String::new(),
+            username: String::new(),
+            password: String::new(),
+            expires: 3600,
+        }
+    }
 }
 
 impl Default for Gb28181Config {
@@ -246,6 +274,7 @@ impl Default for Gb28181Config {
             domain: "3402000000".to_string(),
             password: String::new(),
             media_port: 30000,
+            platforms: Vec::new(),
         }
     }
 }

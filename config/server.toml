@@ -53,6 +53,15 @@ enabled = false
 bind = "0.0.0.0:5060"
 domain = "3402000000"
 password = ""
+# Optional upper-level platforms (cascade REGISTER client):
+# [[gb28181.platforms]]
+# id = "34020000001320000001"
+# ip = "10.0.0.10"
+# port = 5060
+# domain = "3402000000"
+# username = "34020000001320000001"
+# password = ""
+# expires = 3600
 
 [hls]
 enabled = true
