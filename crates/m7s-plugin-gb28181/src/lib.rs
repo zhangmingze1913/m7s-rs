@@ -2268,13 +2268,22 @@ mod broadcast_tests {
                 30000,
                 Arc::new(FakeStreams { stream }),
             );
+            let listener = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let server_addr = listener.local_addr().unwrap();
+            tokio::spawn(run(listener, state.clone()));
             let invite = format!(
                 "INVITE sip:3402000000@3402000000 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1\r\nFrom: <sip:platform@3402000000>;tag=p\r\nTo: <sip:3402000000@3402000000>\r\nCall-ID: 9\r\nCSeq: 1 INVITE\r\nContent-Type: application/sdp\r\nContent-Length: 120\r\n\r\nv=0\r\nc=IN IP4 127.0.0.1\r\nm=video {} RTP/AVP 96\r\na=recvonly\r\ny=live/foo\r\n",
                 target.port()
             );
-            let responses = handle(&invite, &state);
-            assert!(responses[0].contains("a=sendonly"), "{}", responses[0]);
+            recv.send_to(invite.as_bytes(), server_addr).await.unwrap();
             let mut buf = [0u8; 2048];
+            let (n, _) = timeout(Duration::from_secs(2), recv.recv_from(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            let response = String::from_utf8_lossy(&buf[..n]).to_string();
+            assert!(response.starts_with("SIP/2.0 200"), "{response}");
+            assert!(response.contains("a=sendonly"), "{response}");
             let (n, _) = timeout(Duration::from_secs(2), recv.recv_from(&mut buf))
                 .await
                 .unwrap()
