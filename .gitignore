@@ -70,3 +70,9 @@ config/*.pfx
 /cpp100_*.out
 /go50_*.out
 scripts/loadgen-linux
+
+/tools/stress/
+/tools/monibuca-v5/
+/tools/m7s-go-client/m7s-client.exe
+/tools/m7s-go-client/go.sum
+/perf-stress-*

@@ -1,0 +1,80 @@
+[server]
+http_bind = "0.0.0.0:8180"
+rtmp_bind = "0.0.0.0:1935"
+rtmps_bind = ""
+gop_cache = 500
+backlog = 32768
+
+[tls]
+enabled = false
+cert = "config/cert.pem"
+key = "config/key.pem"
+
+[rtmp]
+enabled = true
+chunk_size = 4096
+
+[srt]
+enabled = true
+listen = "0.0.0.0:9000"
+passphrase = ""
+latency_ms = 120
+
+[webrtc]
+enabled = true
+whep_bind = "0.0.0.0:8081"
+whip_bind = "0.0.0.0:8082"
+port_range = "udp:9000-9100"
+public_ip = ""
+cors_origins = ["*"]
+turn_url = ""
+turn_user = ""
+turn_pass = ""
+nack_buffer_size = 200
+
+[webtransport]
+enabled = true
+listen = "0.0.0.0:4443"
+cert_file = ""
+key_file = ""
+max_streams = 100
+idle_timeout = 30
+allowed_origins = []
+
+[rtsp]
+enabled = true
+bind = "0.0.0.0:8554"
+udp_port_min = 10000
+udp_port_max = 20000
+
+[gb28181]
+enabled = false
+bind = "0.0.0.0:5060"
+domain = "3402000000"
+password = ""
+
+[hls]
+enabled = true
+segment_secs = 4
+max_segments = 6
+write_to_disk = false
+output_dir = "./hls"
+dvr_window = 0
+abr = []
+
+[record]
+enabled = false
+dir = "../data/record"
+
+[cluster]
+enabled = false
+node_id = "origin-1"
+advertise = "127.0.0.1:8180"
+seeds = []
+heartbeat_secs = 5
+relay_timeout_secs = 10
+
+[auth]
+publish_key = ""
+api_token = ""
+

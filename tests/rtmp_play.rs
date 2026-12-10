@@ -122,6 +122,7 @@ fn rtmp_play_returns_cached_tag() {
             reader.set_chunk_size(4096);
             let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
             let mut got = false;
+            let mut saw_chunk_size = false;
             while tokio::time::Instant::now() < deadline {
                 let msg = tokio::time::timeout(
                     Duration::from_millis(500),
@@ -129,6 +130,9 @@ fn rtmp_play_returns_cached_tag() {
                 )
                 .await;
                 if let Ok(Ok(msg)) = msg {
+                    if msg.type_id == 1 {
+                        saw_chunk_size = true;
+                    }
                     if msg.type_id == 9 && msg.payload == [0x17, 1, 2, 3] {
                         got = true;
                         break;
@@ -136,6 +140,7 @@ fn rtmp_play_returns_cached_tag() {
                 }
             }
             assert!(got, "no RTMP play tag");
+            assert!(saw_chunk_size, "play path did not send SetChunkSize");
             assert!(streams.get("live", "play").is_some());
         });
 }

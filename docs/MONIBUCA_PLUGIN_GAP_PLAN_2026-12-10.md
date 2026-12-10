@@ -192,3 +192,9 @@ cargo test --workspace
 - 真实硬件/浏览器/弱网联调。
 
 每个已完成项均有对应单测或协议回归；全 workspace 测试 285 个通过，clippy/fmt 门通过。
+## 11. 官方 stress / Go v5 SDK 复测（2026-12-10）
+
+- 官方 Monibuca stress：100 路 RTMP 推 + 100 路 HTTP-FLV 拉，0 失败，RSS 38.2MiB，CPU 约 9% 单核。
+- Go v5 框架（Go 1.24.10，`m7s.live/v5` v5 分支）以其 RTMP client 从本服务器拉流成功，HTTP-FLV 出口 200。
+- 发现并修复 RTMP 互操作缺陷：播放路径缺 SetChunkSize、扩展时间戳（≥0xFFFFFF）编码错误；修复后 FFmpeg/Go v5 均可解析。
+- 详见 [STRESS_MONIBUCA_OFFICIAL_2026-12-10.md](STRESS_MONIBUCA_OFFICIAL_2026-12-10.md)。

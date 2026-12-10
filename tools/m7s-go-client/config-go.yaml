@@ -1,0 +1,12 @@
+global:
+  loglevel: info
+  http:
+    listenaddr: :8380
+rtmp:
+  listenaddr: :2035
+  pull:
+    live/go_pull: rtmp://127.0.0.1:1935/live/go_src
+flv:
+  enable: true
+hls:
+  enable: true

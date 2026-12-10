@@ -300,6 +300,21 @@ async fn play_loop<S>(
     S: AsyncWrite + Unpin + Send + 'static,
 {
     let mut out = ChunkWriter::new();
+    // Tell the player the new chunk size before sending chunks that use it.
+    // Without this control message clients keep decoding at 128-byte chunks
+    // and report "packet size mismatch".
+    if send_control(
+        &mut out,
+        &mut writer,
+        1,
+        (chunk_size as u32).to_be_bytes().to_vec(),
+    )
+    .await
+    .is_err()
+    {
+        stream.leave();
+        return;
+    }
     out.set_chunk_size(chunk_size);
     if let Some(metadata) = stream.metadata() {
         let msg = RtmpMessage {

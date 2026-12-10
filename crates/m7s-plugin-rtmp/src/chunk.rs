@@ -21,6 +21,7 @@ struct ChunkState {
     stream_id: u32,
     received: Vec<u8>,
     in_progress: bool,
+    extended: bool,
 }
 
 pub struct ChunkReader {
@@ -62,7 +63,7 @@ impl ChunkReader {
                 csid = u16::from_le_bytes(two) as u32 + 64;
             }
             let state = self.states.entry(csid).or_default();
-            let mut extended = false;
+            let mut extended = fmt == 3 && state.extended;
             match fmt {
                 0 => {
                     let ts = read_u24(reader).await?;
@@ -104,6 +105,7 @@ impl ChunkReader {
                 reader.read_exact(&mut ext).await?;
                 state.timestamp = u32::from_be_bytes(ext);
             }
+            state.extended = extended;
             if !state.in_progress {
                 state.received.clear();
                 state.in_progress = true;
@@ -160,17 +162,27 @@ impl ChunkWriter {
         if msg.payload.len() > 0x00ff_ffff {
             bail!("RTMP message too large");
         }
-        let mut header = Vec::with_capacity(12);
+        let mut header = Vec::with_capacity(16);
         header.push(0x03); // fmt 0, csid 3
-        push_u24(&mut header, msg.timestamp.min(0x00ff_ffff));
+        let extended = msg.timestamp >= 0x00ff_ffff;
+        push_u24(
+            &mut header,
+            if extended { 0x00ff_ffff } else { msg.timestamp },
+        );
         push_u24(&mut header, msg.payload.len() as u32);
         header.push(msg.type_id);
         header.extend_from_slice(&msg.stream_id.to_le_bytes());
+        if extended {
+            header.extend_from_slice(&msg.timestamp.to_be_bytes());
+        }
         writer.write_all(&header).await?;
         let mut offset = 0;
         while offset < msg.payload.len() {
             if offset > 0 {
                 writer.write_all(&[0xc3]).await?; // fmt 3, csid 3
+                if extended {
+                    writer.write_all(&msg.timestamp.to_be_bytes()).await?;
+                }
             }
             let end = (offset + self.chunk_size).min(msg.payload.len());
             writer.write_all(&msg.payload[offset..end]).await?;
@@ -237,6 +249,29 @@ mod tests {
             .enable_all()
             .build()
             .unwrap()
+    }
+
+    #[test]
+    fn extended_timestamp_roundtrip() {
+        runtime().block_on(async {
+            let (mut a, mut b) = tokio::io::duplex(64);
+            let msg = RtmpMessage {
+                type_id: 9,
+                stream_id: 1,
+                timestamp: 0x0100_0000,
+                payload: vec![7u8; 400],
+            };
+            let expected = msg.clone();
+            let writer = tokio::spawn(async move {
+                let mut w = ChunkWriter::new();
+                w.write_message(&mut a, &msg).await.unwrap();
+            });
+            let mut r = ChunkReader::new();
+            let got = r.read_message(&mut b).await.unwrap();
+            writer.await.unwrap();
+            assert_eq!(got.timestamp, expected.timestamp);
+            assert_eq!(got.payload, expected.payload);
+        });
     }
 
     #[test]
