@@ -9,11 +9,29 @@ pub struct Config {
     pub server: ServerConfig,
     pub tls: TlsConfig,
     pub hls: HlsConfig,
+    pub rtmp: RtmpConfig,
     pub rtsp: RtspConfig,
     pub gb28181: Gb28181Config,
     pub record: RecordConfig,
     pub cluster: ClusterConfig,
     pub auth: AuthConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RtmpConfig {
+    pub enabled: bool,
+    /// Outgoing/ingest chunk size advertised after connect (1-65536).
+    pub chunk_size: usize,
+}
+
+impl Default for RtmpConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            chunk_size: 4096,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

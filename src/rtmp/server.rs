@@ -19,8 +19,10 @@ impl m7s_plugin_rtmp::server::RecordHook for RecorderHook {
 }
 
 fn options(cfg: &Config) -> m7s_plugin_rtmp::server::RtmpConfig {
+    m7s_plugin_rtmp::server::set_chunk_size(cfg.rtmp.chunk_size);
     m7s_plugin_rtmp::server::RtmpConfig {
         publish_key: cfg.auth.publish_key.clone(),
+        chunk_size: cfg.rtmp.chunk_size,
     }
 }
 

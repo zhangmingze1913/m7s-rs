@@ -1,6 +1,7 @@
 //! Minimal RTMP server: handshake, connect, createStream, publish, play.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Result, bail};
 use tokio::io::{AsyncRead, AsyncWrite, WriteHalf, split};
@@ -12,6 +13,23 @@ use crate::amf0::{self, Amf0};
 use crate::chunk::{self, ChunkReader, ChunkWriter, RtmpMessage};
 use m7s_codec::FlvTag;
 use m7s_sdk::{StreamApi, TagStream};
+
+static CHUNK_SIZE: AtomicUsize = AtomicUsize::new(4096);
+
+/// Set the chunk size used for the next accepted RTMP connection.
+/// Existing connections keep the value negotiated when they connected.
+pub fn set_chunk_size(size: usize) {
+    CHUNK_SIZE.store(size.clamp(1, 65536), Ordering::Relaxed);
+}
+
+fn configured_chunk_size() -> usize {
+    CHUNK_SIZE.load(Ordering::Relaxed).clamp(1, 65536)
+}
+
+/// Chunk size used for connections accepted from now on.
+pub fn chunk_size() -> usize {
+    configured_chunk_size()
+}
 
 pub async fn run(
     listener: TcpListener,
@@ -146,10 +164,16 @@ where
                             [&2_500_000u32.to_be_bytes()[..], &[2][..]].concat(),
                         )
                         .await?;
-                        send_control(&mut out, &mut writer, 1, 4096u32.to_be_bytes().to_vec())
-                            .await?;
-                        chunks.set_chunk_size(4096);
-                        out.set_chunk_size(4096);
+                        let chunk_size = configured_chunk_size();
+                        send_control(
+                            &mut out,
+                            &mut writer,
+                            1,
+                            (chunk_size as u32).to_be_bytes().to_vec(),
+                        )
+                        .await?;
+                        chunks.set_chunk_size(chunk_size);
+                        out.set_chunk_size(chunk_size);
                         let props = Amf0::Object(vec![
                             ("fmsVer".into(), Amf0::String("FMS/3,0,1,123".into())),
                             ("capabilities".into(), Amf0::Number(31.0)),
@@ -424,9 +448,10 @@ fn authorized(cfg: &RtmpConfig, key: &str) -> bool {
     cfg.publish_key.is_empty() || key == cfg.publish_key
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct RtmpConfig {
     pub publish_key: String,
+    pub chunk_size: usize,
 }
 
 pub trait RecordHook: Send + Sync {

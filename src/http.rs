@@ -2110,6 +2110,58 @@ where
         )
         .await;
     }
+    if path == "/api/config/rtmp" {
+        if method != "POST" {
+            return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+        }
+        if role != "admin" && role != "api-token" {
+            return respond_json(
+                &mut socket,
+                403,
+                &json!({"code":403,"message":"admin only"}),
+            )
+            .await;
+        }
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let mut cfg = match crate::config::reload() {
+            Ok(c) => c,
+            Err(e) => {
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":e.to_string()}),
+                )
+                .await;
+            }
+        };
+        if let Some(v) = q
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("chunk_size="))
+            .and_then(|v| v.parse::<usize>().ok())
+        {
+            cfg.rtmp.chunk_size = v.clamp(1, 65536);
+        }
+        if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("enabled=")) {
+            cfg.rtmp.enabled = v == "true" || v == "1";
+        }
+        if let Err(e) = crate::config::save(&cfg) {
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":e.to_string()}),
+            )
+            .await;
+        }
+        m7s_plugin_rtmp::server::set_chunk_size(cfg.rtmp.chunk_size);
+        let chunk_size = cfg.rtmp.chunk_size;
+        crate::replace_config(cfg);
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"rtmp":{"chunk_size":chunk_size},"note":"applies to new connections"}),
+        )
+        .await;
+    }
     if path == "/api/config/cluster" || path == "/api/config/gb28181" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;

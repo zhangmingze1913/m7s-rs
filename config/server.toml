@@ -9,6 +9,10 @@ enabled = false
 cert = "config/cert.pem"
 key = "config/key.pem"
 
+[rtmp]
+enabled = true
+chunk_size = 4096
+
 [rtsp]
 enabled = true
 bind = "0.0.0.0:8554"

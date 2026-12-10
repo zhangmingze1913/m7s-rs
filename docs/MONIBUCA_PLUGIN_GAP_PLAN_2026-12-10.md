@@ -155,7 +155,7 @@ cargo test --workspace
   - `/flv/{app}/{name}.flv` 检测 WebSocket 升级后走 WS-FLV；
   - WS-FLV 路径兼容 `.flv` 后缀。
 - 测试：`tests/ws_flv.rs`（101 握手 + FLV 头）。
-- 下一步（P0）：RTMP chunk_size 配置、SRT/WebTransport/WebRTC 配置节。
+- **RTMP chunk_size 配置/热更新（本轮第二轮已完成）**\n  - `Config.rtmp.chunk_size`，默认 4096，范围 1–65536；\n  - `POST /api/config/rtmp?chunk_size=N` 保存配置并对新连接生效；\n  - 测试：`tests/rtmp_config.rs`。\n- 下一步（P0）：SRT/WebTransport/WebRTC 配置节。
 
 ## 9. 参考链接
 
