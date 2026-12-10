@@ -13,4 +13,10 @@ fn rtmp_config_defaults_and_chunk_bounds() {
     assert_eq!(m7s_plugin_rtmp::server::chunk_size(), 65536);
     m7s_plugin_rtmp::server::set_chunk_size(2048);
     assert_eq!(m7s_plugin_rtmp::server::chunk_size(), 2048);
+
+    assert_eq!(cfg.srt.listen, "0.0.0.0:9000");
+    assert!(cfg.srt.passphrase.is_empty());
+    assert_eq!(cfg.webrtc.whep_bind, "0.0.0.0:8081");
+    assert_eq!(cfg.webrtc.whip_bind, "0.0.0.0:8082");
+    assert_eq!(cfg.webtransport.listen, "0.0.0.0:4443");
 }

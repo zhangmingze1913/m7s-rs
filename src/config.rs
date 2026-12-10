@@ -11,6 +11,9 @@ pub struct Config {
     pub hls: HlsConfig,
     pub rtmp: RtmpConfig,
     pub rtsp: RtspConfig,
+    pub srt: SrtConfig,
+    pub webrtc: WebrtcConfig,
+    pub webtransport: WebtransportConfig,
     pub gb28181: Gb28181Config,
     pub record: RecordConfig,
     pub cluster: ClusterConfig,
@@ -30,6 +33,67 @@ impl Default for RtmpConfig {
         Self {
             enabled: true,
             chunk_size: 4096,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SrtConfig {
+    pub enabled: bool,
+    pub listen: String,
+    /// AES passphrase (10-79 chars); empty disables encryption.
+    pub passphrase: String,
+}
+
+impl Default for SrtConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            listen: "0.0.0.0:9000".to_string(),
+            passphrase: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WebrtcConfig {
+    pub enabled: bool,
+    pub whep_bind: String,
+    pub whip_bind: String,
+    /// Public IP written into server candidates; empty keeps loopback.
+    pub public_ip: String,
+}
+
+impl Default for WebrtcConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            whep_bind: "0.0.0.0:8081".to_string(),
+            whip_bind: "0.0.0.0:8082".to_string(),
+            public_ip: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WebtransportConfig {
+    pub enabled: bool,
+    pub listen: String,
+    /// Empty falls back to the plugin's default test certificate.
+    pub cert_file: String,
+    pub key_file: String,
+}
+
+impl Default for WebtransportConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            listen: "0.0.0.0:4443".to_string(),
+            cert_file: String::new(),
+            key_file: String::new(),
         }
     }
 }

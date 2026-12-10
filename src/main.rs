@@ -211,9 +211,17 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             }
         });
     }
-    let whep_listener = bind_listener("0.0.0.0:8081", cfg.server.backlog)?;
+    let whep_listener = bind_listener(&cfg.webrtc.whep_bind, cfg.server.backlog)?;
 
-    if m7s_rs::plugins::enabled("webrtc-whep") && m7s_rs::license::premium_allowed() {
+    if cfg.webrtc.enabled
+        && m7s_rs::plugins::enabled("webrtc-whep")
+        && m7s_rs::license::premium_allowed()
+    {
+        if !cfg.webrtc.public_ip.is_empty() {
+            // SAFETY: startup is still single-threaded here; this is set before
+            // any WHEP request task can read it.
+            unsafe { std::env::set_var("M7S_WEBRTC_PUBLIC_IP", &cfg.webrtc.public_ip) };
+        }
         let whep_ctx = ctx.clone();
         tokio::spawn(async move {
             if let Err(e) = webrtc::run_with_context(whep_listener, whep_ctx).await {
@@ -223,9 +231,12 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     } else {
         drop(whep_listener);
     }
-    let whip_listener = bind_listener("0.0.0.0:8082", cfg.server.backlog)?;
+    let whip_listener = bind_listener(&cfg.webrtc.whip_bind, cfg.server.backlog)?;
 
-    if m7s_rs::plugins::enabled("webrtc-whip") && m7s_rs::license::premium_allowed() {
+    if cfg.webrtc.enabled
+        && m7s_rs::plugins::enabled("webrtc-whip")
+        && m7s_rs::license::premium_allowed()
+    {
         let whip_ctx = ctx.clone();
         tokio::spawn(async move {
             if let Err(e) = whip::run_with_context(whip_listener, whip_ctx).await {
@@ -259,18 +270,36 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             }
         });
     }
-    if m7s_rs::plugins::enabled("webtransport") && m7s_rs::license::premium_allowed() {
+    if cfg.webtransport.enabled
+        && m7s_rs::plugins::enabled("webtransport")
+        && m7s_rs::license::premium_allowed()
+    {
+        if !cfg.webtransport.cert_file.is_empty() {
+            // SAFETY: startup is still single-threaded; tasks read these later.
+            unsafe { std::env::set_var("M7S_WEBTRANSPORT_CERT", &cfg.webtransport.cert_file) };
+        }
+        if !cfg.webtransport.key_file.is_empty() {
+            // SAFETY: same as above.
+            unsafe { std::env::set_var("M7S_WEBTRANSPORT_KEY", &cfg.webtransport.key_file) };
+        }
+        let wt_addr = cfg.webtransport.listen.clone();
         let wt_ctx = ctx.clone();
         tokio::spawn(async move {
-            if let Err(e) = webtransport::run_with_context("0.0.0.0:4443", wt_ctx).await {
+            if let Err(e) = webtransport::run_with_context(&wt_addr, wt_ctx).await {
                 log::error!("WebTransport stopped: {e:#}");
             }
         });
     }
-    if m7s_rs::plugins::enabled("srt") && m7s_rs::license::premium_allowed() {
+    if cfg.srt.enabled && m7s_rs::plugins::enabled("srt") && m7s_rs::license::premium_allowed() {
+        if !cfg.srt.passphrase.is_empty() {
+            // SAFETY: startup is still single-threaded; the SRT listener reads
+            // this before accepting connections.
+            unsafe { std::env::set_var("M7S_SRT_PASSPHRASE", &cfg.srt.passphrase) };
+        }
+        let srt_addr = cfg.srt.listen.clone();
         let srt_ctx = ctx.clone();
         tokio::spawn(async move {
-            if let Err(e) = srt::run_with_context("0.0.0.0:9000", srt_ctx).await {
+            if let Err(e) = srt::run_with_context(&srt_addr, srt_ctx).await {
                 log::error!("SRT server stopped: {e:#}");
             }
         });

@@ -13,6 +13,23 @@ key = "config/key.pem"
 enabled = true
 chunk_size = 4096
 
+[srt]
+enabled = true
+listen = "0.0.0.0:9000"
+passphrase = ""
+
+[webrtc]
+enabled = true
+whep_bind = "0.0.0.0:8081"
+whip_bind = "0.0.0.0:8082"
+public_ip = ""
+
+[webtransport]
+enabled = true
+listen = "0.0.0.0:4443"
+cert_file = ""
+key_file = ""
+
 [rtsp]
 enabled = true
 bind = "0.0.0.0:8554"
