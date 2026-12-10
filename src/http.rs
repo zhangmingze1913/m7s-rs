@@ -924,6 +924,8 @@ where
         .await;
     }
     let admin_only = path == "/api/plugins/toggle"
+        || path == "/api/plugins/start"
+        || path == "/api/plugins/stop"
         || path == "/api/stream/delete"
         || path.starts_with("/api/users")
         || path.starts_with("/api/audit")
@@ -5050,6 +5052,27 @@ where
             }
         }
         "/api/plugins" => crate::plugins::list(),
+        "/api/plugins/start" | "/api/plugins/stop" => {
+            let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let name = query
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
+            let enabled = path == "/api/plugins/start";
+            let result = crate::plugins::set_enabled(name, enabled);
+            let ok = result.is_ok();
+            crate::audit::log(&caller, &role, "plugin.lifecycle", name, ok);
+            match result {
+                Ok(disabled) => json!({
+                    "code":0,
+                    "name":name,
+                    "enabled":enabled,
+                    "state":if enabled {"running"} else {"stopped"},
+                    "disabled":disabled
+                }),
+                Err(e) => json!({"code":500,"message":e}),
+            }
+        }
         "/api/plugins/toggle" => {
             let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
             let name = query

@@ -4,6 +4,65 @@
 //! below is the 26-plugin P6 scope; each entry maps to a real module.
 
 use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+#[derive(Clone, Default)]
+struct Lifecycle {
+    enabled: bool,
+    started_at: i64,
+    stopped_at: i64,
+    restarts: u64,
+}
+
+fn lifecycle_map() -> &'static Mutex<HashMap<String, Lifecycle>> {
+    static MAP: OnceLock<Mutex<HashMap<String, Lifecycle>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn lifecycle_of(name: &str, enabled: bool) -> Lifecycle {
+    let mut map = lifecycle_map().lock().unwrap_or_else(|e| e.into_inner());
+    map.entry(name.to_string())
+        .or_insert_with(|| Lifecycle {
+            enabled,
+            started_at: if enabled { now_ms() } else { 0 },
+            stopped_at: 0,
+            restarts: 0,
+        })
+        .clone()
+}
+
+fn touch(name: &str, enabled: bool) {
+    let mut map = lifecycle_map().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = map.entry(name.to_string()).or_default();
+    if entry.enabled == enabled {
+        return;
+    }
+    if enabled {
+        entry.started_at = now_ms();
+        entry.restarts = entry.restarts.saturating_add(1);
+    } else {
+        entry.stopped_at = now_ms();
+    }
+    entry.enabled = enabled;
+}
+
+fn lifecycle_json(name: &str, enabled: bool) -> Value {
+    let state = lifecycle_of(name, enabled);
+    json!({
+        "state": if state.enabled { "running" } else { "stopped" },
+        "started_at": state.started_at,
+        "stopped_at": state.stopped_at,
+        "restarts": state.restarts,
+    })
+}
 
 fn config_path() -> std::path::PathBuf {
     std::env::var("M7S_PLUGIN_CONFIG")
@@ -47,6 +106,7 @@ pub fn set_enabled(name: &str, enabled: bool) -> Result<Vec<String>, String> {
         list.push(name.to_string());
     }
     save_disabled(&path, &list).map_err(|e| e.to_string())?;
+    touch(name, enabled);
     Ok(list)
 }
 
@@ -132,6 +192,7 @@ pub fn list() -> Value {
                 "module": spec.module,
                 "status": if spec.enabled { "enabled" } else { "disabled" },
                 "capability": if helpers.iter().any(|h| *h == spec.name) { "helper" } else { "full" },
+                "lifecycle": lifecycle_json(&spec.name, spec.enabled),
             })
         })
         .collect();
@@ -145,6 +206,7 @@ mod tests {
         let value = super::list();
         assert_eq!(value["count"], 26);
         assert_eq!(value["plugins"].as_array().unwrap().len(), 26);
+        assert_eq!(value["plugins"][0]["lifecycle"]["state"], "running");
     }
 
     #[test]
