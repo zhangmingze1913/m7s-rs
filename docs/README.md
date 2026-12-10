@@ -40,3 +40,5 @@ powershell -File scripts/perf_gate.ps1 -Viewers 5000
 ```
 
 | [MONIBUCA_SOURCE_DIFF_2026-12-11.md](MONIBUCA_SOURCE_DIFF_2026-12-11.md) | Monibuca v5 源码复核与当前差异 |
+
+| [STRESS_MONIBUCA_WSL_2026-12-11.md](STRESS_MONIBUCA_WSL_2026-12-11.md) | WSL2 Linux release + 官方 stress 100/100 推拉结果 |
