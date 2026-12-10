@@ -169,3 +169,26 @@ cargo test --workspace
 - https://monibuca.com/protocols/srt/
 - https://monibuca.com/protocols/gb28181/
 - https://monibuca.com/protocols/webtransport/
+
+## 10. 交付状态（2026-12-10）
+
+已落地的协议差异项：
+
+- WebSocket-FLV 标准入口，并复用 HTTP-FLV Hub；
+- RTMP `chunk_size` 配置/热应用、独立 RTMPS 监听、新发布者替换旧连接；
+- RTSP UDP 端口范围、拉流客户端 UDP；
+- HLS DVR 窗口/回看/磁盘保留/重启恢复、DVR→VoD 导出、ABR master、`/hls` LL-HLS 入口；
+- WebRTC `port_range`/`public_ip`/CORS/TURN/NACK；
+- SRT `latency_ms`；
+- WebTransport `max_streams`/`idle_timeout`；
+- GB28181 `/gb28181/ws` 设备事件。
+
+仍为规划中的较大项：
+
+- 完整 TS LL-HLS PART/PRELOAD；
+- GB28181 平台级联、设备端录像下载/保留、完整 Digest/NAT/多 SIP；
+- WebRTC PLI 间隔与 TCP ICE（后者受 webrtc-rs 0.11 上游限制）；
+- 动态插件加载/WASM、PluginManager 生命周期、Room 内核与 customer-service；
+- 真实硬件/浏览器/弱网联调。
+
+每个已完成项均有对应单测或协议回归；全 workspace 测试 285 个通过，clippy/fmt 门通过。
