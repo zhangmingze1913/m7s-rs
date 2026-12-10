@@ -104,6 +104,12 @@ pub struct WebtransportConfig {
     /// Empty falls back to the plugin's default test certificate.
     pub cert_file: String,
     pub key_file: String,
+    /// Maximum concurrent bidirectional streams per session.
+    pub max_streams: u32,
+    /// Session idle timeout in seconds; 0 disables.
+    pub idle_timeout: u64,
+    /// Reserved for origin checks when upstream exposes headers.
+    pub allowed_origins: Vec<String>,
 }
 
 impl Default for WebtransportConfig {
@@ -113,6 +119,9 @@ impl Default for WebtransportConfig {
             listen: "0.0.0.0:4443".to_string(),
             cert_file: String::new(),
             key_file: String::new(),
+            max_streams: 100,
+            idle_timeout: 30,
+            allowed_origins: Vec::new(),
         }
     }
 }

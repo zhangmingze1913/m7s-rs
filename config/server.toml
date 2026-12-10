@@ -36,6 +36,9 @@ enabled = true
 listen = "0.0.0.0:4443"
 cert_file = ""
 key_file = ""
+max_streams = 100
+idle_timeout = 30
+allowed_origins = []
 
 [rtsp]
 enabled = true

@@ -24,6 +24,8 @@ fn rtmp_config_defaults_and_chunk_bounds() {
     assert!(cfg.webrtc.turn_url.is_empty());
     assert_eq!(cfg.webrtc.nack_buffer_size, 200);
     assert_eq!(cfg.webtransport.listen, "0.0.0.0:4443");
+    assert_eq!(cfg.webtransport.max_streams, 100);
+    assert_eq!(cfg.webtransport.idle_timeout, 30);
     assert_eq!(cfg.rtsp.udp_port_min, 10_000);
     assert_eq!(cfg.rtsp.udp_port_max, 20_000);
     assert!(cfg.hls.abr.is_empty());

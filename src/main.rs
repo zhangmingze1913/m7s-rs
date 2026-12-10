@@ -319,6 +319,17 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             // SAFETY: same as above.
             unsafe { std::env::set_var("M7S_WEBTRANSPORT_KEY", &cfg.webtransport.key_file) };
         }
+        // SAFETY: startup-only environment setup.
+        unsafe {
+            std::env::set_var(
+                "M7S_WEBTRANSPORT_MAX_STREAMS",
+                cfg.webtransport.max_streams.to_string(),
+            );
+            std::env::set_var(
+                "M7S_WEBTRANSPORT_IDLE_TIMEOUT",
+                cfg.webtransport.idle_timeout.to_string(),
+            );
+        }
         let wt_addr = cfg.webtransport.listen.clone();
         let wt_ctx = ctx.clone();
         tokio::spawn(async move {

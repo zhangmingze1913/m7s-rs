@@ -68,6 +68,17 @@ async fn handle(request: web_transport_quinn::Request, streams: Arc<dyn StreamAp
         anyhow::bail!("stream seat limit exceeded");
     };
     let demux = Arc::new(std::sync::Mutex::new(TsDemux::new(stream)));
+    let max_streams = std::env::var("M7S_WEBTRANSPORT_MAX_STREAMS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(100)
+        .max(1);
+    let idle_secs = std::env::var("M7S_WEBTRANSPORT_IDLE_TIMEOUT")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(30);
+    let idle = std::time::Duration::from_secs(idle_secs);
+    let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
 
     let session = request
         .respond(ConnectResponse::OK)
@@ -77,6 +88,10 @@ async fn handle(request: web_transport_quinn::Request, streams: Arc<dyn StreamAp
 
     loop {
         tokio::select! {
+            _ = tokio::time::sleep(idle), if idle_secs > 0 => {
+                log::debug!("WebTransport session idle timeout path={path}");
+                break;
+            }
             datagram = session.read_datagram() => {
                 let Ok(datagram) = datagram else { break };
                 demux.lock().unwrap_or_else(|e| e.into_inner()).push(&datagram);
@@ -84,7 +99,14 @@ async fn handle(request: web_transport_quinn::Request, streams: Arc<dyn StreamAp
             }
             stream = session.accept_bi() => {
                 let Ok((_send, mut recv)) = stream else { break };
+                if active.load(std::sync::atomic::Ordering::Relaxed) >= max_streams {
+                    log::warn!("WebTransport max_streams reached path={path}");
+                    drop(recv);
+                    continue;
+                }
+                active.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let demux = demux.clone();
+                let active = active.clone();
                 tokio::spawn(async move {
                     let mut buf = [0u8; 4096];
                     while let Ok(Some(n)) = recv.read(&mut buf).await {
@@ -93,6 +115,7 @@ async fn handle(request: web_transport_quinn::Request, streams: Arc<dyn StreamAp
                             .unwrap_or_else(|e| e.into_inner())
                             .push(&buf[..n]);
                     }
+                    active.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
                 });
             }
         }
