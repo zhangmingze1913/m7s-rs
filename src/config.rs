@@ -77,6 +77,8 @@ pub struct WebrtcConfig {
     pub turn_pass: String,
     /// NACK retransmission buffer; rounded up to a power of two (64..32768).
     pub nack_buffer_size: usize,
+    /// Server-initiated PLI keyframe request interval in seconds; 0 disables.
+    pub pli_interval: u64,
 }
 
 impl Default for WebrtcConfig {
@@ -92,6 +94,7 @@ impl Default for WebrtcConfig {
             turn_user: String::new(),
             turn_pass: String::new(),
             nack_buffer_size: 200,
+            pli_interval: 2,
         }
     }
 }

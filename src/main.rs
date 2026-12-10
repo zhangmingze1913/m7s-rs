@@ -277,6 +277,10 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
                 "M7S_WEBRTC_NACK_BUFFER",
                 cfg.webrtc.nack_buffer_size.to_string(),
             );
+            std::env::set_var(
+                "M7S_WEBRTC_PLI_INTERVAL",
+                cfg.webrtc.pli_interval.to_string(),
+            );
         }
         if let Some(rest) = cfg.webrtc.port_range.strip_prefix("udp:")
             && let Some((min, max)) = rest.split_once('-')

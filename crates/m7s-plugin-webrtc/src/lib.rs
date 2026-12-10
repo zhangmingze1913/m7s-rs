@@ -19,6 +19,14 @@ pub fn cors_origin() -> String {
     }
 }
 
+/// Interval for server-initiated PLI keyframe requests; 0 disables.
+pub fn pli_interval_secs() -> u64 {
+    std::env::var("M7S_WEBRTC_PLI_INTERVAL")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2)
+}
+
 /// Restrict ICE UDP ports when `M7S_WEBRTC_UDP_PORT_MIN/MAX` are set.
 pub fn apply_udp_port_range(setting: &mut SettingEngine) {
     let min = std::env::var("M7S_WEBRTC_UDP_PORT_MIN")

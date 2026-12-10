@@ -109,11 +109,39 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     let ingest = stream.clone();
     let selected = crate::simulcast_rid(&offer);
     let key_stats = key.clone();
-    pc.on_track(Box::new(move |track, _receiver, _transceiver| {
+    pc.on_track(Box::new(move |track, receiver, _transceiver| {
         let rid = track.rid().to_string();
         let key = key.clone();
         let selected = selected.clone();
         let stream = ingest.clone();
+        let pli_secs = crate::pli_interval_secs();
+        let pli_receiver = receiver.clone();
+        let pli_track = track.clone();
+        tokio::spawn(async move {
+            if pli_secs == 0 {
+                return;
+            }
+            let mut ticker =
+                tokio::time::interval(std::time::Duration::from_secs(pli_secs));
+            loop {
+                ticker.tick().await;
+                let pli =
+                    webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication {
+                        sender_ssrc: 1,
+                        media_ssrc: pli_track.ssrc(),
+                    };
+                let packets: Vec<Box<dyn webrtc::rtcp::packet::Packet + Send + Sync>> =
+                    vec![Box::new(pli)];
+                if pli_receiver
+                    .transport()
+                    .write_rtcp(&packets)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
         Box::pin(async move {
             tokio::spawn(async move {
                 let mut depack = H264Packet::default();
