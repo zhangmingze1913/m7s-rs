@@ -370,6 +370,32 @@ impl GbState {
         }
     }
 
+    /// Forward a local stream to an upper platform over RTP/PS (cascade egress).
+    pub async fn forward_stream(
+        &self,
+        app: &str,
+        name: &str,
+        target: std::net::SocketAddr,
+    ) -> Result<()> {
+        let stream = self
+            .streams
+            .stream(app, name)
+            .ok_or_else(|| anyhow::anyhow!("stream not found: {app}/{name}"))?;
+        let mut reader = stream.tag_reader();
+        let socket = tokio::net::UdpSocket::bind("0.0.0.0:0").await?;
+        loop {
+            let mut sent = false;
+            while let Some(tag) = reader.try_next() {
+                sent = true;
+                let flv = m7s_codec::FlvTag::new(tag.tag_type, tag.timestamp, tag.data);
+                crate::ps::send_tags(&socket, target, &[flv]).await?;
+            }
+            if !sent {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }
+    }
+
     /// Send BYE for the remembered dialog.
     pub async fn send_bye(&self, device_id: &str) -> Result<()> {
         let dialog = self
@@ -901,7 +927,7 @@ pub async fn run(socket: UdpSocket, state: Arc<GbState>) -> Result<()> {
     }
 }
 
-fn handle(text: &str, state: &GbState) -> Vec<String> {
+fn handle(text: &str, state: &Arc<GbState>) -> Vec<String> {
     let (head, body) = text.split_once("\r\n\r\n").unwrap_or((text, ""));
     let mut lines = head.lines();
     let Some(line) = lines.next() else {
@@ -1018,6 +1044,19 @@ fn handle(text: &str, state: &GbState) -> Vec<String> {
                     }
                 }
             }
+            let cascade = sdp_y(body).filter(|v| v.contains('/')).map(str::to_string);
+            if let (Some(path), Some(target)) = (cascade.clone(), sdp_target(body)) {
+                if let Some((app, name)) = path.split_once('/') {
+                    let state_fwd = Arc::clone(state);
+                    let app = app.to_string();
+                    let name = name.to_string();
+                    tokio::spawn(async move {
+                        if let Err(e) = state_fwd.forward_stream(&app, &name, target).await {
+                            log::warn!("GB28181 cascade forward {app}/{name}: {e:#}");
+                        }
+                    });
+                }
+            }
             vec![invite_response(
                 &state.domain,
                 &via,
@@ -1026,6 +1065,7 @@ fn handle(text: &str, state: &GbState) -> Vec<String> {
                 &call_id,
                 &cseq,
                 state.media_port,
+                cascade.is_some(),
             )]
         }
         "ACK" => vec![response(
@@ -1142,6 +1182,13 @@ fn sdp_target(body: &str) -> Option<std::net::SocketAddr> {
     format!("{ip}:{port}").parse().ok()
 }
 
+fn sdp_y(body: &str) -> Option<&str> {
+    body.lines()
+        .find_map(|l| l.trim().strip_prefix("y="))
+        .map(str::trim)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn invite_response(
     domain: &str,
     via: &str,
@@ -1150,14 +1197,17 @@ fn invite_response(
     call_id: &str,
     cseq: &str,
     port: u16,
+    sendonly: bool,
 ) -> String {
     let to = if to.contains(";tag=") {
         to.to_string()
     } else {
         format!("{to};tag=m7s")
     };
+    let direction = if sendonly { "sendonly" } else { "recvonly" };
+    let media_port = if sendonly { 0 } else { port };
     let sdp = format!(
-        "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=m7s-rs\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=video {port} RTP/AVP 96\r\na=rtpmap:96 PS/90000\r\na=recvonly\r\ny=0100000001\r\n"
+        "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=m7s-rs\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=video {media_port} RTP/AVP 96\r\na=rtpmap:96 PS/90000\r\na={direction}\r\ny=0100000001\r\n"
     );
     format!(
         "SIP/2.0 200 OK\r\nVia: {via}\r\nFrom: {from}\r\nTo: {to}\r\nCall-ID: {call_id}\r\nCSeq: {cseq}\r\nContact: <sip:server@{domain}>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{sdp}",
