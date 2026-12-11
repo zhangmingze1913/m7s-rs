@@ -238,6 +238,8 @@ pub struct Gb28181Config {
     pub domain: String,
     pub password: String,
     pub media_port: u16,
+    /// Optional media port range such as `30000-30100`; empty keeps one port.
+    pub media_port_range: String,
     /// Upper-level platforms this server registers to as a subordinate.
     pub platforms: Vec<GbPlatformConfig>,
 }
@@ -277,6 +279,7 @@ impl Default for Gb28181Config {
             domain: "3402000000".to_string(),
             password: String::new(),
             media_port: 30000,
+            media_port_range: String::new(),
             platforms: Vec::new(),
         }
     }
@@ -419,7 +422,8 @@ pub fn schema() -> serde_json::Value {
                 "transport": field("string", "udp"),
                 "bind": field("string", "0.0.0.0:5060"),
                 "domain": field("string", "3402000000"),
-                "media_port": field("number", 30000)
+                "media_port": field("number", 30000),
+                "media_port_range": field("string", "")
             }}
         }
     })
@@ -456,6 +460,9 @@ impl Config {
         }
         if let Some(v) = n("M7S_BACKLOG") {
             self.server.backlog = v;
+        }
+        if let Some(v) = s("M7S_GB_MEDIA_PORTS") {
+            self.gb28181.media_port_range = v;
         }
         if let Some(v) = n("M7S_GOP_CACHE") {
             self.server.gop_cache = v;

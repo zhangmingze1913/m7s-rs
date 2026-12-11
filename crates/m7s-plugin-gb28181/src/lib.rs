@@ -7,11 +7,14 @@
 //! stub, but it is not full GB28181.
 
 pub mod platform;
+mod port_bitmap;
+pub use port_bitmap::PortBitmap;
 pub mod ps;
 pub mod ps_flv;
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -62,6 +65,8 @@ pub struct GbState {
     domain: String,
     password: String,
     media_port: u16,
+    port_bitmap: RwLock<Option<PortBitmap>>,
+    media_stops: Mutex<HashMap<String, (u16, Arc<AtomicBool>)>>,
     devices: RwLock<HashMap<String, Device>>,
     nonces: RwLock<HashMap<String, i64>>,
     media: RwLock<MediaStats>,
@@ -98,6 +103,8 @@ impl GbState {
             domain: domain.to_string(),
             password: password.to_string(),
             media_port,
+            port_bitmap: RwLock::new(None),
+            media_stops: Mutex::new(HashMap::new()),
             devices: RwLock::new(HashMap::new()),
             nonces: RwLock::new(HashMap::new()),
             media: RwLock::new(MediaStats::default()),
@@ -113,6 +120,76 @@ impl GbState {
             last_record_info: RwLock::new(String::new()),
             context: None,
         })
+    }
+
+    /// Configure a media port range such as `30000-30100`; empty keeps one port.
+    pub fn set_media_range(&self, range: &str) -> bool {
+        match PortBitmap::parse(range.trim()) {
+            Some(pb) => {
+                *self.port_bitmap.write().unwrap_or_else(|e| e.into_inner()) = Some(pb);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn media_ports_json(&self) -> Value {
+        let bitmap = self.port_bitmap.read().unwrap_or_else(|e| e.into_inner());
+        match &*bitmap {
+            Some(pb) => json!({
+                "range": true,
+                "available": pb.available(),
+                "used": pb.used(),
+            }),
+            None => json!({"range": false, "port": self.media_port}),
+        }
+    }
+
+    /// Allocate a dedicated media port and start its RTP listener.
+    async fn allocate_media(self: &Arc<Self>, device_id: &str) -> Result<u16> {
+        self.release_media_port(device_id);
+        let port = {
+            let bitmap = self.port_bitmap.read().unwrap_or_else(|e| e.into_inner());
+            bitmap.as_ref().and_then(PortBitmap::allocate)
+        };
+        let Some(port) = port else {
+            return Ok(self.media_port);
+        };
+        let socket = match UdpSocket::bind(("0.0.0.0", port)).await {
+            Ok(socket) => socket,
+            Err(e) => {
+                if let Some(pb) = &*self.port_bitmap.read().unwrap_or_else(|e| e.into_inner()) {
+                    pb.release(port);
+                }
+                return Err(e.into());
+            }
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        self.media_stops
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(device_id.to_string(), (port, stop.clone()));
+        let state = self.clone();
+        tokio::spawn(async move {
+            if let Err(e) = run_media_until(socket, state, Some(stop)).await {
+                log::warn!("GB28181 media port stopped: {e:#}");
+            }
+        });
+        Ok(port)
+    }
+
+    fn release_media_port(&self, device_id: &str) {
+        if let Some((port, stop)) = self
+            .media_stops
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(device_id)
+        {
+            stop.store(true, Ordering::Relaxed);
+            if let Some(pb) = &*self.port_bitmap.read().unwrap_or_else(|e| e.into_inner()) {
+                pb.release(port);
+            }
+        }
     }
 
     fn fresh_nonce(&self) -> String {
@@ -261,12 +338,13 @@ impl GbState {
         Ok(Some(resp))
     }
 
-    pub async fn send_invite(&self, device_id: &str, stream: &str) -> Result<()> {
+    pub async fn send_invite(self: &Arc<Self>, device_id: &str, stream: &str) -> Result<()> {
         let local = std::env::var("M7S_GB_LOCAL_IP").unwrap_or_else(|_| "127.0.0.1".to_string());
+        let media_port = self.allocate_media(device_id).await?;
         let sdp = format!(
             "v=0\r\no={} 0 0 IN IP4 {local}\r\ns=Play\r\nc=IN IP4 {local}\r\nt=0 0\r\nm=video {} RTP/AVP 96\r\na=recvonly\r\na=rtpmap:96 PS/90000\r\ny={}\r\n",
             self.domain,
-            self.media_port,
+            media_port,
             stream.split('@').next_back().unwrap_or("0000000001")
         );
         self.invite_with_sdp(device_id, &sdp, "Live")
@@ -455,6 +533,7 @@ impl GbState {
 
     /// Send BYE for the remembered dialog.
     pub async fn send_bye(&self, device_id: &str) -> Result<()> {
+        self.release_media_port(device_id);
         let dialog = self
             .dialogs
             .write()
@@ -710,10 +789,30 @@ pub async fn expire_loop(state: Arc<GbState>) {
     }
 }
 pub async fn run_media(socket: UdpSocket, state: Arc<GbState>) -> Result<()> {
+    run_media_until(socket, state, None).await
+}
+
+async fn wait_media_stop(stop: Arc<AtomicBool>) {
+    while !stop.load(Ordering::Relaxed) {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+}
+
+async fn run_media_until(
+    socket: UdpSocket,
+    state: Arc<GbState>,
+    stop: Option<Arc<AtomicBool>>,
+) -> Result<()> {
     log::info!("GB28181 RTP listening on {}", socket.local_addr()?);
     let mut buf = [0u8; 65536];
     loop {
-        let (n, peer) = socket.recv_from(&mut buf).await?;
+        let (n, peer) = match &stop {
+            Some(stop) => tokio::select! {
+                result = socket.recv_from(&mut buf) => result?,
+                _ = wait_media_stop(stop.clone()) => return Ok(()),
+            },
+            None => socket.recv_from(&mut buf).await?,
+        };
         let seq = rtp_seq(&buf[..n]);
         let Some(payload) = rtp_payload(&buf[..n]) else {
             continue;
@@ -2027,6 +2126,8 @@ impl GbState {
             domain: state.domain.clone(),
             password: state.password.clone(),
             media_port: state.media_port,
+            port_bitmap: RwLock::new(None),
+            media_stops: Mutex::new(HashMap::new()),
             devices: RwLock::new(HashMap::new()),
             nonces: RwLock::new(HashMap::new()),
             media: RwLock::new(MediaStats::default()),
@@ -2426,6 +2527,23 @@ mod broadcast_tests {
                 .unwrap();
             assert!(String::from_utf8_lossy(&buf[..n]).starts_with("SIP/2.0 200 OK"));
             assert_eq!(state.device_count(), 1);
+        });
+    }
+
+    #[test]
+    fn media_range_allocates_and_releases() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let state = GbState::new("3402000000", "", 30000, null_streams());
+            assert!(state.set_media_range("41000-41002"));
+            let port = state.clone().allocate_media("dev-1").await.unwrap();
+            assert!((41000..=41002).contains(&port));
+            assert_eq!(state.media_ports_json()["available"], 2);
+            state.release_media_port("dev-1");
+            assert_eq!(state.media_ports_json()["available"], 3);
         });
     }
 

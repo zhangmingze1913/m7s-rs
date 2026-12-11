@@ -2228,6 +2228,19 @@ where
             None => respond_json(&mut socket, 200, &json!({"code":0,"data":[]})).await,
         };
     }
+    if path == "/gb28181/api/media_ports" || path == "/gb28181/api/ports" {
+        return match crate::gb_state() {
+            Some(s) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":s.media_ports_json()}),
+                )
+                .await
+            }
+            None => respond_json(&mut socket, 200, &json!({"code":0,"data":{"range":false}})).await,
+        };
+    }
     if path == "/gb28181/api/channels" {
         return match crate::gb_state() {
             Some(s) => {

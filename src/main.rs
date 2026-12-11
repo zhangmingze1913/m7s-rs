@@ -254,6 +254,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             cfg.gb28181.media_port,
             ctx.clone(),
         );
+        state.set_media_range(&cfg.gb28181.media_port_range);
         m7s_rs::set_gb_state(state.clone());
         if cfg.gb28181.transport.eq_ignore_ascii_case("tls") {
             let acceptor = tls_acceptor
