@@ -540,6 +540,108 @@ async fn feed_tag(
     Ok(())
 }
 
+/// Attach one video track per requested stream to free video transceivers.
+/// Used by the BatchV2 subscribe path.
+pub async fn attach_streams(
+    pc: &Arc<webrtc::peer_connection::RTCPeerConnection>,
+    streams: &Arc<dyn StreamApi>,
+    paths: &[String],
+) -> Result<usize> {
+    let mut attached = 0;
+    for path in paths {
+        let Some((app, name)) = path.split_once('/') else {
+            continue;
+        };
+        let Some(stream) = streams.stream(app, name) else {
+            continue;
+        };
+        let cache: Vec<Arc<m7s_codec::FlvTag>> = stream
+            .snapshot()
+            .into_iter()
+            .map(|t| Arc::new(m7s_codec::FlvTag::new(t.tag_type, t.timestamp, t.data)))
+            .collect();
+        let vcodec = detect_video_codec(&cache);
+        if vcodec == VideoCodec::H265 {
+            continue;
+        }
+        let (sps, pps) = m7s_codec::avc_config(&cache);
+        let fmtp = if sps.is_empty() || vcodec != VideoCodec::H264 {
+            String::new()
+        } else {
+            format!(
+                "packetization-mode=1;sprop-parameter-sets={},{}",
+                STANDARD.encode(&sps),
+                STANDARD.encode(&pps)
+            )
+        };
+        let track: Arc<TrackLocalStaticSample> = Arc::new(TrackLocalStaticSample::new(
+            RTCRtpCodecCapability {
+                mime_type: vcodec.mime().to_string(),
+                clock_rate: 90_000,
+                sdp_fmtp_line: fmtp,
+                ..Default::default()
+            },
+            "video".to_string(),
+            "m7s".to_string(),
+        ));
+        let mut target = None;
+        for transceiver in pc.get_transceivers().await {
+            if transceiver.kind() == webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Video
+                && transceiver.sender().await.track().await.is_none()
+            {
+                target = Some(transceiver);
+                break;
+            }
+        }
+        let Some(transceiver) = target else {
+            continue;
+        };
+        transceiver
+            .set_sender_track(
+                transceiver.sender().await,
+                Some(track.clone() as Arc<dyn TrackLocal + Send + Sync>),
+            )
+            .await?;
+        transceiver
+            .set_direction(RTCRtpTransceiverDirection::Sendonly)
+            .await;
+        let mut rx = stream.tap();
+        let feed = track.clone();
+        tokio::spawn(async move {
+            let mut seq = 0u16;
+            for tag in cache {
+                let tag = m7s_codec::FlvTag::new(tag.tag_type, tag.timestamp, tag.data.clone());
+                if feed_tag(&feed, &tag, &mut seq, &sps, &pps, vcodec)
+                    .await
+                    .is_err()
+                {
+                    stream.leave();
+                    return;
+                }
+            }
+            loop {
+                match rx.recv().await {
+                    Ok(tag) => {
+                        let tag =
+                            m7s_codec::FlvTag::new(tag.tag_type, tag.timestamp, tag.data.clone());
+                        if feed_tag(&feed, &tag, &mut seq, &sps, &pps, vcodec)
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                }
+            }
+            stream.leave();
+        });
+        attached += 1;
+    }
+    Ok(attached)
+}
+
 async fn respond(socket: &mut TcpStream, status: u16, body: &str) -> Result<()> {
     let reason = match status {
         200 => "OK",

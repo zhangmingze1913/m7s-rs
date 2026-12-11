@@ -54,9 +54,12 @@ where
         .with_media_engine(media)
         .with_interceptor_registry(registry)
         .build();
-    let pc = api
-        .new_peer_connection(webrtc::peer_connection::configuration::RTCConfiguration::default())
-        .await?;
+    let pc = std::sync::Arc::new(
+        api.new_peer_connection(
+            webrtc::peer_connection::configuration::RTCConfiguration::default(),
+        )
+        .await?,
+    );
     pc.set_remote_description(RTCSessionDescription::offer(offer.to_string())?)
         .await?;
     for transceiver in pc.get_transceivers().await {
@@ -100,12 +103,50 @@ where
                 )
                 .await?;
             }
-            "subscribe" | "unsubscribe" | "publish" | "unpublish" => {
+            "subscribe" => {
+                let offer = signal["offer"].as_str().unwrap_or("");
+                if !offer.contains("a=ice-ufrag") {
+                    send_json(
+                        &mut socket,
+                        serde_json::json!({"type":"error","message":"invalid SDP"}),
+                    )
+                    .await?;
+                    continue;
+                }
+                pc.set_remote_description(RTCSessionDescription::offer(offer.to_string())?)
+                    .await?;
+                let list: Vec<String> = signal["streamList"]
+                    .as_array()
+                    .map(|v| {
+                        v.iter()
+                            .filter_map(|s| s.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let api: std::sync::Arc<dyn m7s_sdk::StreamApi> = streams.clone();
+                let attached = m7s_plugin_webrtc::whep::attach_streams(&pc, &api, &list).await?;
+                let answer = pc.create_answer(None).await?;
+                let mut gather = pc.gathering_complete_promise().await;
+                pc.set_local_description(answer).await?;
+                let _ =
+                    tokio::time::timeout(std::time::Duration::from_secs(3), gather.recv()).await;
+                let local = pc
+                    .local_description()
+                    .await
+                    .context("batchv2 subscribe answer")?;
+                let _ = attached;
+                send_json(
+                    &mut socket,
+                    serde_json::json!({"type":"answer","sdp":local.sdp}),
+                )
+                .await?;
+            }
+            "unsubscribe" | "publish" | "unpublish" => {
                 send_json(
                     &mut socket,
                     serde_json::json!({
                         "type":"error",
-                        "message":"batchv2 media subscribe is not implemented; use /whep"
+                        "message":"batchv2 unsubscribe/publish is not implemented; use /whep"
                     }),
                 )
                 .await?;
