@@ -63,3 +63,5 @@ m7s-rs 此前只有 `POST /api/login`。本轮新增：
 - 测试命令：`cargo test --workspace`，日志 `$HOME/wsl-test.log`。
 
 > Kiri 在本机未找到可执行文件；本轮使用 WSL 完成测试要求。
+
+| 12 | RTP/PS dump 回放 | `plugin/rtp`：`/replay/ps/{streamPath}` | **已实现**：`/replay/ps/{app/name}?dump=<file|dir>` 解析 PS 并发布为流 | ✅ |

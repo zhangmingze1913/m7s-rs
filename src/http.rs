@@ -1874,6 +1874,32 @@ where
             }
         }
     }
+    if let Some(rest) = path
+        .strip_prefix("/replay/ps/")
+        .or_else(|| path.strip_prefix("/rtp/replay/ps/"))
+    {
+        let stream_path = rest.split('?').next().unwrap_or("");
+        let dump = target
+            .split_once('?')
+            .map(|(_, q)| q)
+            .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("dump=")))
+            .unwrap_or("dump/ps");
+        return match crate::rtp_replay::replay_ps(
+            &state.streams,
+            stream_path,
+            std::path::Path::new(dump),
+        ) {
+            Ok((tags, bytes)) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"stream":stream_path,"tags":tags,"bytes":bytes}),
+                )
+                .await
+            }
+            Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
+        };
+    }
     if let Some(rest) = path.strip_prefix("/gb28181/api/download/") {
         let id = rest.trim_end_matches('/');
         return match crate::gb_state() {
