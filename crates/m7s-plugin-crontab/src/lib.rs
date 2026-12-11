@@ -68,7 +68,7 @@ pub fn set_recorder(rec: Arc<dyn Recorder>) {
     *recorder().lock().unwrap_or_else(|e| e.into_inner()) = Some(rec);
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 struct Store {
     plans: HashMap<u64, Plan>,
     streams: HashMap<u64, PlanStream>,
@@ -76,6 +76,51 @@ struct Store {
     next_stream: u64,
 }
 
+fn store_path() -> std::path::PathBuf {
+    if let Ok(value) = std::env::var("M7S_CRONTAB_FILE") {
+        return std::path::PathBuf::from(value);
+    }
+    #[cfg(test)]
+    {
+        std::env::temp_dir().join(format!("m7s-crontab-{}.json", std::process::id()))
+    }
+    #[cfg(not(test))]
+    {
+        std::path::PathBuf::from("data/record_plans.json")
+    }
+}
+
+/// Persist plans/streams to JSON next to the data directory.
+pub fn persist() {
+    let store = store().lock().unwrap_or_else(|e| e.into_inner());
+    let path = store_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&*store) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+/// Restore plans/streams written by `persist`.
+pub fn restore() {
+    let Ok(text) = std::fs::read_to_string(store_path()) else {
+        return;
+    };
+    let Ok(saved) = serde_json::from_str::<Store>(&text) else {
+        log::warn!("invalid crontab plan file");
+        return;
+    };
+    let mut store = store().lock().unwrap_or_else(|e| e.into_inner());
+    for (id, plan) in saved.plans {
+        store.plans.entry(id).or_insert(plan);
+    }
+    for (id, stream) in saved.streams {
+        store.streams.entry(id).or_insert(stream);
+    }
+    store.next_plan = store.next_plan.max(saved.next_plan);
+    store.next_stream = store.next_stream.max(saved.next_stream);
+}
 fn store() -> &'static Mutex<Store> {
     static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
     STORE.get_or_init(|| Mutex::new(Store::default()))
@@ -126,6 +171,8 @@ pub fn add_plan(name: &str, plan: &str, enable: bool) -> Result<Value, String> {
         updated: now_ms(),
     };
     s.plans.insert(id, p.clone());
+    drop(s);
+    persist();
     Ok(serde_json::to_value(p).unwrap_or_default())
 }
 
@@ -163,13 +210,18 @@ pub fn update_plan(
         p.enable = enable;
     }
     p.updated = now_ms();
-    Ok(serde_json::to_value(&*p).unwrap_or_default())
+    let value = serde_json::to_value(&*p).unwrap_or_default();
+    drop(s);
+    persist();
+    Ok(value)
 }
 
 pub fn delete_plan(id: u64) -> bool {
     let mut s = store().lock().unwrap_or_else(|e| e.into_inner());
     let removed = s.plans.remove(&id).is_some();
     s.streams.retain(|_, v| v.plan_id != id);
+    drop(s);
+    persist();
     removed
 }
 
@@ -201,6 +253,8 @@ pub fn add_stream(
         enable,
     };
     s.streams.insert(id, ps.clone());
+    drop(s);
+    persist();
     Ok(serde_json::to_value(ps).unwrap_or_default())
 }
 
@@ -212,12 +266,14 @@ pub fn list_streams() -> Value {
 }
 
 pub fn delete_stream(id: u64) -> bool {
-    store()
+    let removed = store()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .streams
         .remove(&id)
-        .is_some()
+        .is_some();
+    persist();
+    removed
 }
 
 /// One scheduler decision: `(plan_stream_id, active)`.
@@ -313,6 +369,33 @@ mod tests {
         let id = value["id"].as_u64().unwrap();
         assert!(update_plan(id, None, None, Some(false)).is_ok());
         assert!(delete_plan(id));
+    }
+
+    #[test]
+    fn persist_restore() {
+        let path = std::env::temp_dir().join(format!("m7s_crontab_{}.json", std::process::id()));
+        unsafe {
+            std::env::set_var("M7S_CRONTAB_FILE", &path);
+        }
+        let value = add_plan("persist-plan", &"1".repeat(168), true).unwrap();
+        let plan_id = value["id"].as_u64().unwrap();
+        add_stream(plan_id, "live/persist", "mp4", "", true).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("persist-plan"));
+        restore();
+        let listed = list_plans(1, 100);
+        assert!(
+            listed["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["name"] == "persist-plan")
+        );
+        delete_plan(plan_id);
+        unsafe {
+            std::env::remove_var("M7S_CRONTAB_FILE");
+        }
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

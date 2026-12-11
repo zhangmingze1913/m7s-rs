@@ -148,6 +148,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         streams: state.streams.clone(),
         hls: state.hls.clone(),
     }));
+    m7s_plugin_crontab::restore();
     tokio::spawn(m7s_plugin_crontab::scheduler_loop());
     let http_listener = bind_listener(&cfg.server.http_bind, cfg.server.backlog)?;
     let rtmp_listener = bind_listener(&cfg.server.rtmp_bind, cfg.server.backlog)?;
