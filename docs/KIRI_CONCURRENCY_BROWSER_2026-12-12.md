@@ -36,7 +36,7 @@ Chromium 发送能力包含 H264/VP8/AV1/VP9，WHIP 推流选择 H264 成功。
 工具：
 - `tools/browser_e2e.html`：浏览器测试页；
 - `tools/browser_e2e_kiri.sh`：启动服务/推流/Chromium/静态服务并输出结果；
-- `tools/cdp_e2e.mjs`：CDP 等待并读取页面结果。
+- `tools/cdp_e2e.mjs`：CDP 等待并读取页面结果；\n- `tools/browser_e2e_attach.sh`：附着到正在运行的服务做联调，不重启 24 h soak。
 
 ## 3. 24 h 稳定性
 

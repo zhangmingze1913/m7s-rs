@@ -53,6 +53,13 @@ async function testWhep() {
     await waitState(pc, 8000);
     log('whep_state', pc.connectionState);
     log('whep_tracks', tracks.length);
+    await new Promise(r => setTimeout(r, 1500));
+    const stats = await pc.getStats();
+    const inbound = [];
+    stats.forEach(r => {
+      if (r.type === 'inbound-rtp') inbound.push({kind: r.kind, bytes: r.bytesReceived, packets: r.packetsReceived, frames: r.framesDecoded});
+    });
+    log('whep_inbound', inbound);
     log('whep_ms', msNow() - t0);
   }
   pc.close();
@@ -144,6 +151,13 @@ async function testWhip() {
   await waitState(pc, 8000);
   const state = pc.connectionState;
   log('whip_state', state);
+  await new Promise(r => setTimeout(r, 1000));
+  const stats = await pc.getStats();
+  const outbound = [];
+  stats.forEach(r => {
+    if (r.type === 'outbound-rtp') outbound.push({kind: r.kind, bytes: r.bytesSent, packets: r.packetsSent, frames: r.framesEncoded});
+  });
+  log('whip_outbound', outbound);
   if (location) {
     try { await fetch(location.startsWith('http') ? location : WHIP + location, {method: 'DELETE'}); } catch (e) {}
   }
