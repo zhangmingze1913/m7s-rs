@@ -18,8 +18,23 @@ pub struct DynamicPlugin {
 unsafe impl Send for DynamicPlugin {}
 unsafe impl Sync for DynamicPlugin {}
 
+/// SHA-256 of a plugin binary as lowercase hex.
+pub fn file_sha256(path: &str) -> Result<String> {
+    let data = std::fs::read(path).with_context(|| format!("read {path}"))?;
+    let digest = ring::digest::digest(&ring::digest::SHA256, &data);
+    Ok(digest.as_ref().iter().map(|b| format!("{b:02x}")).collect())
+}
+
 impl DynamicPlugin {
     pub fn load(path: &str) -> Result<Self> {
+        if let Ok(expected) = std::env::var("M7S_PLUGIN_SHA256")
+            && !expected.trim().is_empty()
+        {
+            let actual = file_sha256(path)?;
+            if !actual.eq_ignore_ascii_case(expected.trim()) {
+                bail!("plugin sha256 mismatch: expected {expected}, got {actual}");
+            }
+        }
         unsafe {
             let lib = Library::new(path).with_context(|| format!("load {path}"))?;
             let abi: libloading::Symbol<unsafe extern "C" fn() -> u32> = lib
@@ -92,4 +107,21 @@ pub fn echo(msg: &str) -> Option<String> {
     let p = plugin().as_ref()?;
     let out = p.transform(msg.as_bytes())?;
     Some(String::from_utf8_lossy(&out).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha256_known_value() {
+        let path = std::env::temp_dir().join(format!("m7s_dyn_{}.bin", std::process::id()));
+        std::fs::write(&path, b"abc").unwrap();
+        let digest = file_sha256(path.to_str().unwrap()).unwrap();
+        assert_eq!(
+            digest,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let _ = std::fs::remove_file(path);
+    }
 }
