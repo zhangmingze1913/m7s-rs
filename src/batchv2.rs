@@ -192,12 +192,66 @@ where
                 )
                 .await?;
             }
-            "publish" | "unpublish" => {
+            "publish" => {
+                let offer = signal["offer"].as_str().unwrap_or("");
+                if !offer.contains("a=ice-ufrag") {
+                    send_json(
+                        &mut socket,
+                        serde_json::json!({"type":"error","message":"invalid SDP"}),
+                    )
+                    .await?;
+                    continue;
+                }
+                let stream_path = signal["streamPath"]
+                    .as_str()
+                    .or_else(|| signal["stream"].as_str())
+                    .unwrap_or("live/batchv2");
+                let Some((app, name)) = stream_path.split_once('/') else {
+                    send_json(
+                        &mut socket,
+                        serde_json::json!({"type":"error","message":"invalid streamPath"}),
+                    )
+                    .await?;
+                    continue;
+                };
+                let Some(stream) = streams.try_get_or_create(app, name) else {
+                    send_json(
+                        &mut socket,
+                        serde_json::json!({"type":"error","message":"cannot create stream"}),
+                    )
+                    .await?;
+                    continue;
+                };
+                let tag_stream: std::sync::Arc<dyn m7s_sdk::TagStream> = stream;
+                m7s_plugin_webrtc::whip::attach_ingest(
+                    &pc,
+                    tag_stream,
+                    stream_path.to_string(),
+                    offer,
+                );
+                pc.set_remote_description(RTCSessionDescription::offer(offer.to_string())?)
+                    .await?;
+                let answer = pc.create_answer(None).await?;
+                let mut gather = pc.gathering_complete_promise().await;
+                pc.set_local_description(answer).await?;
+                let _ =
+                    tokio::time::timeout(std::time::Duration::from_secs(3), gather.recv()).await;
+                let local = pc
+                    .local_description()
+                    .await
+                    .context("batchv2 publish answer")?;
+                send_json(
+                    &mut socket,
+                    serde_json::json!({"type":"answer","sdp":local.sdp}),
+                )
+                .await?;
+            }
+            "unpublish" => {
                 send_json(
                     &mut socket,
                     serde_json::json!({
                         "type":"error",
-                        "message":"batchv2 publish/unpublish is not implemented; use /whip"
+                        "message":"batchv2 unpublish is not implemented; use /whip"
                     }),
                 )
                 .await?;

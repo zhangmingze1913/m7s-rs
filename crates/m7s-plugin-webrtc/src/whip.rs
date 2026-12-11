@@ -151,8 +151,31 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         .unwrap_or_else(|e| e.into_inner())
         .insert(session_id.clone(), (format!("{app}/{name}"), pc.clone()));
 
+    attach_ingest(&pc, stream.clone(), key.clone(), &offer);
+
+    pc.set_remote_description(RTCSessionDescription::offer(offer)?)
+        .await?;
+    let answer = pc.create_answer(None).await?;
+    let mut gather = pc.gathering_complete_promise().await;
+    pc.set_local_description(answer).await?;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), gather.recv()).await;
+    let local = pc.local_description().await.context("WHIP answer")?;
+    respond_created(
+        &mut socket,
+        &local.sdp,
+        &format!("/whip/{app}/{name}/{session_id}"),
+    )
+    .await
+}
+
+pub fn attach_ingest(
+    pc: &Arc<webrtc::peer_connection::RTCPeerConnection>,
+    stream: Arc<dyn m7s_sdk::TagStream>,
+    key: String,
+    offer: &str,
+) {
     let ingest = stream.clone();
-    let selected = crate::simulcast_rid(&offer);
+    let selected = crate::simulcast_rid(offer);
     let key_stats = key.clone();
     pc.on_track(Box::new(move |track, receiver, _transceiver| {
         let rid = track.rid().to_string();
@@ -276,20 +299,6 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
             }
         }
     });
-
-    pc.set_remote_description(RTCSessionDescription::offer(offer)?)
-        .await?;
-    let answer = pc.create_answer(None).await?;
-    let mut gather = pc.gathering_complete_promise().await;
-    pc.set_local_description(answer).await?;
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), gather.recv()).await;
-    let local = pc.local_description().await.context("WHIP answer")?;
-    respond_created(
-        &mut socket,
-        &local.sdp,
-        &format!("/whip/{app}/{name}/{session_id}"),
-    )
-    .await
 }
 
 fn avc_config(sps: &[u8], pps: &[u8]) -> Vec<u8> {

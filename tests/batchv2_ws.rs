@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use m7s_rs::cluster::Cluster;
@@ -11,8 +12,9 @@ use tokio::net::{TcpListener, TcpStream};
 use webrtc::api::APIBuilder;
 use webrtc::api::media_engine::MediaEngine;
 use webrtc::rtp_transceiver::RTCRtpTransceiverInit;
-use webrtc::rtp_transceiver::rtp_codec::RTPCodecType;
+use webrtc::rtp_transceiver::rtp_codec::{RTCRtpCodecCapability, RTPCodecType};
 use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection;
+use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
 
 async fn read_frame(s: &mut TcpStream) -> String {
     let mut head = [0u8; 2];
@@ -91,7 +93,7 @@ async fn batchv2_offer_ping_stream_list() {
             },
             StreamManager::new(5),
         ),
-        hls: HlsManager::new(streams, HlsConfig::default()),
+        hls: HlsManager::new(streams.clone(), HlsConfig::default()),
         node_id: "batchv2".to_string(),
         api_token: String::new(),
     };
@@ -167,6 +169,64 @@ async fn batchv2_offer_ping_stream_list() {
         value2["sdp"].as_str().unwrap().matches("m=video").count() >= 2,
         "{answer2}"
     );
+    let answer2_desc =
+        webrtc::peer_connection::sdp::session_description::RTCSessionDescription::answer(
+            value2["sdp"].as_str().unwrap().to_string(),
+        )
+        .unwrap();
+    pc.set_remote_description(answer2_desc).await.unwrap();
+    let offer3 = pc.create_offer(None).await.unwrap();
+    let mut gather3 = pc.gathering_complete_promise().await;
+    pc.set_local_description(offer3).await.unwrap();
+    let _ = gather3.recv().await;
+    let offer3 = pc.local_description().await.unwrap();
+    let unsubscribe = serde_json::json!({
+        "type":"unsubscribe",
+        "offer":offer3.sdp,
+        "streamList":["live/sub2"]
+    });
+    send_text(&mut ws, &unsubscribe.to_string()).await;
+    let answer3 = tokio::time::timeout(Duration::from_secs(15), read_frame(&mut ws))
+        .await
+        .expect("unsubscribe answer timeout");
+    let value3: serde_json::Value = serde_json::from_str(&answer3).unwrap();
+    assert_eq!(value3["type"], "answer", "{answer3}");
+
+    let publish_track = Arc::new(TrackLocalStaticSample::new(
+        RTCRtpCodecCapability {
+            mime_type: "video/H264".to_string(),
+            clock_rate: 90_000,
+            ..Default::default()
+        },
+        "video".to_string(),
+        "publisher".to_string(),
+    ));
+    pc.add_transceiver_from_track(
+        publish_track,
+        Some(RTCRtpTransceiverInit {
+            direction: RTCRtpTransceiverDirection::Sendonly,
+            send_encodings: Vec::new(),
+        }),
+    )
+    .await
+    .unwrap();
+    let offer4 = pc.create_offer(None).await.unwrap();
+    let mut gather4 = pc.gathering_complete_promise().await;
+    pc.set_local_description(offer4).await.unwrap();
+    let _ = gather4.recv().await;
+    let offer4 = pc.local_description().await.unwrap();
+    let publish = serde_json::json!({
+        "type":"publish",
+        "offer":offer4.sdp,
+        "streamPath":"live/pubtest"
+    });
+    send_text(&mut ws, &publish.to_string()).await;
+    let answer4 = tokio::time::timeout(Duration::from_secs(15), read_frame(&mut ws))
+        .await
+        .expect("publish answer timeout");
+    let value4: serde_json::Value = serde_json::from_str(&answer4).unwrap();
+    assert_eq!(value4["type"], "answer", "{answer4}");
+    assert!(streams.get("live", "pubtest").is_some());
 
     send_text(&mut ws, r#"{"type":"ping"}"#).await;
     let pong = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut ws))
