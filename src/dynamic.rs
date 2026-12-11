@@ -1,17 +1,35 @@
 //! Dynamic plugin loader (C ABI v1) for `.dll`/`.so` plugins.
+//!
+//! By default the library is loaded in-process. Set `M7S_PLUGIN_SANDBOX=1`
+//! to run it behind the `m7s-plugin-runner` helper process instead: crashes
+//! and hangs stay out of the server process, and the helper can be limited by
+//! the OS. Set `M7S_PLUGIN_RUNNER` when the helper is not next to the server.
 
 use std::ffi::CStr;
+use std::io::{Read, Write};
 use std::os::raw::{c_char, c_uchar};
-use std::sync::OnceLock;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 
 use anyhow::{Context, Result, bail};
 use libloading::Library;
 
 type Transform = unsafe extern "C" fn(*const c_uchar, usize, *mut c_uchar, usize) -> isize;
 
+enum Backend {
+    InProcess {
+        _lib: Library,
+        transform: Transform,
+    },
+    Process {
+        child: Child,
+        stdin: ChildStdin,
+        stdout: ChildStdout,
+    },
+}
+
 pub struct DynamicPlugin {
-    _lib: Library,
-    transform: Transform,
+    backend: Mutex<Backend>,
     name: String,
 }
 
@@ -25,16 +43,85 @@ pub fn file_sha256(path: &str) -> Result<String> {
     Ok(digest.as_ref().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+fn check_sha(path: &str) -> Result<()> {
+    if let Ok(expected) = std::env::var("M7S_PLUGIN_SHA256")
+        && !expected.trim().is_empty()
+    {
+        let actual = file_sha256(path)?;
+        if !actual.eq_ignore_ascii_case(expected.trim()) {
+            bail!("plugin sha256 mismatch: expected {expected}, got {actual}");
+        }
+    }
+    Ok(())
+}
+
+fn runner_path() -> Option<std::path::PathBuf> {
+    if let Ok(path) = std::env::var("M7S_PLUGIN_RUNNER") {
+        return Some(std::path::PathBuf::from(path));
+    }
+    let exe = std::env::current_exe().ok()?;
+    let sibling = exe
+        .parent()?
+        .join(format!("m7s-plugin-runner{}", std::env::consts::EXE_SUFFIX));
+    sibling.exists().then_some(sibling)
+}
+
+fn write_frame(out: &mut impl Write, data: &[u8]) -> std::io::Result<()> {
+    out.write_all(&(data.len() as u32).to_le_bytes())?;
+    out.write_all(data)?;
+    out.flush()
+}
+
+fn read_frame(input: &mut impl Read) -> std::io::Result<Vec<u8>> {
+    let mut len = [0u8; 4];
+    input.read_exact(&mut len)?;
+    let mut data = vec![0u8; u32::from_le_bytes(len) as usize];
+    input.read_exact(&mut data)?;
+    Ok(data)
+}
+
 impl DynamicPlugin {
     pub fn load(path: &str) -> Result<Self> {
-        if let Ok(expected) = std::env::var("M7S_PLUGIN_SHA256")
-            && !expected.trim().is_empty()
-        {
-            let actual = file_sha256(path)?;
-            if !actual.eq_ignore_ascii_case(expected.trim()) {
-                bail!("plugin sha256 mismatch: expected {expected}, got {actual}");
+        check_sha(path)?;
+        if std::env::var("M7S_PLUGIN_SANDBOX").ok().as_deref() == Some("1") {
+            if let Some(runner) = runner_path() {
+                return Self::load_process(&runner, path);
             }
+            log::warn!("M7S_PLUGIN_SANDBOX=1 but m7s-plugin-runner was not found");
         }
+        Self::load_in_process(path)
+    }
+
+    fn load_process(runner: &std::path::Path, path: &str) -> Result<Self> {
+        let mut child = Command::new(runner)
+            .arg(path)
+            .env("M7S_PLUGIN_SANDBOX", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .with_context(|| format!("spawn plugin runner {}", runner.display()))?;
+        let mut stdin = child.stdin.take().context("plugin runner stdin")?;
+        let mut stdout = child.stdout.take().context("plugin runner stdout")?;
+        let name = String::from_utf8_lossy(&read_frame(&mut stdout)?).to_string();
+        // Probe the helper once so a broken plugin fails at load time.
+        write_frame(&mut stdin, b"")?;
+        let status = read_frame(&mut stdout)?;
+        if status.len() != 4 || i32::from_le_bytes(status[..4].try_into().unwrap()) < 0 {
+            let _ = child.kill();
+            bail!("plugin runner rejected {path}");
+        }
+        Ok(Self {
+            backend: Mutex::new(Backend::Process {
+                child,
+                stdin,
+                stdout,
+            }),
+            name,
+        })
+    }
+
+    pub fn load_in_process(path: &str) -> Result<Self> {
         unsafe {
             let lib = Library::new(path).with_context(|| format!("load {path}"))?;
             let abi: libloading::Symbol<unsafe extern "C" fn() -> u32> = lib
@@ -55,8 +142,10 @@ impl DynamicPlugin {
                 .get::<Transform>(b"m7s_transform\0")
                 .context("missing m7s_transform")?;
             Ok(Self {
-                _lib: lib,
-                transform,
+                backend: Mutex::new(Backend::InProcess {
+                    _lib: lib,
+                    transform,
+                }),
                 name,
             })
         }
@@ -67,14 +156,43 @@ impl DynamicPlugin {
     }
 
     pub fn transform(&self, input: &[u8]) -> Option<Vec<u8>> {
-        let mut out = vec![0u8; input.len().max(1)];
-        let n =
-            unsafe { (self.transform)(input.as_ptr(), input.len(), out.as_mut_ptr(), out.len()) };
-        if n < 0 {
-            return None;
+        let mut backend = self.backend.lock().unwrap_or_else(|e| e.into_inner());
+        match &mut *backend {
+            Backend::InProcess { transform, .. } => {
+                let mut out = vec![0u8; input.len().max(1)];
+                let n = unsafe {
+                    (transform)(input.as_ptr(), input.len(), out.as_mut_ptr(), out.len())
+                };
+                if n < 0 {
+                    return None;
+                }
+                out.truncate(n as usize);
+                Some(out)
+            }
+            Backend::Process { stdin, stdout, .. } => {
+                write_frame(stdin, input).ok()?;
+                let status = read_frame(stdout).ok()?;
+                if status.len() != 4 {
+                    return None;
+                }
+                let code = i32::from_le_bytes(status[..4].try_into().ok()?);
+                if code < 0 {
+                    return None;
+                }
+                read_frame(stdout).ok()
+            }
         }
-        out.truncate(n as usize);
-        Some(out)
+    }
+}
+
+impl Drop for DynamicPlugin {
+    fn drop(&mut self) {
+        if let Ok(mut backend) = self.backend.lock()
+            && let Backend::Process { child, .. } = &mut *backend
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
@@ -98,7 +216,15 @@ fn plugin() -> &'static Option<DynamicPlugin> {
 
 pub fn info() -> serde_json::Value {
     match plugin() {
-        Some(p) => serde_json::json!({"loaded": true, "name": p.name(), "abi": 1}),
+        Some(p) => serde_json::json!({
+            "loaded": true,
+            "name": p.name(),
+            "abi": 1,
+            "sandboxed": matches!(
+                &*p.backend.lock().unwrap_or_else(|e| e.into_inner()),
+                Backend::Process { .. }
+            ),
+        }),
         None => serde_json::json!({"loaded": false}),
     }
 }

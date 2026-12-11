@@ -38,7 +38,7 @@ m7s-rs 此前只有 `POST /api/login`。本轮新增：
 | 7 | WebRTC DataChannel/H265/BatchV2 | `plugin/webrtc`：`EnableDC`、H265、`batchv2.go`、DELETE teardown | WHIP/WHEP、H264/Opus、PLI、NACK；无 DC/H265/batch | S1 |
 | 8 | GB28181 高级能力 | 79 RPC：groups、preset/cruise/scan/wiper/auxiliary、talk、download、alarm、SIP TCP/TLS、port bitmap | 注册/Catalog/INVITE/PTZ/回放/录像查询/广播/级联 REGISTER+Catalog+媒体转发/设备下载与转封装；高级设备控制与 SIP/UDP、**SIP/TCP**、**SIP/TLS**（tls.enabled+cert/key）入站 | S1 |
 | 9 | ONVIF 设备注册表与 API | `plugin/onvif` 14 个 handler | **已实现 V6 别名基础版**：`/onvif/api/{list,adddevice,deldevice,status,capability,ptzPreset,setPtzPreset,gotoPtzPreset,removePtzPreset,pull,close,ptz}`；Imaging Get/Set + 能力缓存 + 在线状态持久化 + `GetServices` | ✅ |
-| 10 | 插件 ABI/WASM 市场 | `plugin.go` 动态 `.so` + WASM 实验 | `src/dynamic.rs` C ABI + `src/wasm_plugin.rs` + 本地 manifest/SHA-256 校验 + **远程 registry 拉取/安装 + 动态库加载 SHA-256 强制校验**；无沙箱隔离 | 🟡 |
+| 10 | 插件 ABI/WASM 市场 | `plugin.go` 动态 `.so` + WASM 实验 | `src/dynamic.rs` C ABI + `src/wasm_plugin.rs` + 本地 manifest/SHA-256 校验 + **远程 registry 拉取/安装 + 动态库 SHA-256 校验 + `M7S_PLUGIN_SANDBOX=1` 独立 runner 进程隔离** | ✅ |
 | 11 | 配置系统 4 层合并/Formily | `pkg/config`、插件 config schema | TOML + `M7S_*` 环境变量覆盖 + `/api/config/*` + **`/api/config/schema`（Formily 兼容子集）** | ✅ |
 
 ## 3. 已在 m7s-rs 中实现、无需再对齐（源码核对）
