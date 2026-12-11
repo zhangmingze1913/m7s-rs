@@ -1,0 +1,164 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>m7s browser e2e</title></head>
+<body>
+<pre id="out">E2E_RESULT {}</pre>
+<script>
+const R = {};
+const SERVER = "http://127.0.0.1:18080";
+const WHEP = "http://127.0.0.1:8081";
+const WHIP = "http://127.0.0.1:8082";
+function set(k, v) {
+  R[k] = v;
+  document.getElementById('out').textContent = 'E2E_RESULT ' + JSON.stringify(R);
+}
+function log(k, v) { set(k, v); }
+async function waitIce(pc) {
+  if (pc.iceGatheringState === 'complete') return;
+  await new Promise(resolve => {
+    const t = setTimeout(resolve, 1500);
+    pc.onicegatheringstatechange = () => {
+      if (pc.iceGatheringState === 'complete') { clearTimeout(t); resolve(); }
+    };
+  });
+}
+async function waitState(pc, ms) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (['connected', 'failed', 'closed'].includes(pc.connectionState)) return;
+    await new Promise(r => setTimeout(r, 100));
+  }
+}
+function msNow() { return Date.now(); }
+
+async function testWhep() {
+  const t0 = msNow();
+  const pc = new RTCPeerConnection();
+  const tracks = [];
+  pc.ontrack = e => tracks.push(e.track.kind);
+  pc.addTransceiver('video', {direction: 'recvonly'});
+  pc.addTransceiver('audio', {direction: 'recvonly'});
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  await waitIce(pc);
+  const res = await fetch(WHEP + '/whep/live/chain0', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/sdp'},
+    body: pc.localDescription.sdp
+  });
+  log('whep_status', res.status);
+  if (res.ok) {
+    const sdp = await res.text();
+    await pc.setRemoteDescription({type: 'answer', sdp});
+    await waitState(pc, 8000);
+    log('whep_state', pc.connectionState);
+    log('whep_tracks', tracks.length);
+    log('whep_ms', msNow() - t0);
+  }
+  pc.close();
+}
+
+async function testBatchV2() {
+  return new Promise((resolve) => {
+    const pc = new RTCPeerConnection();
+    pc.onconnectionstatechange = () => log('batchv2_pc_state', pc.connectionState);
+    pc.oniceconnectionstatechange = () => log('batchv2_ice', pc.iceConnectionState);
+    pc.onicecandidateerror = (e) => log('batchv2_ice_error', e.errorCode);
+    const ws = new WebSocket('ws://127.0.0.1:18080/webrtc/batchv2');
+    let step = 'init';
+    let pending = null;
+    const t0 = msNow();
+    let finished = false;
+    const done = (ok, extra) => {
+      if (finished) return;
+      finished = true;
+      try { pc.close(); } catch (e) {}
+      try { ws.close(); } catch (e) {}
+      log('batchv2', {ok, step, ms: msNow() - t0, ...extra});
+      resolve();
+    };
+    const timer = setTimeout(() => done(false, {timeout: true, readyState: ws.readyState, step}), 12000);
+    ws.onerror = (e) => { clearTimeout(timer); done(false, {error: true, readyState: ws.readyState}); };
+    ws.onclose = (e) => { clearTimeout(timer); done(false, {close: e.code, reason: e.reason, step}); };
+    setTimeout(() => { if (ws.readyState !== 1) log("batchv2_ws_state", ws.readyState); }, 2500);
+    ws.onmessage = async (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      if (msg.type !== 'answer' || !pending) return;
+      const p = pending; pending = null;
+      await pc.setRemoteDescription({type: 'answer', sdp: msg.sdp});
+      if (p === 'initial') {
+        pc.addTransceiver('video', {direction: 'recvonly'});
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await waitIce(pc);
+        pending = 'subscribe';
+        step = 'subscribe';
+        ws.send(JSON.stringify({type: 'subscribe', offer: pc.localDescription.sdp, streamList: ['live/chain0']}));
+      } else {
+        step = 'answer';
+        await waitState(pc, 8000);
+        clearTimeout(timer);
+        done(pc.connectionState === 'connected', {state: pc.connectionState, ice: pc.iceConnectionState, step});
+      }
+    };
+    ws.onopen = async () => {
+      pc.addTransceiver('video', {direction: 'recvonly'});
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await waitIce(pc);
+      pending = 'initial';
+      step = 'initial';
+      ws.send(JSON.stringify({type: 'offer', sdp: pc.localDescription.sdp}));
+    };
+  });
+}
+
+async function testWhip() {
+  const caps = RTCRtpSender.getCapabilities('video');
+  const codecs = (caps ? caps.codecs : []).map(c => c.mimeType);
+  log('whip_codecs', codecs);
+  const h264 = codecs.filter(m => m.toLowerCase().includes('h264'));
+  if (!h264.length) { log('whip', {ok: false, skipped: 'no H264 encoder'}); return; }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {width: 320, height: 240}, audio: false});
+  } catch (e) { log('whip', {ok: false, error: 'getUserMedia ' + e}); return; }
+  const pc = new RTCPeerConnection();
+  const track = stream.getVideoTracks()[0];
+  const tx = pc.addTransceiver(track, {direction: 'sendonly'});
+  const h264Codecs = caps.codecs.filter(c => c.mimeType.toLowerCase().includes('h264'));
+  if (tx.setCodecPreferences && h264Codecs.length) tx.setCodecPreferences(h264Codecs);
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  await waitIce(pc);
+  const t0 = msNow();
+  const res = await fetch(WHIP + '/whip/live/browser', {
+    method: 'POST', headers: {'Content-Type': 'application/sdp'}, body: pc.localDescription.sdp
+  });
+  log('whip_status', res.status);
+  if (!res.ok) { log('whip', {ok: false, status: res.status}); stream.getTracks().forEach(t => t.stop()); pc.close(); return; }
+  const location = res.headers.get('Location');
+  const sdp = await res.text();
+  await pc.setRemoteDescription({type: 'answer', sdp});
+  await waitState(pc, 8000);
+  const state = pc.connectionState;
+  log('whip_state', state);
+  if (location) {
+    try { await fetch(location.startsWith('http') ? location : WHIP + location, {method: 'DELETE'}); } catch (e) {}
+  }
+  stream.getTracks().forEach(t => t.stop());
+  pc.close();
+  log('whip', {ok: state === 'connected', state: state, ms: msNow() - t0, location});
+}
+
+(async () => {
+  try { await testWhep(); } catch (e) { log('whep_error', String(e)); }
+  try { await testBatchV2(); } catch (e) { log('batchv2_error', String(e)); }
+  try { await testWhip(); } catch (e) { log('whip_error', String(e)); }
+  log('done', true);
+  document.title = 'E2E_DONE';
+})();
+</script>
+</body>
+</html>

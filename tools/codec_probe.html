@@ -1,0 +1,8 @@
+<!doctype html>
+<html><body><pre id="o">init</pre>
+<script>
+const c = RTCRtpSender.getCapabilities('video');
+document.getElementById('o').textContent = 'CODECS ' + JSON.stringify((c ? c.codecs : []).map(x => x.mimeType));
+document.getElementById('o').textContent += ' RECV ' + JSON.stringify((RTCRtpReceiver.getCapabilities('video') || {codecs: []}).codecs.map(x => x.mimeType));
+</script>
+</body></html>
