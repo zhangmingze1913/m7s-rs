@@ -10,7 +10,7 @@ pkill -f rtmp_push_load 2>/dev/null || true
 pkill -f wsl_flv_pull 2>/dev/null || true
 sleep 1
 
-env M7S_HTTP_BIND=127.0.0.1:18080 M7S_RTMP_BIND=127.0.0.1:11935 "$BIN" >/tmp/real_server.log 2>&1 &
+env M7S_HTTP_BIND=127.0.0.1:18080 M7S_RTMP_BIND=127.0.0.1:11935 M7S_RECORD_ENABLED=0 "$BIN" >/tmp/real_server.log 2>&1 &
 PID=$!
 sleep 3
 kill -0 "$PID" 2>/dev/null || { echo server_failed; tail -20 /tmp/real_server.log; exit 1; }

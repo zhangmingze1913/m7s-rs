@@ -8,7 +8,7 @@ PULL=/mnt/c/Users/Administrator/Documents/deepseek-harness/default-workspace/m7s
 run_case() {
   name=$1; pushes=$2; pulls=$3; secs=$4
   LOG=/tmp/bench_${name}.log
-  env M7S_HTTP_BIND=127.0.0.1:18080 M7S_RTMP_BIND=127.0.0.1:11935 "$BIN" >"$LOG" 2>&1 &
+  env M7S_HTTP_BIND=127.0.0.1:18080 M7S_RTMP_BIND=127.0.0.1:11935 M7S_RECORD_ENABLED=0 "$BIN" >"$LOG" 2>&1 &
   PID=$!
   sleep 3
   if ! kill -0 "$PID" 2>/dev/null; then echo "$name server_failed"; return; fi

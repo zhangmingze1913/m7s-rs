@@ -4,7 +4,7 @@ cd /mnt/c/Users/Administrator/Documents/deepseek-harness/default-workspace/m7s-r
 BIN=/home/administrator/m7s-target/release/m7s-rs
 LOAD=/home/administrator/m7s-target/release/examples/rtmp_push_load
 LOG=/tmp/perf_server.log
-env M7S_HTTP_BIND=127.0.0.1:18080 M7S_RTMP_BIND=127.0.0.1:11935 "$BIN" >"$LOG" 2>&1 &
+env M7S_HTTP_BIND=127.0.0.1:18080 M7S_RTMP_BIND=127.0.0.1:11935 M7S_RECORD_ENABLED=0 "$BIN" >"$LOG" 2>&1 &
 PID=$!
 sleep 4
 echo "before_streams=$(curl -s http://127.0.0.1:18080/api/streams | head -c 120)"
