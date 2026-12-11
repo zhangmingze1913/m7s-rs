@@ -542,12 +542,17 @@ async fn feed_tag(
 
 /// Attach one video track per requested stream to free video transceivers.
 /// Used by the BatchV2 subscribe path.
+pub struct AttachedStream {
+    pub path: String,
+    pub track: Arc<dyn TrackLocal + Send + Sync>,
+}
+
 pub async fn attach_streams(
     pc: &Arc<webrtc::peer_connection::RTCPeerConnection>,
     streams: &Arc<dyn StreamApi>,
     paths: &[String],
-) -> Result<usize> {
-    let mut attached = 0;
+) -> Result<Vec<AttachedStream>> {
+    let mut attached = Vec::new();
     for path in paths {
         let Some((app, name)) = path.split_once('/') else {
             continue;
@@ -637,9 +642,40 @@ pub async fn attach_streams(
             }
             stream.leave();
         });
-        attached += 1;
+        attached.push(AttachedStream {
+            path: path.clone(),
+            track: track.clone(),
+        });
     }
     Ok(attached)
+}
+
+/// Detach a previously attached track from its video transceiver.
+pub async fn detach_stream(
+    pc: &Arc<webrtc::peer_connection::RTCPeerConnection>,
+    track: &Arc<dyn TrackLocal + Send + Sync>,
+) -> bool {
+    for transceiver in pc.get_transceivers().await {
+        if transceiver.kind() != webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Video {
+            continue;
+        }
+        let Some(current) = transceiver.sender().await.track().await else {
+            continue;
+        };
+        if Arc::ptr_eq(&current, track) {
+            if transceiver
+                .set_sender_track(transceiver.sender().await, None)
+                .await
+                .is_ok()
+            {
+                transceiver
+                    .set_direction(RTCRtpTransceiverDirection::Inactive)
+                    .await;
+                return true;
+            }
+        }
+    }
+    false
 }
 
 async fn respond(socket: &mut TcpStream, status: u16, body: &str) -> Result<()> {

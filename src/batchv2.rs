@@ -12,6 +12,7 @@ use webrtc::api::media_engine::MediaEngine;
 use webrtc::interceptor::registry::Registry;
 use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
 use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
+use webrtc::track::track_local::TrackLocal;
 
 use crate::http::{ws_handshake, ws_read_text, ws_text_frame};
 
@@ -79,6 +80,10 @@ where
     )
     .await?;
 
+    let mut subscriptions: std::collections::HashMap<
+        String,
+        std::sync::Arc<dyn TrackLocal + Send + Sync>,
+    > = std::collections::HashMap::new();
     let result = loop {
         let Some(text) = ws_read_text(&mut socket).await? else {
             break Ok(());
@@ -134,19 +139,65 @@ where
                     .local_description()
                     .await
                     .context("batchv2 subscribe answer")?;
-                let _ = attached;
+                for item in attached {
+                    subscriptions.insert(item.path, item.track);
+                }
                 send_json(
                     &mut socket,
                     serde_json::json!({"type":"answer","sdp":local.sdp}),
                 )
                 .await?;
             }
-            "unsubscribe" | "publish" | "unpublish" => {
+            "unsubscribe" => {
+                let offer = signal["offer"].as_str().unwrap_or("");
+                if !offer.contains("a=ice-ufrag") {
+                    send_json(
+                        &mut socket,
+                        serde_json::json!({"type":"error","message":"invalid SDP"}),
+                    )
+                    .await?;
+                    continue;
+                }
+                pc.set_remote_description(RTCSessionDescription::offer(offer.to_string())?)
+                    .await?;
+                let list: Vec<String> = signal["streamList"]
+                    .as_array()
+                    .map(|v| {
+                        v.iter()
+                            .filter_map(|s| s.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let mut detached = 0;
+                for path in list {
+                    if let Some(track) = subscriptions.remove(&path)
+                        && m7s_plugin_webrtc::whep::detach_stream(&pc, &track).await
+                    {
+                        detached += 1;
+                    }
+                }
+                let answer = pc.create_answer(None).await?;
+                let mut gather = pc.gathering_complete_promise().await;
+                pc.set_local_description(answer).await?;
+                let _ =
+                    tokio::time::timeout(std::time::Duration::from_secs(3), gather.recv()).await;
+                let local = pc
+                    .local_description()
+                    .await
+                    .context("batchv2 unsubscribe answer")?;
+                let _ = detached;
+                send_json(
+                    &mut socket,
+                    serde_json::json!({"type":"answer","sdp":local.sdp}),
+                )
+                .await?;
+            }
+            "publish" | "unpublish" => {
                 send_json(
                     &mut socket,
                     serde_json::json!({
                         "type":"error",
-                        "message":"batchv2 unsubscribe/publish is not implemented; use /whep"
+                        "message":"batchv2 publish/unpublish is not implemented; use /whip"
                     }),
                 )
                 .await?;
