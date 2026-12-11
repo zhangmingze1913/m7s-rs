@@ -172,6 +172,38 @@ pub async fn capability(endpoint: &str) -> Result<String, String> {
     Ok(xml)
 }
 
+/// Parse `GetServices` XML into `(namespace, xaddr)` pairs.
+pub fn parse_services(xml: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut rest = xml;
+    while let Some(pos) = rest.find("<tds:Service>") {
+        rest = &rest[pos + "<tds:Service>".len()..];
+        let Some(end) = rest.find("</tds:Service>") else {
+            break;
+        };
+        let block = &rest[..end];
+        let ns = block
+            .split_once("<tds:Namespace>")
+            .and_then(|(_, r)| r.split_once("</tds:Namespace>"))
+            .map(|(v, _)| v.trim().to_string())
+            .unwrap_or_default();
+        let addr = block
+            .split_once("<tds:XAddr>")
+            .and_then(|(_, r)| r.split_once("</tds:XAddr>"))
+            .map(|(v, _)| v.trim().to_string())
+            .unwrap_or_default();
+        if !addr.is_empty() {
+            out.push((ns, addr));
+        }
+        rest = &rest[end + "</tds:Service>".len()..];
+    }
+    out
+}
+
+pub async fn services(endpoint: &str) -> Result<String, String> {
+    ptz_soap(endpoint, "<tds:GetServices/>").await
+}
+
 /// Derive the ONVIF imaging service URL from the device service URL.
 pub fn imaging_service_url(endpoint: &str) -> String {
     match endpoint.rsplit_once('/') {
@@ -280,5 +312,14 @@ mod tests {
             imaging_service_url("http://cam/onvif/device_service"),
             "http://cam/onvif/imaging_service"
         );
+    }
+
+    #[test]
+    fn parses_services_xml() {
+        let xml = "<tds:GetServicesResponse><tds:Service><tds:Namespace>http://www.onvif.org/ver10/media/wsdl</tds:Namespace><tds:XAddr>http://cam/onvif/media_service</tds:XAddr></tds:Service><tds:Service><tds:Namespace>http://www.onvif.org/ver20/imaging/wsdl</tds:Namespace><tds:XAddr>http://cam/onvif/imaging_service</tds:XAddr></tds:Service></tds:GetServicesResponse>";
+        let list = parse_services(xml);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].0, "http://www.onvif.org/ver10/media/wsdl");
+        assert_eq!(list[1].1, "http://cam/onvif/imaging_service");
     }
 }

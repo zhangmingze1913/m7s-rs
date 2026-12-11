@@ -3276,6 +3276,13 @@ where
                     Err("device not registered".to_string())
                 }
             },
+            "services" => crate::onvif_api::services(endpoint).await.map(|xml| {
+                let list: Vec<Value> = crate::onvif_api::parse_services(&xml)
+                    .into_iter()
+                    .map(|(namespace, xaddr)| json!({"namespace":namespace,"xaddr":xaddr}))
+                    .collect();
+                json!({"code":0,"xml":xml,"data":{"list":list}})
+            }),
             "capability" => crate::onvif_api::capability(endpoint)
                 .await
                 .map(|xml| json!({"code":0,"xml":xml})),
