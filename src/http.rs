@@ -1895,7 +1895,8 @@ where
                 let source = arg("source").unwrap_or("");
                 let target_addr = arg("target").unwrap_or("");
                 let ssrc = arg("ssrc").and_then(|v| v.parse().ok()).unwrap_or(0);
-                match crate::rtp_forward::start(source, target_addr, ssrc) {
+                let target_ssrc = arg("target_ssrc").and_then(|v| v.parse().ok()).unwrap_or(0);
+                match crate::rtp_forward::start(source, target_addr, ssrc, target_ssrc) {
                     Ok(id) => {
                         respond_json(
                             &mut socket,

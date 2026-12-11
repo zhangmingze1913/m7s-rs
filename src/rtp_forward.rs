@@ -13,6 +13,7 @@ struct Task {
     source: String,
     target: String,
     ssrc: u32,
+    target_ssrc: u32,
     started: i64,
     stop: Arc<AtomicBool>,
     received: Arc<AtomicU64>,
@@ -29,11 +30,13 @@ fn next_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn register_task(
     mode: &str,
     source: String,
     target: String,
     ssrc: u32,
+    target_ssrc: u32,
     stop: Arc<AtomicBool>,
     received: Arc<AtomicU64>,
     forwarded: Arc<AtomicU64>,
@@ -47,6 +50,7 @@ fn register_task(
             source,
             target,
             ssrc,
+            target_ssrc,
             started: crate::time::now_ms(),
             stop,
             received,
@@ -54,6 +58,12 @@ fn register_task(
         },
     );
     id
+}
+
+fn rewrite_ssrc(buf: &mut [u8], target_ssrc: u32) {
+    if target_ssrc != 0 && buf.len() >= 12 {
+        buf[8..12].copy_from_slice(&target_ssrc.to_be_bytes());
+    }
 }
 
 fn ssrc_ok(buf: &[u8], ssrc: u32) -> bool {
@@ -71,7 +81,7 @@ fn parse_endpoint(value: &str) -> Result<(String, std::net::SocketAddr), String>
     Ok((proto.to_ascii_lowercase(), addr))
 }
 
-fn start_udp(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
+fn start_udp(source: &str, target: &str, ssrc: u32, target_ssrc: u32) -> Result<u64, String> {
     let (_, source_addr) = parse_endpoint(source)?;
     let (_, target_addr) = parse_endpoint(target)?;
     let socket = std::net::UdpSocket::bind(source_addr).map_err(|e| e.to_string())?;
@@ -97,7 +107,9 @@ fn start_udp(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
                     if !ssrc_ok(&buf[..n], ssrc) {
                         continue;
                     }
-                    if socket.send_to(&buf[..n], target_addr).is_ok() {
+                    let mut packet = buf[..n].to_vec();
+                    rewrite_ssrc(&mut packet, target_ssrc);
+                    if socket.send_to(&packet, target_addr).is_ok() {
                         fwd_task.fetch_add(1, Ordering::Relaxed);
                     }
                 }
@@ -113,13 +125,14 @@ fn start_udp(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
         actual_source,
         target.to_string(),
         ssrc,
+        target_ssrc,
         stop,
         received,
         forwarded,
     ))
 }
 
-fn start_udp_tcp(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
+fn start_udp_tcp(source: &str, target: &str, ssrc: u32, target_ssrc: u32) -> Result<u64, String> {
     let (_, source_addr) = parse_endpoint(source)?;
     let (_, target_addr) = parse_endpoint(target)?;
     let socket = std::net::UdpSocket::bind(source_addr).map_err(|e| e.to_string())?;
@@ -151,8 +164,10 @@ fn start_udp_tcp(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
                 out = std::net::TcpStream::connect(target_addr).ok();
             }
             if let Some(stream) = out.as_mut() {
-                let len = (n as u16).to_be_bytes();
-                if stream.write_all(&len).is_ok() && stream.write_all(&buf[..n]).is_ok() {
+                let mut packet = buf[..n].to_vec();
+                rewrite_ssrc(&mut packet, target_ssrc);
+                let len = (packet.len() as u16).to_be_bytes();
+                if stream.write_all(&len).is_ok() && stream.write_all(&packet).is_ok() {
                     fwd_task.fetch_add(1, Ordering::Relaxed);
                 } else {
                     out = None;
@@ -165,13 +180,14 @@ fn start_udp_tcp(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
         actual_source,
         target.to_string(),
         ssrc,
+        target_ssrc,
         stop,
         received,
         forwarded,
     ))
 }
 
-fn start_tcp_udp(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
+fn start_tcp_udp(source: &str, target: &str, ssrc: u32, target_ssrc: u32) -> Result<u64, String> {
     let (_, source_addr) = parse_endpoint(source)?;
     let (_, target_addr) = parse_endpoint(target)?;
     let listener = std::net::TcpListener::bind(source_addr).map_err(|e| e.to_string())?;
@@ -215,6 +231,7 @@ fn start_tcp_udp(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
                             if !ssrc_ok(&packet, ssrc) {
                                 continue;
                             }
+                            rewrite_ssrc(&mut packet, target_ssrc);
                             if let Some(out) = &out
                                 && out.send_to(&packet, target_addr).is_ok()
                             {
@@ -235,13 +252,14 @@ fn start_tcp_udp(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
         actual_source,
         target.to_string(),
         ssrc,
+        target_ssrc,
         stop,
         received,
         forwarded,
     ))
 }
 
-fn start_tcp_tcp(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
+fn start_tcp_tcp(source: &str, target: &str, ssrc: u32, target_ssrc: u32) -> Result<u64, String> {
     let (_, source_addr) = parse_endpoint(source)?;
     let (_, target_addr) = parse_endpoint(target)?;
     let listener = std::net::TcpListener::bind(source_addr).map_err(|e| e.to_string())?;
@@ -285,6 +303,7 @@ fn start_tcp_tcp(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
                             if !ssrc_ok(&packet, ssrc) {
                                 continue;
                             }
+                            rewrite_ssrc(&mut packet, target_ssrc);
                             if output.write_all(&len_buf).is_ok()
                                 && output.write_all(&packet).is_ok()
                             {
@@ -307,20 +326,21 @@ fn start_tcp_tcp(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
         actual_source,
         target.to_string(),
         ssrc,
+        target_ssrc,
         stop,
         received,
         forwarded,
     ))
 }
 /// Start forwarding; endpoints accept `udp://ip:port` or `tcp://ip:port`.
-pub fn start(source: &str, target: &str, ssrc: u32) -> Result<u64, String> {
+pub fn start(source: &str, target: &str, ssrc: u32, target_ssrc: u32) -> Result<u64, String> {
     let (sm, _) = parse_endpoint(source)?;
     let (tm, _) = parse_endpoint(target)?;
     match (sm.as_str(), tm.as_str()) {
-        ("udp", "udp") => start_udp(source, target, ssrc),
-        ("udp", "tcp") => start_udp_tcp(source, target, ssrc),
-        ("tcp", "udp") => start_tcp_udp(source, target, ssrc),
-        ("tcp", "tcp") => start_tcp_tcp(source, target, ssrc),
+        ("udp", "udp") => start_udp(source, target, ssrc, target_ssrc),
+        ("udp", "tcp") => start_udp_tcp(source, target, ssrc, target_ssrc),
+        ("tcp", "udp") => start_tcp_udp(source, target, ssrc, target_ssrc),
+        ("tcp", "tcp") => start_tcp_tcp(source, target, ssrc, target_ssrc),
         _ => Err("supported modes: udp->udp, udp->tcp, tcp->udp, tcp->tcp".to_string()),
     }
 }
@@ -345,6 +365,7 @@ pub fn list() -> Value {
                 "source": t.source,
                 "target": t.target,
                 "ssrc": t.ssrc,
+                "target_ssrc": t.target_ssrc,
                 "started": t.started,
                 "received": t.received.load(Ordering::Relaxed),
                 "forwarded": t.forwarded.load(Ordering::Relaxed),

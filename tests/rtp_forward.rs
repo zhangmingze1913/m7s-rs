@@ -11,6 +11,7 @@ fn forwards_udp_rtp_with_ssrc_filter() {
         "udp://127.0.0.1:0",
         &format!("udp://{target_addr}"),
         0x11223344,
+        0,
     )
     .unwrap();
     let source = source_for(id);
@@ -54,7 +55,7 @@ fn forwards_udp_to_tcp() {
     let target = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
     let id =
-        m7s_rs::rtp_forward::start("udp://127.0.0.1:0", &format!("tcp://{target}"), 0).unwrap();
+        m7s_rs::rtp_forward::start("udp://127.0.0.1:0", &format!("tcp://{target}"), 0, 0).unwrap();
     let source = source_for(id);
     let sender = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let mut rtp = vec![0x80, 96, 0, 1, 0, 0, 0, 0, 1, 2, 3, 4];
@@ -90,7 +91,7 @@ fn forwards_tcp_to_udp() {
         .set_read_timeout(Some(std::time::Duration::from_secs(2)))
         .unwrap();
     let target_addr = target.local_addr().unwrap();
-    let id = m7s_rs::rtp_forward::start("tcp://127.0.0.1:0", &format!("udp://{target_addr}"), 0)
+    let id = m7s_rs::rtp_forward::start("tcp://127.0.0.1:0", &format!("udp://{target_addr}"), 0, 0)
         .unwrap();
     let source = source_for(id);
     let mut stream = std::net::TcpStream::connect(source).unwrap();
@@ -111,7 +112,7 @@ fn forwards_tcp_to_tcp() {
     let target = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
     let id =
-        m7s_rs::rtp_forward::start("tcp://127.0.0.1:0", &format!("tcp://{target}"), 0).unwrap();
+        m7s_rs::rtp_forward::start("tcp://127.0.0.1:0", &format!("tcp://{target}"), 0, 0).unwrap();
     let source = source_for(id);
     let mut input = std::net::TcpStream::connect(source).unwrap();
     let mut rtp = vec![0x80, 96, 0, 1, 0, 0, 0, 0, 9, 10, 11, 12];
@@ -137,5 +138,31 @@ fn forwards_tcp_to_tcp() {
     let mut packet = vec![0u8; u16::from_be_bytes(len) as usize];
     output.read_exact(&mut packet).unwrap();
     assert_eq!(packet, rtp);
+    assert!(m7s_rs::rtp_forward::stop(id));
+}
+
+#[test]
+fn rewrites_target_ssrc() {
+    let target = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    target
+        .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+        .unwrap();
+    let target_addr = target.local_addr().unwrap();
+    let id = m7s_rs::rtp_forward::start(
+        "udp://127.0.0.1:0",
+        &format!("udp://{target_addr}"),
+        0,
+        0xAAAABBBB,
+    )
+    .unwrap();
+    let source = source_for(id);
+    let sender = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let mut rtp = vec![0x80, 96, 0, 1, 0, 0, 0, 0, 0x11, 0x11, 0x11, 0x11];
+    rtp.extend_from_slice(b"rewrite");
+    sender.send_to(&rtp, source).unwrap();
+    let mut buf = [0u8; 128];
+    let (n, _) = target.recv_from(&mut buf).unwrap();
+    assert_eq!(&buf[8..12], &[0xAA, 0xAA, 0xBB, 0xBB]);
+    assert_eq!(&buf[12..n], b"rewrite");
     assert!(m7s_rs::rtp_forward::stop(id));
 }
