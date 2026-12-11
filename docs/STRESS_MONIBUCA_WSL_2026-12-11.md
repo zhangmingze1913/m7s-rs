@@ -118,3 +118,15 @@ rtmp_push_load rtmp://127.0.0.1:1935/live/load_%d 100 25
 | WSL loopback 100 RTMP 推流 | streams=100；RSS 19,072 KiB；CPU 36 ticks/5s |
 
 对比 v0.6.54：跨 NAT 310→322 ticks（同一量级），loopback 推流 44→36 ticks，无性能回退。
+## 8. v0.6.70 性能回归（干净环境）
+
+- 重新构建 WSL release；
+- 结束旧服务/压测进程后启动新服务；
+- 结果：
+
+| 场景 | 结果 |
+|---|---|
+| Windows→WSL 100 推 +100 拉 | 100/0，100/0；11.17 / 10.90 Mbps；RSS 51,980 KiB；CPU 315 ticks/5s |
+| WSL loopback 100 RTMP 推流 | streams=100；RSS 20,868 KiB；CPU 43 ticks/5s |
+
+对比 v0.6.59：跨 NAT 322→315 ticks，loopback 36→43 ticks，均在测量波动范围内，无性能回退。
