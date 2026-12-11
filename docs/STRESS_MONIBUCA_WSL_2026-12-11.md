@@ -106,3 +106,15 @@ rtmp_push_load rtmp://127.0.0.1:1935/live/load_%d 100 25
 - Windows→WSL NAT 100 推 +100 拉：3.10s/5s。
 
 结论：RTMP 推流与 HTTP-FLV 拉流在 Linux 本机路径下都只有个位数到 14% 单核开销，跨 VM NAT 才是上一轮 CPU 偏高的主因；服务端数据面无需针对该场景做紧急优化。
+## 7. v0.6.59 性能回归（干净环境）
+
+- 旧 `m7s-rs`/`stress`/`rtmp_push_load` 全部结束；
+- WSL 服务端新进程，Windows 官方 stress 新进程；
+- 结果：
+
+| 场景 | 结果 |
+|---|---|
+| Windows→WSL 100 推 +100 拉 | 100/0，100/0；11.15 / 10.84 Mbps；RSS 51,440 KiB；CPU 322 ticks/5s |
+| WSL loopback 100 RTMP 推流 | streams=100；RSS 19,072 KiB；CPU 36 ticks/5s |
+
+对比 v0.6.54：跨 NAT 310→322 ticks（同一量级），loopback 推流 44→36 ticks，无性能回退。
