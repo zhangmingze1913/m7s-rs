@@ -197,6 +197,15 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     } else {
         None
     };
+    if vcodec == VideoCodec::H265 && std::env::var("M7S_WEBRTC_H265").ok().as_deref() != Some("1") {
+        respond(
+            &mut socket,
+            501,
+            "H265 WHEP is experimental; set M7S_WEBRTC_H265=1 to enable",
+        )
+        .await?;
+        return Ok(());
+    }
     let has_application = offer.to_ascii_lowercase().contains("m=application");
     let upper = offer.to_ascii_uppercase();
     let opus_offered = upper.contains("OPUS");

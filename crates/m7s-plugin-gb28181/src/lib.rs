@@ -165,11 +165,39 @@ impl GbState {
             .await
     }
 
+    /// Build a GB28181 DeviceControl MESSAGE body.
+    pub fn device_control_body(device_id: &str, inner: &str) -> String {
+        format!(
+            "<?xml version=\"1.0\"?>\n<Control><CmdType>DeviceControl</CmdType><SN>1</SN><DeviceID>{device_id}</DeviceID>{inner}</Control>"
+        )
+    }
+
+    /// Send a generic DeviceControl command (RecordCmd, TeleBoot, ...).
+    pub async fn send_control(&self, device_id: &str, inner: &str) -> Result<()> {
+        let body = Self::device_control_body(device_id, inner);
+        self.send_sip(device_id, "MESSAGE", "Application/MANSCDP+xml", &body)
+            .await
+    }
+
+    pub async fn send_record(&self, device_id: &str, start: bool) -> Result<()> {
+        let cmd = if start { "Record" } else { "StopRecord" };
+        self.send_control(device_id, &format!("<RecordCmd>{cmd}</RecordCmd>"))
+            .await
+    }
+
+    pub async fn send_reboot(&self, device_id: &str) -> Result<()> {
+        self.send_control(device_id, "<TeleBoot>Boot</TeleBoot>")
+            .await
+    }
+
+    pub async fn send_iframe(&self, device_id: &str) -> Result<()> {
+        self.send_control(device_id, "<IFameCmd>Send</IFameCmd>")
+            .await
+    }
+
     /// Send a PTZ control MESSAGE to a registered device (no digest auth yet).
     pub async fn send_ptz(&self, device_id: &str, cmd: &str) -> Result<()> {
-        let body = format!(
-            "<?xml version=\"1.0\"?>\n<Control><CmdType>DeviceControl</CmdType><SN>1</SN><DeviceID>{device_id}</DeviceID><PTZCmd>{cmd}</PTZCmd></Control>"
-        );
+        let body = Self::device_control_body(device_id, &format!("<PTZCmd>{cmd}</PTZCmd>"));
         self.send_sip(device_id, "MESSAGE", "Application/MANSCDP+xml", &body)
             .await?;
         self.set_ptz_cmd(cmd);
@@ -2292,5 +2320,16 @@ mod broadcast_tests {
             assert_eq!(buf[0], 0x80);
             assert_eq!(&buf[12..16], &[0, 0, 1, 0xba]);
         });
+    }
+
+    #[test]
+    fn device_control_xml() {
+        let body =
+            GbState::device_control_body("34020000001320000001", "<RecordCmd>Record</RecordCmd>");
+        assert!(body.contains("<DeviceID>34020000001320000001</DeviceID>"));
+        assert!(body.contains("<RecordCmd>Record</RecordCmd>"));
+        assert!(body.contains("<CmdType>DeviceControl</CmdType>"));
+        let ptz = GbState::device_control_body("1", &format!("<PTZCmd>{}</PTZCmd>", "A50F"));
+        assert!(ptz.contains("<PTZCmd>A50F</PTZCmd>"));
     }
 }

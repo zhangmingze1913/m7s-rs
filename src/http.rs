@@ -2170,6 +2170,77 @@ where
                         }
                     };
                 }
+                "record" if method == "POST" => {
+                    let start = body["cmd"]
+                        .as_str()
+                        .or_else(|| {
+                            target.split_once('?').and_then(|(_, q)| {
+                                q.split('&').find_map(|kv| kv.strip_prefix("cmd="))
+                            })
+                        })
+                        .map(|v| !matches!(v, "stop" | "StopRecord"))
+                        .unwrap_or(true);
+                    return match crate::gb_state() {
+                        Some(s) => match s.send_record(device, start).await {
+                            Ok(()) => {
+                                respond_json(
+                                    &mut socket,
+                                    200,
+                                    &json!({"code":0,"device":device,"record":if start {"start"} else {"stop"}}),
+                                )
+                                .await
+                            }
+                            Err(e) => {
+                                respond_json(
+                                    &mut socket,
+                                    502,
+                                    &json!({"code":502,"message":e.to_string()}),
+                                )
+                                .await
+                            }
+                        },
+                        None => {
+                            respond_json(
+                                &mut socket,
+                                400,
+                                &json!({"code":400,"message":"gb28181 disabled"}),
+                            )
+                            .await
+                        }
+                    };
+                }
+                "reboot" | "iframe" if method == "POST" => {
+                    let result = match crate::gb_state() {
+                        Some(s) if action == "reboot" => s.send_reboot(device).await,
+                        Some(s) => s.send_iframe(device).await,
+                        None => {
+                            return respond_json(
+                                &mut socket,
+                                400,
+                                &json!({"code":400,"message":"gb28181 disabled"}),
+                            )
+                            .await;
+                        }
+                    };
+                    return match result {
+                        Ok(()) => {
+                            respond_json(
+                                &mut socket,
+                                200,
+                                &json!({"code":0,"device":device,"action":action}),
+                            )
+                            .await
+                        }
+                        Err(e) => {
+                            respond_json(
+                                &mut socket,
+                                502,
+                                &json!({"code":502,"message":e.to_string()}),
+                            )
+                            .await
+                        }
+                    };
+                }
                 "invite" if method == "POST" => {
                     let stream = body["streamPath"]
                         .as_str()
