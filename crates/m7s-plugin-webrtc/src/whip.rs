@@ -151,7 +151,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         .unwrap_or_else(|e| e.into_inner())
         .insert(session_id.clone(), (format!("{app}/{name}"), pc.clone()));
 
-    attach_ingest(&pc, stream.clone(), key.clone(), &offer);
+    let _stop = attach_ingest(&pc, stream.clone(), key.clone(), &offer);
 
     pc.set_remote_description(RTCSessionDescription::offer(offer)?)
         .await?;
@@ -173,10 +173,12 @@ pub fn attach_ingest(
     stream: Arc<dyn m7s_sdk::TagStream>,
     key: String,
     offer: &str,
-) {
+) -> Arc<std::sync::atomic::AtomicBool> {
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let ingest = stream.clone();
     let selected = crate::simulcast_rid(offer);
     let key_stats = key.clone();
+    let stop_ingest = stop.clone();
     pc.on_track(Box::new(move |track, receiver, _transceiver| {
         let rid = track.rid().to_string();
         let key = key.clone();
@@ -210,7 +212,9 @@ pub fn attach_ingest(
                 }
             }
         });
+        let stop_for_session = stop_ingest.clone();
         Box::pin(async move {
+            let stop = stop_for_session;
             tokio::spawn(async move {
                 let mut depack = H264Packet::default();
                 depack.is_avc = true;
@@ -219,7 +223,9 @@ pub fn attach_ingest(
                 let mut pps: Option<Vec<u8>> = None;
                 let mut config_sent = false;
                 let mut count = 0u64;
-                while let Ok((pkt, _)) = track.read_rtp().await {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed)
+                    && let Ok((pkt, _)) = track.read_rtp().await
+                {
                     if !rid.is_empty() {
                         let eff = crate::rid_for(&key, selected.as_ref());
                         if eff.as_deref() != Some(rid.as_str()) {
@@ -299,6 +305,7 @@ pub fn attach_ingest(
             }
         }
     });
+    stop
 }
 
 fn avc_config(sps: &[u8], pps: &[u8]) -> Vec<u8> {
