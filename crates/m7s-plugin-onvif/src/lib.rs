@@ -439,8 +439,14 @@ mod tests {
         String::from_utf8_lossy(&out).to_string()
     }
 
+    fn guard() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn media2_and_events() {
+        let _guard = guard();
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -475,6 +481,7 @@ mod tests {
     }
     #[test]
     fn onvif_extended_surface() {
+        let _guard = guard();
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
