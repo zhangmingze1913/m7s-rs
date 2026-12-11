@@ -1,7 +1,8 @@
 //! Minimal WHIP ingest: `POST /whip/<app>/<name>` with an SDP offer.
 //! Receives H.264 RTP and pushes FLV tags into the shared stream.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::{Context, Result, bail};
 use rtp::codecs::h264::H264Packet;
@@ -39,6 +40,22 @@ pub async fn run(listener: TcpListener, streams: Arc<dyn StreamApi>) -> Result<(
     }
 }
 
+type WhipSessions =
+    Mutex<HashMap<String, (String, Arc<webrtc::peer_connection::RTCPeerConnection>)>>;
+
+fn sessions() -> &'static WhipSessions {
+    static SESSIONS: OnceLock<WhipSessions> = OnceLock::new();
+    SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn new_session_id() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    format!(
+        "whip-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
 async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()> {
     let mut head = Vec::new();
     let mut buf = [0u8; 4096];
@@ -63,6 +80,29 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     let mut parts = first.split_whitespace();
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("/");
+    if method == "DELETE" {
+        let rest = path.strip_prefix("/whip/").unwrap_or("");
+        let mut parts = rest.split('/');
+        let app = parts.next().unwrap_or("");
+        let name = parts.next().unwrap_or("");
+        let id = parts.next().unwrap_or("");
+        let key = format!("{app}/{name}");
+        let removed = sessions()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id);
+        let closed = if let Some((session_key, pc)) = removed {
+            if session_key == key {
+                let _ = pc.close().await;
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        return respond(&mut socket, if closed { 200 } else { 404 }, "deleted").await;
+    }
     if method != "POST" {
         return respond(&mut socket, 405, "method not allowed").await;
     }
@@ -105,6 +145,11 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         .with_setting_engine(setting)
         .build();
     let pc = Arc::new(api.new_peer_connection(crate::rtc_config()).await?);
+    let session_id = new_session_id();
+    sessions()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(session_id.clone(), (format!("{app}/{name}"), pc.clone()));
 
     let ingest = stream.clone();
     let selected = crate::simulcast_rid(&offer);
@@ -239,7 +284,12 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     pc.set_local_description(answer).await?;
     let _ = tokio::time::timeout(std::time::Duration::from_secs(3), gather.recv()).await;
     let local = pc.local_description().await.context("WHIP answer")?;
-    respond(&mut socket, 201, &local.sdp).await
+    respond_created(
+        &mut socket,
+        &local.sdp,
+        &format!("/whip/{app}/{name}/{session_id}"),
+    )
+    .await
 }
 
 fn avc_config(sps: &[u8], pps: &[u8]) -> Vec<u8> {
@@ -257,8 +307,25 @@ fn avc_config(sps: &[u8], pps: &[u8]) -> Vec<u8> {
     out
 }
 
+async fn respond_created(socket: &mut TcpStream, body: &str, location: &str) -> Result<()> {
+    let origin = crate::cors_origin();
+    let out = format!(
+        "HTTP/1.1 201 Created\r\nContent-Type: application/sdp\r\nAccess-Control-Allow-Origin: {origin}\r\nLocation: {location}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    socket.write_all(out.as_bytes()).await?;
+    socket.flush().await?;
+    Ok(())
+}
+
 async fn respond(socket: &mut TcpStream, status: u16, body: &str) -> Result<()> {
-    let reason = if status == 201 { "Created" } else { "OK" };
+    let reason = match status {
+        200 => "OK",
+        201 => "Created",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        _ => "OK",
+    };
     let origin = crate::cors_origin();
     let out = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: application/sdp\r\nAccess-Control-Allow-Origin: {origin}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
