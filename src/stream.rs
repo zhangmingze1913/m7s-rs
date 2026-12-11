@@ -122,7 +122,9 @@ impl Stream {
             speed_bits: AtomicU64::new(1.0f64.to_bits()),
             sessions: std::sync::Mutex::new(HashMap::new()),
             next_session: AtomicU64::new(1),
-            ring: crate::ring::RingBuffer::new(gop_cache.saturating_mul(2).max(64)),
+            // Snapshots never read more than `gop_cache` tags, so 1x is enough;
+            // the old 2x ring doubled per-stream GOP memory for no consumer.
+            ring: crate::ring::RingBuffer::new(gop_cache.max(64)),
             tap_tx: std::sync::OnceLock::new(),
             dispatcher: crate::dispatcher::Dispatcher::new(150),
             worker_idx: std::sync::OnceLock::new(),

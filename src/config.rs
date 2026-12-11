@@ -377,7 +377,7 @@ pub fn schema() -> serde_json::Value {
                     "rtmp_bind": field("string", "0.0.0.0:1935"),
                     "rtmps_bind": field("string", "0.0.0.0:1936"),
                     "backlog": field("number", 1024),
-                    "gop_cache": field("number", 10)
+                    "gop_cache": field("number", 500)
                 }
             },
             "rtmp": {"type": "object", "properties": {

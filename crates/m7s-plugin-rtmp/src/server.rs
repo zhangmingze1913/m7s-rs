@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use anyhow::{Result, bail};
-use tokio::io::{AsyncRead, AsyncWrite, WriteHalf, split};
+use tokio::io::{AsyncRead, AsyncWrite, BufReader, WriteHalf, split};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
@@ -116,7 +116,10 @@ where
 {
     let mut socket = socket;
     chunk::server_handshake(&mut socket).await?;
-    let (mut reader, mut writer) = split(socket);
+    let (reader, mut writer) = split(socket);
+    // RTMP headers are read byte-by-byte; buffering turns hundreds of tiny
+    // socket reads per second per publisher into 64 KiB reads.
+    let mut reader = BufReader::with_capacity(64 * 1024, reader);
     let mut chunks = ChunkReader::new();
     let mut out = ChunkWriter::new();
     let mut app = "live".to_string();

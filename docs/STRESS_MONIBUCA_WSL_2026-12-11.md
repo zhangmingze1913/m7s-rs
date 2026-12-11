@@ -147,3 +147,34 @@ rtmp_push_load rtmp://127.0.0.1:1935/live/load_%d 100 25
 对比 v0.6.70：loopback 43 -> 48 ticks，属于测量波动范围，无数据面性能回退。
 
 Python 拉流压测本轮未重复（数据面代码自 v0.6.70 未改动）；跨 VM NAT 基准仍受 Windows 10/WSL mirrored 限制。
+## 10. v0.6.89 全链路压测与优化（干净环境）
+
+场景：100 路 RTMP 推流（4 KB/帧 × 40 ms，约 0.8 Mbps/路，合计约 80 Mbps）
++ 100 路 HTTP-FLV 拉流，20 s；WSL loopback，release 构建。
+
+| 指标 | 优化前 v0.6.88 | 优化后 v0.6.89 |
+|---|---|---|
+| CPU | 428 ticks / 20 s | 280 ticks / 20 s（-34.6%） |
+| FLV 拉流输出 | 117.5 MB / 12 s | 118.1 MB / 12 s |
+| RSS 峰值 | 214 MB | 216 MB |
+| 推流在线 | 100/100 | 100/100 |
+| 拉流连接 | 100/100 | 100/100 |
+| /api/streams | 1.7–2.4 ms | 1.8–2.4 ms |
+
+场景拆分（优化后）：
+
+| 场景 | CPU / 20 s |
+|---|---|
+| 100 路推流 | 175–233 ticks |
+| 1 路推流 + 100 路拉流 | 94–128 ticks |
+| 100 路推流 + 100 路拉流 | 280–306 ticks |
+
+优化：
+
+1. RTMP 读路径增加 64 KiB BufReader，消除逐字节 socket 读；
+2. GOP ring 从 2×gop_cache 降为 1×（快照最多只读 gop_cache 个 tag）；
+3. tmp_push_load 增加帧大小/帧间隔参数，支持真实码率全链路压测；
+4. 新增脚本：	ools/fullchain_real_wsl.sh、	ools/bench_scenarios_wsl.sh、	ools/thread_profile_wsl.sh。
+
+说明：RSS 216 MB 为 100 个流 GOP 缓存与分配器高水位，约 2.1 MB/流；ring 1× 已限制长时运行保留上限。
+warnings=100 为默认录像目录复用告警，非数据面错误。

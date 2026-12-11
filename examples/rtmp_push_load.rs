@@ -67,15 +67,12 @@ fn config_tag() -> Tag {
     }
 }
 
-fn frame_tag(ts: u32, key: bool) -> Tag {
+fn frame_tag(ts: u32, key: bool, frame_bytes: usize) -> Tag {
     let mut data = vec![if key { 0x17 } else { 0x27 }, 1, 0, 0, 0];
-    let payload: &[u8] = if key {
-        &[0x65, 0x88, 0x84, 0, 0x10, 0x20, 0x30]
-    } else {
-        &[0x41, 0x9a, 0, 0x10, 0x20]
-    };
+    let mut payload = vec![if key { 0x65 } else { 0x41 }; frame_bytes.max(5)];
+    payload[1..4].copy_from_slice(&[0x88, 0x84, 0]);
     data.extend_from_slice(&(payload.len() as u32).to_be_bytes());
-    data.extend_from_slice(payload);
+    data.extend_from_slice(&payload);
     Tag {
         tag_type: 9,
         timestamp: ts,
@@ -92,13 +89,15 @@ async fn main() {
         .unwrap_or_else(|| "rtmp://127.0.0.1:1935/live/load_%d".to_string());
     let count: usize = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(100);
     let secs: u64 = args.get(3).and_then(|v| v.parse().ok()).unwrap_or(20);
+    let frame_bytes: usize = args.get(4).and_then(|v| v.parse().ok()).unwrap_or(30);
+    let interval: u64 = args.get(5).and_then(|v| v.parse().ok()).unwrap_or(40);
     let stop = Arc::new(AtomicBool::new(false));
     let mut tasks = Vec::new();
     for i in 0..count {
         let url = pattern.replace("%d", &i.to_string());
         let stop = stop.clone();
         tasks.push(tokio::spawn(async move {
-            let snapshot = vec![config_tag(), frame_tag(0, true)];
+            let snapshot = vec![config_tag(), frame_tag(0, true, frame_bytes)];
             let queue = Arc::new(Mutex::new(VecDeque::new()));
             let stream = Arc::new(Synthetic {
                 queue: queue.clone(),
@@ -110,9 +109,9 @@ async fn main() {
                 tokio::spawn(async move {
                     let mut ts = 0u32;
                     while !stop.load(Ordering::Relaxed) {
-                        stream.push_tag(9, ts, frame_tag(ts, ts % 1000 == 0).data);
-                        ts += 40;
-                        tokio::time::sleep(Duration::from_millis(40)).await;
+                        stream.push_tag(9, ts, frame_tag(ts, ts % 1000 == 0, frame_bytes).data);
+                        ts += interval as u32;
+                        tokio::time::sleep(Duration::from_millis(interval)).await;
                     }
                 })
             };
