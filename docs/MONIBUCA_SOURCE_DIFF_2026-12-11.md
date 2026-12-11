@@ -32,7 +32,7 @@ m7s-rs 此前只有 `POST /api/login`。本轮新增：
 | 1 | RTMP 推流出口 API | `plugin/rtmp/api.go:11` `PushOut`，`/rtmp/api/push/{streamPath}` | **已实现**：`/rtmp/api/push`、`/rtmp/api/push/list`、`/rtmp/api/push/stop` + RTMP 客户端推流 | ✅ |
 | 2 | MP4 原生封装/目录/片段提取 | `plugin/mp4/`（native muxer/demuxer、catalog、extract、snap） | `/api/record/*` + **V6 `/mp4/api/{list,catalog,start,stop,delete,extract}`**；extract 原生 FLV→fMP4；**demux 原生 fMP4→FLV（音视频轨 + esds ASC）** | ✅ |
 | 3 | 截图水印/批量/按时间查询 | `plugin/snap/api.go:52` `snap()`，watermark、batchSnap、querySnap | `/api/snapshot` 支持 `text=` 位图水印；batch 批量；`/api/snapshot/{history,query,delete}` 按时间/流查询与删除 | ✅ |
-| 4 | 转码 launch/close/list | `plugin/transcode` RPC 与 TransTwin | `/api/transcode` 一次性 FFmpeg 到文件 | S2 |
+| 4 | 转码 launch/close/list | `plugin/transcode` RPC 与 TransTwin | ✅ /api/transcode` 一次性 FFmpeg 到文件 | S2 |
 | 5 | 录像计划（Crontab plan） | `plugin/crontab`（plan/planstream RPC、DB、重试） | **已实现基础版**：168-bit 计划、`/plan/api/*`、`/planstream/api/*`、30s 调度器、Recorder 回调接入 mp4/hls 录制 | 🟡 |
 | 6 | Room 专用 WS 通道 | `plugin/room`：`/{roomId}/{userId}`、`AppName/Size/Private/Verify`、userjoin/leave/msg 广播 | **已实现基础版**：`/room/{room}/{user}`、token、joined/userjoin/msg/userleave、ping/pong、`M7S_ROOM_PASSWORDS`、`M7S_ROOM_SIZE`、`M7S_ROOM_VERIFY_URL` | ✅ |
 | 7 | WebRTC DataChannel/H265/BatchV2 | `plugin/webrtc`：`EnableDC`、H265、`batchv2.go`、DELETE teardown | WHIP/WHEP、H264/Opus、PLI、NACK；无 DC/H265/batch | S1 |

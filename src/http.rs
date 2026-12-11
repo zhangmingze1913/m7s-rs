@@ -1663,6 +1663,52 @@ where
     if path == "/api/gb28181/platforms" || path == "/gb28181/api/platforms" {
         return respond_json(&mut socket, 200, &crate::gb28181::platform::status_json()).await;
     }
+    if let Some(action) = path.strip_prefix("/transcode/api/") {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let arg = |name: &str| {
+            q.split('&')
+                .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+        };
+        return match action {
+            "list" => respond_json(&mut socket, 200, &crate::transcode::list()).await,
+            "launch" => {
+                let stream = arg("stream").unwrap_or("");
+                let output = arg("output").unwrap_or("");
+                let width = arg("width").and_then(|v| v.parse().ok()).unwrap_or(640);
+                let bitrate = arg("bitrate").and_then(|v| v.parse().ok()).unwrap_or(800);
+                match crate::transcode::start(&state.streams, stream, output, width, bitrate) {
+                    Ok(id) => {
+                        respond_json(
+                            &mut socket,
+                            200,
+                            &json!({"code":0,"id":id,"stream":stream,"output":output}),
+                        )
+                        .await
+                    }
+                    Err(e) => {
+                        respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await
+                    }
+                }
+            }
+            "close" => {
+                let id = arg("id").and_then(|v| v.parse().ok()).unwrap_or(0);
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"closed":crate::transcode::stop(id),"id":id}),
+                )
+                .await
+            }
+            _ => {
+                respond_json(
+                    &mut socket,
+                    404,
+                    &json!({"code":404,"message":"unknown transcode action"}),
+                )
+                .await
+            }
+        };
+    }
     if let Some(rest) = path.strip_prefix("/mp4/api/") {
         let (action, tail) = rest.split_once('/').unwrap_or((rest, ""));
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
