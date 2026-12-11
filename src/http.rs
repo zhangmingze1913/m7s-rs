@@ -1874,6 +1874,43 @@ where
             }
         }
     }
+    if let Some(action) = path.strip_prefix("/rtp/api/forward") {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let arg = |name: &str| {
+            q.split('&')
+                .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+        };
+        return match action {
+            "/list" | "" => respond_json(&mut socket, 200, &crate::rtp_forward::list()).await,
+            "/stop" => {
+                let id = arg("id").and_then(|v| v.parse().ok()).unwrap_or(0);
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"stopped":crate::rtp_forward::stop(id),"id":id}),
+                )
+                .await
+            }
+            _ => {
+                let source = arg("source").unwrap_or("");
+                let target_addr = arg("target").unwrap_or("");
+                let ssrc = arg("ssrc").and_then(|v| v.parse().ok()).unwrap_or(0);
+                match crate::rtp_forward::start_udp(source, target_addr, ssrc) {
+                    Ok(id) => {
+                        respond_json(
+                            &mut socket,
+                            200,
+                            &json!({"code":0,"id":id,"source":source,"target":target_addr}),
+                        )
+                        .await
+                    }
+                    Err(e) => {
+                        respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await
+                    }
+                }
+            }
+        };
+    }
     if let Some(rest) = path
         .strip_prefix("/replay/ps/")
         .or_else(|| path.strip_prefix("/rtp/replay/ps/"))

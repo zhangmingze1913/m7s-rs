@@ -508,6 +508,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     m7s_rs::transcode::cleanup();
+    m7s_rs::rtp_forward::cleanup();
     println!("m7s-rs stopped");
     let _ = state.streams.count();
     Ok(())
