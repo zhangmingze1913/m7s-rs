@@ -64,4 +64,4 @@ m7s-rs 此前只有 `POST /api/login`。本轮新增：
 
 > Kiri 在本机未找到可执行文件；本轮使用 WSL 完成测试要求。
 
-| 12 | RTP/PS dump 回放与 Forward | `plugin/rtp`：`/replay/ps/{streamPath}`、Forward RPC | **已实现**：PS dump 回放 + `/rtp/api/forward` **UDP/TCP 双向转发**（长度前缀）/SSRC 过滤/stop/list | ✅ |
+| 12 | RTP/PS dump 回放与 Forward | `plugin/rtp`：`/replay/ps/{streamPath}`、Forward RPC | **已实现**：PS dump 回放 + `/rtp/api/forward` **UDP/TCP 全组合转发**（长度前缀）/SSRC 过滤/stop/list | ✅ |
