@@ -306,7 +306,7 @@ Access-Control-Allow-Origin: *\r
         }
         seen = seen.wrapping_add(1);
 
-        out.extend_from_slice(tag.bytes());
+        tag.write_to(&mut out);
 
         // Drain everything already queued before touching the socket. Video and
         // audio for the same frame usually arrive together, so this halves the
@@ -321,7 +321,7 @@ Access-Control-Allow-Origin: *\r
                     .record_latency(tag.created.elapsed().as_micros().min(u32::MAX as u128) as u32);
             }
             seen = seen.wrapping_add(1);
-            out.extend_from_slice(tag.bytes());
+            tag.write_to(&mut out);
 
             // Bound memory if a slow client accumulates many tags. On a write
             // failure the viewer is gone; release its subscriber immediately.

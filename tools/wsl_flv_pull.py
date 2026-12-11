@@ -22,10 +22,11 @@ stats = {"ok": 0, "failed": 0, "bytes": 0}
 lock = threading.Lock()
 
 
-def worker():
+def worker(index):
     try:
+        target_path = path.replace("%d", str(index))
         s = socket.create_connection((host, port), timeout=5)
-        req = f"GET {path} HTTP/1.1\r\nHost: {hostport}\r\nConnection: keep-alive\r\n\r\n"
+        req = f"GET {target_path} HTTP/1.1\r\nHost: {hostport}\r\nConnection: keep-alive\r\n\r\n"
         s.sendall(req.encode())
         with lock:
             stats["ok"] += 1
@@ -41,7 +42,9 @@ def worker():
             stats["failed"] += 1
 
 
-threads = [threading.Thread(target=worker, daemon=True) for _ in range(count)]
+threads = [
+    threading.Thread(target=worker, args=(i,), daemon=True) for i in range(count)
+]
 for t in threads:
     t.start()
 time.sleep(seconds)
