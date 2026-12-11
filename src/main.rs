@@ -247,8 +247,6 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         ctx = ctx.with_meta(db.clone());
     }
     if cfg.gb28181.enabled {
-        let socket = tokio::net::UdpSocket::bind(&cfg.gb28181.bind).await?;
-        println!("GB28181 SIP: {}", socket.local_addr()?);
         let state = gb28181::GbState::with_context(
             &cfg.gb28181.domain,
             &cfg.gb28181.password,
@@ -256,12 +254,25 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             ctx.clone(),
         );
         m7s_rs::set_gb_state(state.clone());
-        let sip_state = state.clone();
-        m7s_rs::plugin_lifecycle::spawn("gb28181", async move {
-            if let Err(e) = gb28181::run(socket, sip_state).await {
-                log::error!("GB28181 stopped: {e:#}");
-            }
-        });
+        if cfg.gb28181.transport.eq_ignore_ascii_case("tcp") {
+            let listener = tokio::net::TcpListener::bind(&cfg.gb28181.bind).await?;
+            println!("GB28181 SIP/TCP: {}", listener.local_addr()?);
+            let sip_state = state.clone();
+            m7s_rs::plugin_lifecycle::spawn("gb28181", async move {
+                if let Err(e) = gb28181::run_tcp(listener, sip_state).await {
+                    log::error!("GB28181 SIP/TCP stopped: {e:#}");
+                }
+            });
+        } else {
+            let socket = tokio::net::UdpSocket::bind(&cfg.gb28181.bind).await?;
+            println!("GB28181 SIP: {}", socket.local_addr()?);
+            let sip_state = state.clone();
+            m7s_rs::plugin_lifecycle::spawn("gb28181", async move {
+                if let Err(e) = gb28181::run(socket, sip_state).await {
+                    log::error!("GB28181 stopped: {e:#}");
+                }
+            });
+        }
         let media =
             tokio::net::UdpSocket::bind(format!("0.0.0.0:{}", cfg.gb28181.media_port)).await?;
         let media_state = state.clone();

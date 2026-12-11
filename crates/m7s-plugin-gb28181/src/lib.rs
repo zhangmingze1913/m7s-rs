@@ -15,7 +15,8 @@ use std::sync::{Arc, RwLock};
 
 use anyhow::Result;
 use serde_json::{Value, json};
-use tokio::net::UdpSocket;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
 use m7s_sdk::StreamApi;
 
@@ -979,6 +980,62 @@ pub async fn run(socket: UdpSocket, state: Arc<GbState>) -> Result<()> {
         let text = String::from_utf8_lossy(&buf[..n]);
         for response in handle(&text, &state) {
             let _ = socket.send_to(response.as_bytes(), peer).await;
+        }
+    }
+}
+
+/// SIP over TCP (inbound REGISTER/MESSAGE); server-initiated requests still use
+/// the device contact transport.
+pub async fn run_tcp(listener: TcpListener, state: Arc<GbState>) -> Result<()> {
+    log::info!("GB28181 SIP/TCP listening on {}", listener.local_addr()?);
+    loop {
+        let (stream, peer) = listener.accept().await?;
+        log::info!("GB28181 SIP/TCP connection from {peer}");
+        let state = state.clone();
+        tokio::spawn(async move {
+            if let Err(e) = handle_tcp_conn(stream, state).await {
+                log::warn!("GB28181 SIP/TCP {peer}: {e:#}");
+            }
+        });
+    }
+}
+
+fn next_sip_message(data: &[u8]) -> Option<(String, usize)> {
+    let text = String::from_utf8_lossy(data);
+    let head_end = text.find("\r\n\r\n")? + 4;
+    let head = &text[..head_end];
+    let content_len = head
+        .lines()
+        .find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                v.trim().parse::<usize>().ok()
+            } else {
+                None
+            }
+        })
+        .unwrap_or(0);
+    let total = head_end + content_len;
+    if data.len() < total {
+        return None;
+    }
+    Some((text[..total].to_string(), total))
+}
+
+async fn handle_tcp_conn(mut stream: TcpStream, state: Arc<GbState>) -> Result<()> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        while let Some((message, used)) = next_sip_message(&buf) {
+            for response in handle(&message, &state) {
+                stream.write_all(response.as_bytes()).await?;
+            }
+            buf.drain(..used);
         }
     }
 }
@@ -2319,6 +2376,30 @@ mod broadcast_tests {
             assert!(n > 16);
             assert_eq!(buf[0], 0x80);
             assert_eq!(&buf[12..16], &[0, 0, 1, 0xba]);
+        });
+    }
+
+    #[test]
+    fn registers_device_over_tcp() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let state = GbState::new("3402000000", "", 30000, null_streams());
+            tokio::spawn(run_tcp(listener, state.clone()));
+            let mut client = TcpStream::connect(addr).await.unwrap();
+            let request = "REGISTER sip:3402000000 SIP/2.0\r\nVia: SIP/2.0/TCP 127.0.0.1\r\nFrom: <sip:34020000001320000001@3402000000>;tag=x\r\nTo: <sip:34020000001320000001@3402000000>\r\nCall-ID: 1\r\nCSeq: 1 REGISTER\r\nContact: <sip:34020000001320000001@127.0.0.1;transport=tcp>\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n";
+            client.write_all(request.as_bytes()).await.unwrap();
+            let mut buf = [0u8; 2048];
+            let n = timeout(Duration::from_secs(2), client.read(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(String::from_utf8_lossy(&buf[..n]).starts_with("SIP/2.0 200 OK"));
+            assert_eq!(state.device_count(), 1);
         });
     }
 

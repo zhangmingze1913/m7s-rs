@@ -232,6 +232,8 @@ pub struct RtspConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct Gb28181Config {
     pub enabled: bool,
+    /// udp (default) or tcp (inbound SIP only).
+    pub transport: String,
     pub bind: String,
     pub domain: String,
     pub password: String,
@@ -270,6 +272,7 @@ impl Default for Gb28181Config {
     fn default() -> Self {
         Self {
             enabled: false,
+            transport: "udp".to_string(),
             bind: "0.0.0.0:5060".to_string(),
             domain: "3402000000".to_string(),
             password: String::new(),
