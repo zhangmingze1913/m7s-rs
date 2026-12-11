@@ -1403,6 +1403,9 @@ where
         }
         return respond_json(&mut socket, 200, &json!({"code":0,"data":{"list":list}})).await;
     }
+    if path == "/webrtc/batchv2" && is_websocket_upgrade(head) {
+        return crate::batchv2::serve(socket, head, state.streams.clone()).await;
+    }
     if let Some(rest) = path.strip_prefix("/room/") {
         let parts: Vec<&str> = rest.split('/').collect();
         if parts.len() == 2 && is_websocket_upgrade(head) {

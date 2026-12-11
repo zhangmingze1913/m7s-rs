@@ -1903,7 +1903,7 @@ version = "0.1.0"
 
 [[package]]
 name = "m7s-rs"
-version = "0.6.65"
+version = "0.6.66"
 dependencies = [
  "aes 0.9.3",
  "anyhow",

@@ -1,0 +1,137 @@
+//! WebRTC BatchV2 signaling (WebSocket SDP + ping + stream list).
+//!
+//! Full multi-stream subscribe/renegotiation is not implemented yet; this
+//! endpoint provides the BatchV2 offer/answer handshake and control messages.
+
+use anyhow::{Context, Result};
+use serde_json::Value;
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use webrtc::api::APIBuilder;
+use webrtc::api::interceptor_registry::register_default_interceptors;
+use webrtc::api::media_engine::MediaEngine;
+use webrtc::interceptor::registry::Registry;
+use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
+use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
+
+use crate::http::{ws_handshake, ws_read_text, ws_text_frame};
+
+pub async fn serve<S>(
+    mut socket: S,
+    head: &str,
+    streams: std::sync::Arc<crate::stream::StreamManager>,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    ws_handshake(&mut socket, head).await?;
+    let Some(first) = ws_read_text(&mut socket).await? else {
+        return Ok(());
+    };
+    let signal: Value = serde_json::from_str(&first).context("invalid JSON")?;
+    if signal["type"] != "offer" {
+        send_json(
+            &mut socket,
+            serde_json::json!({"type":"error","message":"initial message must be an offer"}),
+        )
+        .await?;
+        return Ok(());
+    }
+    let offer = signal["sdp"].as_str().unwrap_or("");
+    if !offer.contains("a=ice-ufrag") || !offer.contains("a=ice-pwd") {
+        send_json(
+            &mut socket,
+            serde_json::json!({"type":"error","message":"invalid SDP"}),
+        )
+        .await?;
+        return Ok(());
+    }
+
+    let mut media = MediaEngine::default();
+    media.register_default_codecs()?;
+    let mut registry = Registry::new();
+    registry = register_default_interceptors(registry, &mut media)?;
+    let api = APIBuilder::new()
+        .with_media_engine(media)
+        .with_interceptor_registry(registry)
+        .build();
+    let pc = api
+        .new_peer_connection(webrtc::peer_connection::configuration::RTCConfiguration::default())
+        .await?;
+    pc.set_remote_description(RTCSessionDescription::offer(offer.to_string())?)
+        .await?;
+    for transceiver in pc.get_transceivers().await {
+        use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection;
+        transceiver
+            .set_direction(RTCRtpTransceiverDirection::Inactive)
+            .await;
+    }
+    let answer = pc.create_answer(None).await?;
+    let mut gather = pc.gathering_complete_promise().await;
+    pc.set_local_description(answer).await?;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), gather.recv()).await;
+    let local = pc.local_description().await.context("batchv2 answer")?;
+    send_json(
+        &mut socket,
+        serde_json::json!({"type":"answer","sdp":local.sdp}),
+    )
+    .await?;
+
+    let result = loop {
+        let Some(text) = ws_read_text(&mut socket).await? else {
+            break Ok(());
+        };
+        let Ok(signal) = serde_json::from_str::<Value>(&text) else {
+            send_json(
+                &mut socket,
+                serde_json::json!({"type":"error","message":"invalid JSON"}),
+            )
+            .await?;
+            continue;
+        };
+        match signal["type"].as_str().unwrap_or("") {
+            "ping" => {
+                send_json(&mut socket, serde_json::json!({"type":"pong"})).await?;
+            }
+            "getStreamList" => {
+                let list = streams.list();
+                send_json(
+                    &mut socket,
+                    serde_json::json!({"type":"streamList","streams":list}),
+                )
+                .await?;
+            }
+            "subscribe" | "unsubscribe" | "publish" | "unpublish" => {
+                send_json(
+                    &mut socket,
+                    serde_json::json!({
+                        "type":"error",
+                        "message":"batchv2 media subscribe is not implemented; use /whep"
+                    }),
+                )
+                .await?;
+            }
+            other => {
+                send_json(
+                    &mut socket,
+                    serde_json::json!({"type":"error","message":format!("unknown signal type: {other}")}),
+                )
+                .await?;
+            }
+        }
+        if pc.connection_state() == RTCPeerConnectionState::Closed {
+            break Ok(());
+        }
+    };
+    let _ = pc.close().await;
+    result
+}
+
+async fn send_json<S>(socket: &mut S, value: Value) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    socket
+        .write_all(&ws_text_frame(value.to_string().as_bytes()))
+        .await?;
+    Ok(())
+}

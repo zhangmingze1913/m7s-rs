@@ -2,6 +2,7 @@ pub mod alarms;
 pub mod alerts;
 pub mod audit;
 pub mod auth;
+pub mod batchv2;
 pub mod cluster;
 pub mod config;
 pub mod customer_service;

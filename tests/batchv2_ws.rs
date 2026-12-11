@@ -1,0 +1,128 @@
+use std::time::Duration;
+
+use m7s_rs::cluster::Cluster;
+use m7s_rs::config::{ClusterConfig, HlsConfig};
+use m7s_rs::hls::HlsManager;
+use m7s_rs::http::{AppState, run as http_run};
+use m7s_rs::stream::StreamManager;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use webrtc::api::APIBuilder;
+use webrtc::api::media_engine::MediaEngine;
+use webrtc::rtp_transceiver::RTCRtpTransceiverInit;
+use webrtc::rtp_transceiver::rtp_codec::RTPCodecType;
+use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection;
+
+async fn read_frame(s: &mut TcpStream) -> String {
+    let mut head = [0u8; 2];
+    s.read_exact(&mut head).await.unwrap();
+    let mut len = (head[1] & 0x7f) as usize;
+    if len == 126 {
+        let mut b = [0u8; 2];
+        s.read_exact(&mut b).await.unwrap();
+        len = u16::from_be_bytes(b) as usize;
+    }
+    let mut payload = vec![0u8; len];
+    s.read_exact(&mut payload).await.unwrap();
+    String::from_utf8_lossy(&payload).to_string()
+}
+
+async fn connect(port: u16) -> TcpStream {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let req = "GET /webrtc/batchv2 HTTP/1.1\r\nHost: t\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        let mut b = [0u8; 1];
+        s.read_exact(&mut b).await.unwrap();
+        head.push(b[0]);
+    }
+    assert!(
+        String::from_utf8_lossy(&head).contains("101 Switching Protocols"),
+        "{}",
+        String::from_utf8_lossy(&head)
+    );
+    s
+}
+
+async fn send_text(s: &mut TcpStream, text: &str) {
+    let bytes = text.as_bytes();
+    let mask = [1u8, 2, 3, 4];
+    let mut frame = vec![0x81];
+    if bytes.len() < 126 {
+        frame.push(0x80 | bytes.len() as u8);
+    } else {
+        frame.push(0x80 | 126);
+        frame.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
+    }
+    frame.extend_from_slice(&mask);
+    for (i, b) in bytes.iter().enumerate() {
+        frame.push(b ^ mask[i % 4]);
+    }
+    s.write_all(&frame).await.unwrap();
+}
+
+#[tokio::test]
+async fn batchv2_offer_ping_stream_list() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let streams = StreamManager::new(5);
+    let state = AppState {
+        streams: streams.clone(),
+        cluster: Cluster::new(
+            ClusterConfig {
+                enabled: false,
+                ..ClusterConfig::default()
+            },
+            StreamManager::new(5),
+        ),
+        hls: HlsManager::new(streams, HlsConfig::default()),
+        node_id: "batchv2".to_string(),
+        api_token: String::new(),
+    };
+    tokio::spawn(http_run(listener, state));
+
+    let mut media = MediaEngine::default();
+    media.register_default_codecs().unwrap();
+    let api = APIBuilder::new().with_media_engine(media).build();
+    let pc = api
+        .new_peer_connection(webrtc::peer_connection::configuration::RTCConfiguration::default())
+        .await
+        .unwrap();
+    pc.add_transceiver_from_kind(
+        RTPCodecType::Video,
+        Some(RTCRtpTransceiverInit {
+            direction: RTCRtpTransceiverDirection::Recvonly,
+            send_encodings: Vec::new(),
+        }),
+    )
+    .await
+    .unwrap();
+    let offer = pc.create_offer(None).await.unwrap();
+    let mut gather = pc.gathering_complete_promise().await;
+    pc.set_local_description(offer).await.unwrap();
+    let _ = gather.recv().await;
+    let offer = pc.local_description().await.unwrap();
+
+    let mut ws = connect(port).await;
+    let msg = serde_json::json!({"type":"offer","sdp":offer.sdp});
+    send_text(&mut ws, &msg.to_string()).await;
+    let answer = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut ws))
+        .await
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(value["type"], "answer", "{answer}");
+    assert!(value["sdp"].as_str().unwrap().contains("m=video"));
+
+    send_text(&mut ws, r#"{"type":"ping"}"#).await;
+    let pong = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut ws))
+        .await
+        .unwrap();
+    assert!(pong.contains("pong"), "{pong}");
+
+    send_text(&mut ws, r#"{"type":"getStreamList"}"#).await;
+    let list = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut ws))
+        .await
+        .unwrap();
+    assert!(list.contains("streamList"), "{list}");
+}
