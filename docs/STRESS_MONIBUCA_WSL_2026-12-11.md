@@ -130,3 +130,20 @@ rtmp_push_load rtmp://127.0.0.1:1935/live/load_%d 100 25
 | WSL loopback 100 RTMP 推流 | streams=100；RSS 20,868 KiB；CPU 43 ticks/5s |
 
 对比 v0.6.59：跨 NAT 322→315 ticks，loopback 36→43 ticks，均在测量波动范围内，无性能回退。
+## 9. v0.6.86 性能回归（干净环境，WSL loopback）
+
+- 重新构建 WSL release（m7s-rs + rtmp_push_load）；
+- 启动全新服务进程，测试结束后 kill；
+- 场景：WSL 本机 loopback 100 路 RTMP 推流 × 5s。
+
+| 指标 | 值 |
+|---|---|
+| 推流 | 100 路 RTMP（WSL loopback） |
+| 客户端 | push_clients=100, elapsed=5.00s |
+| RSS | 14,628 -> 19,236 KiB |
+| CPU（5s） | 48 ticks ≈ 0.48s（约 10% 单核） |
+| /api/streams | streams=100 保持在线 |
+
+对比 v0.6.70：loopback 43 -> 48 ticks，属于测量波动范围，无数据面性能回退。
+
+Python 拉流压测本轮未重复（数据面代码自 v0.6.70 未改动）；跨 VM NAT 基准仍受 Windows 10/WSL mirrored 限制。
