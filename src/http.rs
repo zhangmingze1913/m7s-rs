@@ -5840,6 +5840,32 @@ where
         "/api/auth/logout" => json!({"code":0,"message":"logged out"}),
         "/api/auth/userinfo" => json!({"code":0,"data":{"name":caller,"role":role}}),
         "/api/plugins" => crate::plugins::list(),
+        "/api/plugins/market" => json!({"code":0,"data":{"list":crate::plugin_market::list()}}),
+        "/api/plugins/market/install" => {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
+            let body: Value = serde_json::from_str(request_body).unwrap_or(Value::Null);
+            match crate::plugin_market::install(name, &body) {
+                Ok(v) => v,
+                Err(e) => json!({"code":400,"message":e}),
+            }
+        }
+        "/api/plugins/verify" => {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let arg = |name: &str| {
+                q.split('&')
+                    .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+            };
+            let path = arg("path").unwrap_or("");
+            let expected = arg("sha256").unwrap_or("");
+            match crate::plugin_market::verify(path, expected) {
+                Ok(ok) => json!({"code":0,"valid":ok}),
+                Err(e) => json!({"code":400,"message":e}),
+            }
+        }
         "/api/plugins/start" | "/api/plugins/stop" => {
             let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
             let name = query
