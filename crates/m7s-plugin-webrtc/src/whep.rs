@@ -3,8 +3,9 @@
 //! `POST /whep/<app>/<name>` with an SDP offer returns an SDP answer.
 //! H.264 FLV tags are repacketized to Annex B and written to a WebRTC track.
 
+use std::collections::HashMap;
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -30,6 +31,21 @@ use webrtc::track::track_local::track_local_static_rtp::TrackLocalStaticRTP;
 use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
 
 use m7s_sdk::{StreamApi, TagStream};
+
+type SessionMap = Mutex<HashMap<String, (String, Arc<webrtc::peer_connection::RTCPeerConnection>)>>;
+
+fn sessions() -> &'static SessionMap {
+    static SESSIONS: OnceLock<SessionMap> = OnceLock::new();
+    SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn new_session_id() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    format!(
+        "whep-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
 
 pub async fn run_with_context(listener: TcpListener, ctx: m7s_sdk::EngineContext) -> Result<()> {
     let streams = ctx
@@ -88,6 +104,42 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         socket.write_all(out.as_bytes()).await?;
         socket.flush().await?;
         return Ok(());
+    }
+    if method == "DELETE" {
+        let rest = path.strip_prefix("/whep/").unwrap_or("");
+        let mut parts = rest.split('/');
+        let app = parts.next().unwrap_or("");
+        let name = parts.next().unwrap_or("");
+        let id = parts.next().unwrap_or("");
+        let key = format!("{app}/{name}");
+        let removed = if id.is_empty() {
+            None
+        } else {
+            sessions()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(id)
+        };
+        let closed = if let Some((session_key, pc)) = removed {
+            if session_key == key {
+                let _ = pc.close().await;
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        return respond(
+            &mut socket,
+            if closed { 200 } else { 404 },
+            if closed {
+                "closed"
+            } else {
+                "session not found"
+            },
+        )
+        .await;
     }
     if method != "POST" {
         return respond(&mut socket, 405, "method not allowed").await;
@@ -173,6 +225,11 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         .with_setting_engine(setting)
         .build();
     let pc = Arc::new(api.new_peer_connection(crate::rtc_config()).await?);
+    let session_id = new_session_id();
+    sessions()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(session_id.clone(), (format!("{app}/{name}"), pc.clone()));
     let video_capability = RTCRtpCodecCapability {
         mime_type: vcodec.mime().to_string(),
         clock_rate: 90_000,
@@ -298,7 +355,12 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     pc.set_local_description(answer).await?;
     let _ = tokio::time::timeout(Duration::from_secs(3), gather.recv()).await;
     let local = pc.local_description().await.context("WHEP answer")?;
-    respond(&mut socket, 201, &local.sdp).await?;
+    respond_created(
+        &mut socket,
+        &local.sdp,
+        &format!("/whep/{app}/{name}/{session_id}"),
+    )
+    .await?;
     for _ in 0..200 {
         if pc.connection_state() == RTCPeerConnectionState::Connected {
             break;
@@ -484,10 +546,28 @@ async fn feed_tag(
 }
 
 async fn respond(socket: &mut TcpStream, status: u16, body: &str) -> Result<()> {
-    let reason = if status == 201 { "Created" } else { "OK" };
+    let reason = match status {
+        200 => "OK",
+        201 => "Created",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        501 => "Not Implemented",
+        _ => "OK",
+    };
     let origin = crate::cors_origin();
     let out = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: application/sdp\r\nAccess-Control-Allow-Origin: {origin}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    socket.write_all(out.as_bytes()).await?;
+    socket.flush().await?;
+    Ok(())
+}
+
+async fn respond_created(socket: &mut TcpStream, body: &str, location: &str) -> Result<()> {
+    let origin = crate::cors_origin();
+    let out = format!(
+        "HTTP/1.1 201 Created\r\nContent-Type: application/sdp\r\nAccess-Control-Allow-Origin: {origin}\r\nLocation: {location}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     socket.write_all(out.as_bytes()).await?;
