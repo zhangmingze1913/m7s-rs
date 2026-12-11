@@ -255,7 +255,33 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
             ctx.clone(),
         );
         m7s_rs::set_gb_state(state.clone());
-        if cfg.gb28181.transport.eq_ignore_ascii_case("tcp") {
+        if cfg.gb28181.transport.eq_ignore_ascii_case("tls") {
+            let acceptor = tls_acceptor
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!("gb28181 TLS requires tls.enabled and cert/key"))?;
+            let listener = tokio::net::TcpListener::bind(&cfg.gb28181.bind).await?;
+            println!("GB28181 SIP/TLS: {}", listener.local_addr()?);
+            let sip_state = state.clone();
+            m7s_rs::plugin_lifecycle::spawn("gb28181", async move {
+                loop {
+                    let Ok((stream, peer)) = listener.accept().await else {
+                        break;
+                    };
+                    let acceptor = acceptor.clone();
+                    let sip_state = sip_state.clone();
+                    tokio::spawn(async move {
+                        match acceptor.accept(stream).await {
+                            Ok(tls) => {
+                                if let Err(e) = gb28181::handle_stream(tls, sip_state).await {
+                                    log::warn!("GB28181 SIP/TLS {peer}: {e:#}");
+                                }
+                            }
+                            Err(e) => log::warn!("GB28181 TLS handshake {peer}: {e}"),
+                        }
+                    });
+                }
+            });
+        } else if cfg.gb28181.transport.eq_ignore_ascii_case("tcp") {
             let listener = tokio::net::TcpListener::bind(&cfg.gb28181.bind).await?;
             println!("GB28181 SIP/TCP: {}", listener.local_addr()?);
             let sip_state = state.clone();

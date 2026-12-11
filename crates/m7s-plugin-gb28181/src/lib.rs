@@ -16,7 +16,7 @@ use std::sync::{Arc, RwLock};
 use anyhow::Result;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::net::{TcpListener, UdpSocket};
 
 use m7s_sdk::StreamApi;
 
@@ -993,7 +993,7 @@ pub async fn run_tcp(listener: TcpListener, state: Arc<GbState>) -> Result<()> {
         log::info!("GB28181 SIP/TCP connection from {peer}");
         let state = state.clone();
         tokio::spawn(async move {
-            if let Err(e) = handle_tcp_conn(stream, state).await {
+            if let Err(e) = handle_stream(stream, state).await {
                 log::warn!("GB28181 SIP/TCP {peer}: {e:#}");
             }
         });
@@ -1022,7 +1022,10 @@ fn next_sip_message(data: &[u8]) -> Option<(String, usize)> {
     Some((text[..total].to_string(), total))
 }
 
-async fn handle_tcp_conn(mut stream: TcpStream, state: Arc<GbState>) -> Result<()> {
+pub async fn handle_stream<S>(mut stream: S, state: Arc<GbState>) -> Result<()>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
     let mut buf = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
@@ -1641,7 +1644,6 @@ fn catalog_xml(state: &GbState, body: &str) -> String {
 mod tests {
     use super::*;
     use tokio::time::{Duration, timeout};
-
     struct Null;
     impl StreamApi for Null {
         fn stream(&self, _app: &str, _name: &str) -> Option<Arc<dyn m7s_sdk::TagStream>> {
@@ -2196,6 +2198,8 @@ mod invite_tests {
 #[cfg(test)]
 mod broadcast_tests {
     use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
     use tokio::time::{Duration, timeout};
     struct Null;
     impl StreamApi for Null {
@@ -2392,6 +2396,28 @@ mod broadcast_tests {
             tokio::spawn(run_tcp(listener, state.clone()));
             let mut client = TcpStream::connect(addr).await.unwrap();
             let request = "REGISTER sip:3402000000 SIP/2.0\r\nVia: SIP/2.0/TCP 127.0.0.1\r\nFrom: <sip:34020000001320000001@3402000000>;tag=x\r\nTo: <sip:34020000001320000001@3402000000>\r\nCall-ID: 1\r\nCSeq: 1 REGISTER\r\nContact: <sip:34020000001320000001@127.0.0.1;transport=tcp>\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n";
+            client.write_all(request.as_bytes()).await.unwrap();
+            let mut buf = [0u8; 2048];
+            let n = timeout(Duration::from_secs(2), client.read(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(String::from_utf8_lossy(&buf[..n]).starts_with("SIP/2.0 200 OK"));
+            assert_eq!(state.device_count(), 1);
+        });
+    }
+
+    #[test]
+    fn registers_device_over_duplex() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (mut client, server) = tokio::io::duplex(8192);
+            let state = GbState::new("3402000000", "", 30000, null_streams());
+            tokio::spawn(handle_stream(server, state.clone()));
+            let request = "REGISTER sip:3402000000 SIP/2.0\r\nVia: SIP/2.0/TCP 127.0.0.1\r\nFrom: <sip:34020000001320000002@3402000000>;tag=x\r\nTo: <sip:34020000001320000002@3402000000>\r\nCall-ID: 2\r\nCSeq: 1 REGISTER\r\nContact: <sip:34020000001320000002@127.0.0.1;transport=tcp>\r\nExpires: 3600\r\nContent-Length: 0\r\n\r\n";
             client.write_all(request.as_bytes()).await.unwrap();
             let mut buf = [0u8; 2048];
             let n = timeout(Duration::from_secs(2), client.read(&mut buf))
