@@ -197,6 +197,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     } else {
         None
     };
+    let has_application = offer.to_ascii_lowercase().contains("m=application");
     let upper = offer.to_ascii_uppercase();
     let opus_offered = upper.contains("OPUS");
     let pcmu_offered = upper.contains("PCMU");
@@ -234,6 +235,26 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         "WHEP offer candidates={}",
         offer.matches("a=candidate").count()
     );
+    if has_application {
+        pc.on_data_channel(Box::new(move |dc| {
+            let reply = dc.clone();
+            dc.on_message(Box::new(move |msg| {
+                let reply = reply.clone();
+                Box::pin(async move {
+                    if msg.is_string {
+                        let text = String::from_utf8_lossy(&msg.data).to_string();
+                        let out = if text == "ping" {
+                            "pong".to_string()
+                        } else {
+                            text
+                        };
+                        let _ = reply.send_text(out).await;
+                    }
+                })
+            }));
+            Box::pin(async move {})
+        }));
+    }
     pc.set_remote_description(RTCSessionDescription::offer(offer)?)
         .await?;
     for transceiver in pc.get_transceivers().await {
