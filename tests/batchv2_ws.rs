@@ -75,6 +75,13 @@ async fn batchv2_offer_ping_stream_list() {
     cfg.extend_from_slice(&[1, 0, 4, 0x68, 1, 2, 3]);
     sub.push_tag(9, 0, cfg);
     sub.push_tag(9, 0, vec![0x17, 1, 0, 0, 0, 0, 0, 0, 3, 0x65, 1, 2]);
+    let sub2 = streams.stream("live", "sub2").unwrap();
+    let mut cfg2 = vec![
+        0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e,
+    ];
+    cfg2.extend_from_slice(&[1, 0, 4, 0x68, 1, 2, 3]);
+    sub2.push_tag(9, 0, cfg2);
+    sub2.push_tag(9, 0, vec![0x17, 1, 0, 0, 0, 0, 0, 0, 3, 0x65, 1, 2]);
     let state = AppState {
         streams: streams.clone(),
         cluster: Cluster::new(
@@ -131,6 +138,15 @@ async fn batchv2_offer_ping_stream_list() {
     )
     .await
     .unwrap();
+    pc.add_transceiver_from_kind(
+        RTPCodecType::Video,
+        Some(RTCRtpTransceiverInit {
+            direction: RTCRtpTransceiverDirection::Recvonly,
+            send_encodings: Vec::new(),
+        }),
+    )
+    .await
+    .unwrap();
     let offer2 = pc.create_offer(None).await.unwrap();
     let mut gather2 = pc.gathering_complete_promise().await;
     pc.set_local_description(offer2).await.unwrap();
@@ -139,7 +155,7 @@ async fn batchv2_offer_ping_stream_list() {
     let subscribe = serde_json::json!({
         "type":"subscribe",
         "offer":offer2.sdp,
-        "streamList":["live/sub"]
+        "streamList":["live/sub","live/sub2"]
     });
     send_text(&mut ws, &subscribe.to_string()).await;
     let answer2 = tokio::time::timeout(Duration::from_secs(15), read_frame(&mut ws))
@@ -147,7 +163,10 @@ async fn batchv2_offer_ping_stream_list() {
         .expect("subscribe answer timeout");
     let value2: serde_json::Value = serde_json::from_str(&answer2).unwrap();
     assert_eq!(value2["type"], "answer", "{answer2}");
-    assert!(value2["sdp"].as_str().unwrap().contains("m=video"));
+    assert!(
+        value2["sdp"].as_str().unwrap().matches("m=video").count() >= 2,
+        "{answer2}"
+    );
 
     send_text(&mut ws, r#"{"type":"ping"}"#).await;
     let pong = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut ws))
