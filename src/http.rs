@@ -3810,6 +3810,14 @@ where
         crate::audit::log(&caller, &role, "config.hls", "hls", true);
         return respond_json(&mut socket, 200, &json!({"code":0,"hls":{"enabled":hls.enabled,"segment_secs":hls.segment_secs,"max_segments":hls.max_segments}})).await;
     }
+    if path == "/api/config/schema" {
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":crate::config::schema()}),
+        )
+        .await;
+    }
     if path == "/api/config/json" {
         if method != "POST" {
             return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;

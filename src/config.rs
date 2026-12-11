@@ -359,6 +359,72 @@ impl Default for ClusterConfig {
     }
 }
 
+/// Minimal Formily-compatible JSON schema for the admin config editor.
+pub fn schema() -> serde_json::Value {
+    fn field<T: Into<serde_json::Value> + serde::Serialize>(
+        kind: &str,
+        default: T,
+    ) -> serde_json::Value {
+        serde_json::json!({"type": kind, "default": default})
+    }
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "server": {
+                "type": "object",
+                "properties": {
+                    "http_bind": field("string", "0.0.0.0:8180"),
+                    "rtmp_bind": field("string", "0.0.0.0:1935"),
+                    "rtmps_bind": field("string", "0.0.0.0:1936"),
+                    "backlog": field("number", 1024),
+                    "gop_cache": field("number", 10)
+                }
+            },
+            "rtmp": {"type": "object", "properties": {
+                "enabled": field("boolean", true),
+                "chunk_size": field("number", 4096)
+            }},
+            "rtsp": {"type": "object", "properties": {
+                "enabled": field("boolean", true),
+                "bind": field("string", "0.0.0.0:8554")
+            }},
+            "srt": {"type": "object", "properties": {
+                "enabled": field("boolean", true),
+                "listen": field("string", "0.0.0.0:9000"),
+                "latency_ms": field("number", 120)
+            }},
+            "webrtc": {"type": "object", "properties": {
+                "public_ip": field("string", "127.0.0.1"),
+                "port_range": field("string", ""),
+                "nack_buffer_size": field("number", 512),
+                "pli_interval": field("number", 2)
+            }},
+            "hls": {"type": "object", "properties": {
+                "output_dir": field("string", "data/hls"),
+                "segment_secs": field("number", 2),
+                "write_to_disk": field("boolean", true),
+                "dvr_window": field("number", 6)
+            }},
+            "record": {"type": "object", "properties": {
+                "enabled": field("boolean", false),
+                "dir": field("string", "data/record")
+            }},
+            "cluster": {"type": "object", "properties": {
+                "enabled": field("boolean", false),
+                "node_id": field("string", "origin-1"),
+                "advertise": field("string", "127.0.0.1:8180")
+            }},
+            "gb28181": {"type": "object", "properties": {
+                "enabled": field("boolean", false),
+                "transport": field("string", "udp"),
+                "bind": field("string", "0.0.0.0:5060"),
+                "domain": field("string", "3402000000"),
+                "media_port": field("number", 30000)
+            }}
+        }
+    })
+}
+
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         let mut cfg: Config = m7s_config::load(path)?;
@@ -562,6 +628,23 @@ mod tests {
         assert_eq!(cfg.cluster.node_id, "env-node");
         assert_eq!(cfg.cluster.advertise, "127.0.0.1:18888");
         cfg.validate().unwrap();
+    }
+
+    #[test]
+    fn schema_covers_main_sections() {
+        let schema = schema();
+        for section in [
+            "server", "rtmp", "rtsp", "srt", "webrtc", "hls", "record", "gb28181",
+        ] {
+            assert!(
+                schema["properties"][section]["properties"].is_object(),
+                "missing {section}"
+            );
+        }
+        assert_eq!(
+            schema["properties"]["rtmp"]["properties"]["chunk_size"]["type"],
+            "number"
+        );
     }
 
     #[test]
