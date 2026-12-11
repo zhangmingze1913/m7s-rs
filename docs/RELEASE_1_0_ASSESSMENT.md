@@ -5,7 +5,7 @@
 **单机中小规模直播场景：达到 1.0 发布候选标准，建议发布 1.0.0-rc1。**
 
 **超大规模（万级并发/多机级联）：尚不建议直接宣称 1.0 大规模版本**，需要独立 Linux 硬件复测
-10K 连接与 GB28181 port bitmap 等剩余能力。
+10K 连接与 24 h 稳定性等剩余验证。
 
 ## 1. 功能覆盖
 
@@ -13,14 +13,14 @@
 
 - RTMP/HTTP-FLV/HLS/RTSP/SRT/WebRTC 主链路齐全；
 - WebRTC：WHEP/WHIP、DELETE、DataChannel、H265、BatchV2 subscribe/publish/unpublish；
-- GB28181：SIP/UDP/TCP/TLS、Catalog/INVITE/PTZ/录像/回放/下载/级联、通用 DeviceControl；
+- GB28181：SIP/UDP/TCP/TLS、Catalog/INVITE/PTZ/录像/回放/下载/级联、通用 DeviceControl、媒体端口 bitmap；
 - RTP：PS 回放、UDP/TCP 全组合转发、SSRC 过滤/重写；
 - 录像/截图/转码/crontab/房间/ONVIF/插件市场与沙箱；
 - 已知缺口：GB28181 port bitmap；万级并发基准受当前 Windows 10/WSL 环境限制。
 
 ## 2. 正确性
 
-- WSL2 全量测试：**348 passed, 0 failed**；
+- WSL2 全量测试：**351 passed, 0 failed**；
 - Windows：fmt 通过、clippy 0 warning；
 - 压测期间 100 路推流全部在线，100 路 FLV 拉流 `connected=100 failed=0`；
 - `/api/streams` 延迟 1.8–2.4 ms，p99 流内延迟样本 12–17 µs。
@@ -63,7 +63,7 @@
 发布 1.0.0 前建议完成：
 
 - [ ] 在独立 Linux 物理机/云主机复测 1K/5K/10K 并发；
-- [ ] GB28181 port bitmap；
+
 - [ ] 长时间（≥24 h）稳定性与内存曲线；
 - [ ] 浏览器端 WHEP/WHIP/BatchV2 真机联调。
 
