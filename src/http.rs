@@ -5905,6 +5905,32 @@ where
         "/api/auth/userinfo" => json!({"code":0,"data":{"name":caller,"role":role}}),
         "/api/plugins" => crate::plugins::list(),
         "/api/plugins/market" => json!({"code":0,"data":{"list":crate::plugin_market::list()}}),
+        "/api/plugins/market/remote" => {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let url = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("url="))
+                .unwrap_or("");
+            match crate::plugin_market::remote(url) {
+                Ok(list) => json!({"code":0,"data":{"list":list}}),
+                Err(e) => json!({"code":400,"message":e}),
+            }
+        }
+        "/api/plugins/market/install-remote" => {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let url = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("url="))
+                .unwrap_or("");
+            let name = q
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("name="))
+                .unwrap_or("");
+            match crate::plugin_market::install_remote(url, name) {
+                Ok(v) => v,
+                Err(e) => json!({"code":400,"message":e}),
+            }
+        }
         "/api/plugins/market/install" => {
             let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
             let name = q

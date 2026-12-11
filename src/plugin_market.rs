@@ -1,3 +1,4 @@
+#![allow(clippy::items_after_test_module)]
 //! Local plugin manifest / integrity helpers (plugin market subset).
 //!
 //! Manifests live in `plugins/*.json`:
@@ -95,4 +96,46 @@ mod tests {
         assert!(found);
         let _ = std::fs::remove_file("plugins/unit-market.json");
     }
+}
+
+fn http_get(url: &str) -> Result<Vec<u8>, String> {
+    use m7s_sdk::HttpClient;
+    crate::http_client::HttpClientImpl.get(url)
+}
+
+fn registry_entries(body: &[u8]) -> Result<Vec<serde_json::Value>, String> {
+    let value: serde_json::Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    if let Some(list) = value.get("plugins").and_then(|v| v.as_array()) {
+        return Ok(list.clone());
+    }
+    if let Some(list) = value.as_array() {
+        return Ok(list.clone());
+    }
+    Ok(vec![value])
+}
+
+/// Fetch a remote plugin registry (`{"plugins":[...]}` or an array).
+pub fn remote(url: &str) -> Result<Vec<serde_json::Value>, String> {
+    let body = http_get(url)?;
+    registry_entries(&body)
+}
+
+/// Install a manifest from a remote registry by plugin name, or from a direct
+/// manifest URL when `name` is empty and the body is an object.
+pub fn install_remote(url: &str, name: &str) -> Result<serde_json::Value, String> {
+    let body = http_get(url)?;
+    let entries = registry_entries(&body)?;
+    let manifest = if name.is_empty() {
+        entries
+            .into_iter()
+            .next()
+            .ok_or_else(|| "empty registry".to_string())?
+    } else {
+        entries
+            .into_iter()
+            .find(|v| v["name"].as_str() == Some(name))
+            .ok_or_else(|| format!("plugin {name} not found in registry"))?
+    };
+    let install_name = manifest["name"].as_str().unwrap_or(name);
+    install(install_name, &manifest)
 }
