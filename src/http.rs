@@ -2117,6 +2117,9 @@ where
             )
             .await;
         }
+        if path == "/plan/api/retries" {
+            return respond_json(&mut socket, 200, &m7s_plugin_crontab::retry_stats()).await;
+        }
         if path == "/planstream/api/list" {
             return respond_json(&mut socket, 200, &m7s_plugin_crontab::list_streams()).await;
         }
@@ -2261,6 +2264,48 @@ where
                                     &mut socket,
                                     200,
                                     &json!({"code":0,"device":device,"cmd":cmd}),
+                                )
+                                .await
+                            }
+                            Err(e) => {
+                                respond_json(
+                                    &mut socket,
+                                    502,
+                                    &json!({"code":502,"message":e.to_string()}),
+                                )
+                                .await
+                            }
+                        },
+                        None => {
+                            respond_json(
+                                &mut socket,
+                                400,
+                                &json!({"code":400,"message":"gb28181 disabled"}),
+                            )
+                            .await
+                        }
+                    };
+                }
+                "control" if method == "POST" => {
+                    let xml = body["xml"]
+                        .as_str()
+                        .or_else(|| body["body"].as_str())
+                        .unwrap_or("");
+                    if xml.is_empty() {
+                        return respond_json(
+                            &mut socket,
+                            400,
+                            &json!({"code":400,"message":"xml required"}),
+                        )
+                        .await;
+                    }
+                    return match crate::gb_state() {
+                        Some(s) => match s.send_control(device, xml).await {
+                            Ok(()) => {
+                                respond_json(
+                                    &mut socket,
+                                    200,
+                                    &json!({"code":0,"device":device,"action":"control"}),
                                 )
                                 .await
                             }

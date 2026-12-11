@@ -860,7 +860,12 @@ mod bot_tests {
             "hello".to_string(),
         ];
         assert!(start_bot_room(&room, "bot2", msgs, 10));
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        for _ in 0..100 {
+            if chat_history(&room, 10).iter().any(|m| m.text == "hello") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         assert_eq!(members(&room), 1);
         assert_eq!(seats(&room)[1].as_deref(), Some("bot2"));
         assert!(robots(&room) >= 5);

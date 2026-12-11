@@ -2430,6 +2430,14 @@ mod broadcast_tests {
     }
 
     #[test]
+    fn control_xml_wraps_body() {
+        let body =
+            GbState::device_control_body("34020000001320000001", "<Preset><Cmd>Set</Cmd></Preset>");
+        assert!(body.contains("<Preset>"));
+        assert!(body.contains("34020000001320000001"));
+    }
+
+    #[test]
     fn device_control_xml() {
         let body =
             GbState::device_control_body("34020000001320000001", "<RecordCmd>Record</RecordCmd>");

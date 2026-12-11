@@ -317,6 +317,46 @@ mod local_time {
 }
 
 /// Scheduler loop; keeps at most one recording job per plan stream.
+type RetryState = (u32, i64, String);
+type RetryMap = Mutex<HashMap<u64, RetryState>>;
+
+fn retries() -> &'static RetryMap {
+    static RETRIES: std::sync::OnceLock<RetryMap> = std::sync::OnceLock::new();
+    RETRIES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Record a failed recording start for observability/backoff.
+pub fn record_retry(stream_id: u64, error: &str) {
+    let mut map = retries().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = map.entry(stream_id).or_insert((0, 0, String::new()));
+    entry.0 = entry.0.saturating_add(1);
+    entry.1 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64;
+    entry.2 = error.to_string();
+}
+
+/// Clear retry state after a successful start.
+pub fn clear_retry(stream_id: u64) {
+    retries()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&stream_id);
+}
+
+/// Current retry counters.
+pub fn retry_stats() -> serde_json::Value {
+    let map = retries().lock().unwrap_or_else(|e| e.into_inner());
+    let list: Vec<serde_json::Value> = map
+        .iter()
+        .map(|(id, (attempts, last, error))| {
+            serde_json::json!({"streamId": id, "attempts": attempts, "lastAttempt": last, "error": error})
+        })
+        .collect();
+    serde_json::json!({"code":0,"data":{"list":list,"count":list.len()}})
+}
+
 pub async fn scheduler_loop() {
     let mut tick = Every::new(30);
     let mut active: HashMap<u64, u64> = HashMap::new();
@@ -331,6 +371,7 @@ pub async fn scheduler_loop() {
                     && let Some(rec) = &rec
                     && let Some(job) = rec.start(&ps.stream_path, &ps.record_type, &ps.file_path)
                 {
+                    clear_retry(stream_id);
                     active.insert(stream_id, job);
                     log::info!("record plan start {} -> job {job}", ps.stream_path);
                 } else if !should_record
@@ -338,6 +379,9 @@ pub async fn scheduler_loop() {
                 {
                     rec.stop(job);
                     log::info!("record plan stop {} job {job}", ps.stream_path);
+                } else if should_record && !active.contains_key(&stream_id) {
+                    record_retry(stream_id, "start recording failed");
+                    log::warn!("record plan start failed {}", ps.stream_path);
                 }
             }
         }
@@ -396,6 +440,28 @@ mod tests {
             std::env::remove_var("M7S_CRONTAB_FILE");
         }
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn retries_are_counted() {
+        record_retry(77, "no stream");
+        record_retry(77, "no stream");
+        let stats = retry_stats();
+        let entry = stats["data"]["list"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["streamId"] == 77)
+            .unwrap();
+        assert_eq!(entry["attempts"], 2);
+        clear_retry(77);
+        assert!(
+            retry_stats()["data"]["list"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|v| v["streamId"] != 77)
+        );
     }
 
     #[test]

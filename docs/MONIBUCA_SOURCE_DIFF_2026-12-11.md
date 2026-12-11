@@ -32,11 +32,11 @@ m7s-rs 此前只有 `POST /api/login`。本轮新增：
 | 1 | RTMP 推流出口 API | `plugin/rtmp/api.go:11` `PushOut`，`/rtmp/api/push/{streamPath}` | **已实现**：`/rtmp/api/push`、`/rtmp/api/push/list`、`/rtmp/api/push/stop` + RTMP 客户端推流 | ✅ |
 | 2 | MP4 原生封装/目录/片段提取 | `plugin/mp4/`（native muxer/demuxer、catalog、extract、snap） | `/api/record/*` + **V6 `/mp4/api/{list,catalog,start,stop,delete,extract}`**；extract 原生 FLV→fMP4；**demux 原生 fMP4→FLV（音视频轨 + esds ASC）** | ✅ |
 | 3 | 截图水印/批量/按时间查询 | `plugin/snap/api.go:52` `snap()`，watermark、batchSnap、querySnap | `/api/snapshot` 支持 `text=` 位图水印；batch 批量；`/api/snapshot/{history,query,delete}` 按时间/流查询与删除 | ✅ |
-| 4 | 转码 launch/close/list | `plugin/transcode` RPC 与 TransTwin | ✅ /api/transcode` 一次性 FFmpeg 到文件 | S2 |
-| 5 | 录像计划（Crontab plan） | `plugin/crontab`（plan/planstream RPC、DB、重试） | **已实现基础版**：168-bit 计划、`/plan/api/*`、`/planstream/api/*`、30s 调度器、Recorder 回调、**JSON 持久化/启动恢复**；重试 watcher 仍缺 | 🟡 |
+| 4 | 转码 launch/close/list | `plugin/transcode` RPC 与 TransTwin | **已实现**：`/api/transcode` 一次性 FFmpeg 到文件 + 会话 launch/close/list | ✅ |
+| 5 | 录像计划（Crontab plan） | `plugin/crontab`（plan/planstream RPC、DB、重试） | **已实现基础版**：168-bit 计划、`/plan/api/*`、`/planstream/api/*`、30s 调度器、Recorder 回调、JSON 持久化/启动恢复、**失败重试统计 `/plan/api/retries`** | ✅ |
 | 6 | Room 专用 WS 通道 | `plugin/room`：`/{roomId}/{userId}`、`AppName/Size/Private/Verify`、userjoin/leave/msg 广播 | **已实现基础版**：`/room/{room}/{user}`、token、joined/userjoin/msg/userleave、ping/pong、`M7S_ROOM_PASSWORDS`、`M7S_ROOM_SIZE`、`M7S_ROOM_VERIFY_URL` | ✅ |
-| 7 | WebRTC DataChannel/H265/BatchV2 | `plugin/webrtc`：`EnableDC`、H265、`batchv2.go`、DELETE teardown | WHIP/WHEP、H264/Opus、PLI、NACK；无 DC/H265/batch | S1 |
-| 8 | GB28181 高级能力 | 79 RPC：groups、preset/cruise/scan/wiper/auxiliary、talk、download、alarm、SIP TCP/TLS、port bitmap | 注册/Catalog/INVITE/PTZ/回放/录像查询/广播/级联 REGISTER+Catalog+媒体转发/设备下载与转封装；高级设备控制与 SIP/UDP、**SIP/TCP**、**SIP/TLS**（tls.enabled+cert/key）入站 | S1 |
+| 7 | WebRTC DataChannel/H265/BatchV2 | `plugin/webrtc`：`EnableDC`、H265、`batchv2.go`、DELETE teardown | WHIP/WHEP、DC、H265、BatchV2 subscribe/publish/unpublish、DELETE | ✅ |
+| 8 | GB28181 高级能力 | 79 RPC：groups、preset/cruise/scan/wiper/auxiliary、talk、download、alarm、SIP TCP/TLS、port bitmap | 注册/Catalog/INVITE/PTZ/回放/录像查询/广播/级联 REGISTER+Catalog+媒体转发/设备下载与转封装；高级设备控制与 SIP/UDP、**SIP/TCP**、**SIP/TLS** 入站；新增 `/gb28181/api/devices/{id}/control` 通用 DeviceControl XML（preset/cruise/scan/wiper/talk/group）；port bitmap 仍缺 | 🟡 |
 | 9 | ONVIF 设备注册表与 API | `plugin/onvif` 14 个 handler | **已实现 V6 别名基础版**：`/onvif/api/{list,adddevice,deldevice,status,capability,ptzPreset,setPtzPreset,gotoPtzPreset,removePtzPreset,pull,close,ptz}`；Imaging Get/Set + 能力缓存 + 在线状态持久化 + `GetServices` | ✅ |
 | 10 | 插件 ABI/WASM 市场 | `plugin.go` 动态 `.so` + WASM 实验 | `src/dynamic.rs` C ABI + `src/wasm_plugin.rs` + 本地 manifest/SHA-256 校验 + **远程 registry 拉取/安装 + 动态库 SHA-256 校验 + `M7S_PLUGIN_SANDBOX=1` 独立 runner 进程隔离** | ✅ |
 | 11 | 配置系统 4 层合并/Formily | `pkg/config`、插件 config schema | TOML + `M7S_*` 环境变量覆盖 + `/api/config/*` + **`/api/config/schema`（Formily 兼容子集）** | ✅ |
