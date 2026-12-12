@@ -67,7 +67,7 @@ for (const line of lines) {
     r.method = mm;
     results.push(r);
   }
-  const missing = results.every((r) => r.status === 404 && /^not found\b/i.test(r.body.trim()));
+  const missing = results.every((r) => r.status === 404 && (/^not found\b/i.test(r.body.trim()) || /"message":"not found"/.test(r.body)));
   rows.push({id, name, path, urlPath, results, missing});
 }
 const tsv = ['id\tname\tmethod\tpath\tprobe_path\tstatuses\tbodies\tmissing'];

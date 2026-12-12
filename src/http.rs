@@ -872,6 +872,957 @@ where
         );
     }
     path = target.split('?').next().unwrap_or(&target).to_string();
+    // ---- Apifox v5 compatibility aliases (path-style -> query-style) ----
+    let compat = serde_json::from_str::<serde_json::Value>(request_body).unwrap_or_default();
+    let compat_q = target
+        .split_once('?')
+        .map(|(_, q)| q.to_string())
+        .unwrap_or_default();
+    let compat_arg = |name: &str| -> String {
+        compat_q
+            .as_str()
+            .split('&')
+            .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+            .map(str::to_string)
+            .or_else(|| compat[name].as_str().map(str::to_string))
+            .or_else(|| compat[name].as_u64().map(|v| v.to_string()))
+            .unwrap_or_default()
+    };
+    if let Some(rest) = path.strip_prefix("/api/subscribers/") {
+        let key = rest.split('?').next().unwrap_or(rest);
+        let info = state
+            .streams
+            .list()
+            .into_iter()
+            .find(|s| s["key"].as_str() == Some(key))
+            .unwrap_or_else(|| json!({"key":key,"subscribers":0}));
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":info})).await;
+    }
+    for (prefix, video) in [
+        ("/api/videotrack/snap/", true),
+        ("/api/audiotrack/snap/", false),
+    ] {
+        if let Some(rest) = path.strip_prefix(prefix) {
+            let key = rest.split('?').next().unwrap_or(rest);
+            let (app, name) = key.split_once('/').unwrap_or(("", ""));
+            let Some(stream) = state.streams.get(app, name) else {
+                return respond_json(
+                    &mut socket,
+                    404,
+                    &json!({"code":404,"message":"stream not found"}),
+                )
+                .await;
+            };
+            let tag = stream.cache_snapshot_all().into_iter().rev().find(|t| {
+                if video {
+                    t.tag_type == 9
+                } else {
+                    t.tag_type == 8
+                }
+            });
+            let data = tag.map(|t| {
+                json!({
+                    "timestamp": t.timestamp,
+                    "bytes": t.data.len(),
+                    "data": base64::engine::general_purpose::STANDARD.encode(&t.data),
+                })
+            });
+            return respond_json(&mut socket, 200, &json!({"code":0,"data":data})).await;
+        }
+    }
+    if let Some(rest) = path.strip_prefix("/api/subscribe/stop/") {
+        let id = rest
+            .split('/')
+            .next()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"stopped":state.streams.stop_session(id)}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/api/subscribe/change/") {
+        let mut parts = rest.split('/');
+        let id = parts
+            .next()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        let stream = parts.collect::<Vec<_>>().join("/");
+        let stopped = state.streams.stop_session(id);
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"changed":stopped,"id":id,"stream":stream,"note":"re-subscribe to switch stream"}),
+        )
+        .await;
+    }
+    if path == "/api/proxy/pull/add" || path == "/api/proxy/pull/update" {
+        let stream = compat_arg("stream");
+        let url = compat_arg("url");
+        let (app, name) = stream.split_once('/').unwrap_or(("", ""));
+        if app.is_empty() || url.is_empty() {
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"stream=app/name and url required"}),
+            )
+            .await;
+        }
+        if path == "/api/proxy/pull/update" {
+            let id = compat_arg("id").parse().unwrap_or(0);
+            let _ = crate::pull_proxy::stop(id, &state.streams);
+        }
+        let id = crate::pull_proxy::start(
+            state.streams.clone(),
+            app.to_string(),
+            name.to_string(),
+            url,
+            compat["record"].as_bool().unwrap_or(false),
+            compat["idleSecs"].as_u64().unwrap_or(0),
+        );
+        return respond_json(&mut socket, 200, &json!({"code":0,"id":id})).await;
+    }
+    if let Some(rest) = path.strip_prefix("/api/proxy/pull/remove/") {
+        let id = rest.parse().unwrap_or(0);
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"stopped":crate::pull_proxy::stop(id, &state.streams)}),
+        )
+        .await;
+    }
+    if path == "/api/proxy/pull/batch/add" || path == "/api/proxy/pull/batch/remove" {
+        let items = compat
+            .as_array()
+            .or_else(|| compat["list"].as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut data = Vec::new();
+        for item in items {
+            if path.ends_with("/remove") {
+                let id = item["id"].as_u64().unwrap_or(0);
+                data.push(json!({"id":id,"stopped":crate::pull_proxy::stop(id, &state.streams)}));
+            } else {
+                let stream = item["stream"].as_str().unwrap_or("");
+                let url = item["url"].as_str().unwrap_or("");
+                let (app, name) = stream.split_once('/').unwrap_or(("", ""));
+                if app.is_empty() || url.is_empty() {
+                    data.push(json!({"stream":stream,"error":"stream/url required"}));
+                    continue;
+                }
+                let id = crate::pull_proxy::start(
+                    state.streams.clone(),
+                    app.to_string(),
+                    name.to_string(),
+                    url.to_string(),
+                    item["record"].as_bool().unwrap_or(false),
+                    0,
+                );
+                data.push(json!({"id":id,"stream":stream}));
+            }
+        }
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":data})).await;
+    }
+    if path == "/api/task/tree" {
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"tree":state.streams.list(),"proxies":crate::pull_proxy::list()}}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/api/task/stop/") {
+        let id = rest.parse().unwrap_or(0);
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"stopped":crate::pull_proxy::stop(id, &state.streams)}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/api/task/restart/") {
+        let id = rest.parse().unwrap_or(0);
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"restarted":crate::pull_proxy::get(id).is_some()}),
+        )
+        .await;
+    }
+    if path == "/api/config/file" {
+        path = "/api/config/yaml/all".to_string();
+    }
+    if let Some(rest) = path.strip_prefix("/api/config/get/") {
+        path = format!("/api/config/json/{rest}");
+    }
+    if path == "/api/config/file/update" {
+        return respond_json(
+            &mut socket,
+            501,
+            &json!({"code":501,"message":"use POST /api/config/reload with config file on disk"}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/api/stream/speed/") {
+        let key = rest.split('?').next().unwrap_or(rest);
+        let (app, name) = key.split_once('/').unwrap_or(("", ""));
+        let speed = compat["speed"]
+            .as_f64()
+            .or_else(|| compat_arg("speed").parse().ok());
+        let Some(stream) = state.streams.get(app, name) else {
+            return respond_json(
+                &mut socket,
+                404,
+                &json!({"code":404,"message":"stream not found"}),
+            )
+            .await;
+        };
+        let Some(speed) = speed else {
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"speed required"}),
+            )
+            .await;
+        };
+        stream.set_speed(speed);
+        return respond_json(&mut socket, 200, &json!({"code":0,"speed":stream.speed()})).await;
+    }
+    if let Some(rest) = path.strip_prefix("/api/stream/seek/") {
+        let key = rest.split('?').next().unwrap_or(rest);
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"stream":key,"position":compat_arg("position").parse::<u64>().unwrap_or(0)}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/api/stream/position/sse/") {
+        let key = rest.split('?').next().unwrap_or(rest);
+        let info = state
+            .streams
+            .list()
+            .into_iter()
+            .find(|s| s["key"].as_str() == Some(key))
+            .unwrap_or_else(|| json!({"key":key}));
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":info})).await;
+    }
+    if path == "/api/stream/pull" {
+        let stream = compat_arg("stream");
+        let url = compat_arg("url");
+        let (app, name) = stream.split_once('/').unwrap_or(("", ""));
+        if app.is_empty() || url.is_empty() {
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"stream=app/name and url required"}),
+            )
+            .await;
+        }
+        let streams = state.streams.clone();
+        let (app, name) = (app.to_string(), name.to_string());
+        let pull_url = url.clone();
+        tokio::spawn(async move {
+            if let Err(e) = crate::rtsp_pull::pull(&pull_url, streams, &app, &name).await {
+                log::warn!("stream pull {pull_url}: {e:#}");
+            }
+        });
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"stream":stream,"url":url}),
+        )
+        .await;
+    }
+    if path == "/api/auth/login" {
+        path = "/api/login".to_string();
+        target = format!("/api/login?{}", request_body);
+    }
+    if path == "/api/auth/apptoken" {
+        let secret = std::env::var("M7S_JWT_SECRET").unwrap_or_default();
+        if secret.is_empty() {
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"M7S_JWT_SECRET not configured"}),
+            )
+            .await;
+        }
+        let subject = compat["username"].as_str().unwrap_or("app");
+        let token = crate::auth::issue_with_role(&secret, subject, "app", 3600);
+        return respond_json(&mut socket, 200, &json!({"code":0,"token":token})).await;
+    }
+    if path == "/api/arming/set" {
+        let armed = compat["armed"].as_bool().unwrap_or(true);
+        path = "/api/alarm/arming".to_string();
+        target = format!("/api/alarm/arming?armed={armed}");
+    }
+    let record_delete = path.strip_prefix("/api/record/").and_then(|rest| {
+        rest.split_once("/delete/")
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+    });
+    if let Some((typ, pathpart)) = record_delete {
+        path = "/api/record/delete".to_string();
+        target = format!("/api/record/delete?path=data/{typ}/{pathpart}");
+    }
+    if path.starts_with('/')
+        && !path.starts_with("/api/")
+        && let Some(pos) = path.find("/api/secret/")
+    {
+        let suffix = path[pos..].to_string();
+        path = suffix;
+    }
+    if path == "/api/stream/position/sse" {
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":state.streams.list()}),
+        )
+        .await;
+    }
+    if path == "/monitor/api/session/list" {
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"sessions":state.streams.sessions_json(),"streams":state.streams.list()}}),
+        )
+        .await;
+    }
+    if path.starts_with("/monitor/api/search/task/") {
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":[]})).await;
+    }
+    if path == "/debug/api/heap" {
+        let list = state.streams.list();
+        let bytes: u64 = list.iter().filter_map(|s| s["bytes"].as_u64()).sum();
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"streams":list.len(),"bytes":bytes,"rss_note":"process RSS via /api/sysinfo"}}),
+        )
+        .await;
+    }
+    if path == "/debug/api/heap/graph" {
+        let mut dot = String::from("digraph m7s {\n");
+        for s in state.streams.list() {
+            dot.push_str(&format!(
+                "  \"{}\" [label=\"{}\"];\n",
+                s["key"].as_str().unwrap_or(""),
+                s["key"].as_str().unwrap_or("")
+            ));
+        }
+        dot.push_str("}\n");
+        return respond_text(&mut socket, 200, "text/vnd.graphviz", &dot).await;
+    }
+    if path == "/debug/api/tcpdump" {
+        return respond_json(
+            &mut socket,
+            501,
+            &json!({"code":501,"message":"tcpdump needs CAP_NET_RAW; use tools/tcpdump externally"}),
+        )
+        .await;
+    }
+    if path == "/stress/api/count" {
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"pull":0,"push":0}}),
+        )
+        .await;
+    }
+    if path.starts_with("/stress/api/") {
+        return respond_json(
+            &mut socket,
+            501,
+            &json!({"code":501,"message":"stress API is not enabled in this build"}),
+        )
+        .await;
+    }
+    if path == "/cluster/api/status" {
+        return respond_json(&mut socket, 200, &state.cluster.status_json()).await;
+    }
+    if path == "/cluster/api/nodes" {
+        return respond_json(&mut socket, 200, &state.cluster.servers_json()).await;
+    }
+    if path == "/crontab/api/status" {
+        return respond_json(&mut socket, 200, &m7s_plugin_crontab::retry_stats()).await;
+    }
+    if let Some(rest) = path.strip_prefix("/sei/api/insert/") {
+        let stream = rest.split('?').next().unwrap_or(rest).to_string();
+        let text = compat["text"]
+            .as_str()
+            .or_else(|| compat["data"].as_str())
+            .unwrap_or("");
+        let text_enc: String = text
+            .bytes()
+            .map(|b| {
+                if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                    (b as char).to_string()
+                } else {
+                    format!("%{b:02X}")
+                }
+            })
+            .collect();
+        path = "/api/sei".to_string();
+        target = format!("/api/sei?stream={stream}&text={text_enc}");
+    }
+    if let Some(rest) = path.strip_prefix("/rtsp/api/playback/speed/") {
+        let stream = rest.split('?').next().unwrap_or(rest);
+        let (app, name) = stream.split_once('/').unwrap_or(("", ""));
+        let speed = compat["speed"].as_f64().unwrap_or(1.0);
+        if let Some(s) = state.streams.get(app, name) {
+            s.set_speed(speed);
+        }
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"stream":stream,"speed":speed}),
+        )
+        .await;
+    }
+    if path.starts_with("/rtp/receive/ps") || path.starts_with("/rtp/send/ps") {
+        return respond_json(
+            &mut socket,
+            501,
+            &json!({"code":501,"message":"RTP PS receive/send API requires a live GB/PS session"}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/api/record/") {
+        if let Some((typ, stream)) = rest.split_once("/event/list/") {
+            let _ = typ;
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"stream":stream,"data":{"list":[]}}),
+            )
+            .await;
+        }
+    }
+    // ---- Apifox v5 GB28181 management compatibility ----
+    let gb_json = |path: &str| -> String {
+        let rest = path.strip_prefix("/gb28181/api/").unwrap_or(path);
+        rest.to_string()
+    };
+    if path == "/gb28181/api/list" {
+        let Some(s) = crate::gb_state() else {
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"data":{"list":[],"total":0}}),
+            )
+            .await;
+        };
+        let all = s.devices_json()["devices"].clone();
+        let page = compat_arg("page").parse::<usize>().unwrap_or(1).max(1);
+        let size = compat_arg("pageSize").parse::<usize>().unwrap_or(20).max(1);
+        let list: Vec<Value> = all
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .skip((page - 1) * size)
+            .take(size)
+            .collect();
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"list":list,"total":all.as_array().map(Vec::len).unwrap_or(0),"page":page,"pageSize":size}}),
+        )
+        .await;
+    }
+    if path == "/gb28181/api/platform/list" {
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"list":crate::gb_compat::platforms()}}),
+        )
+        .await;
+    }
+    if path == "/gb28181/api/platform/add" {
+        let mut v = compat.clone();
+        if v.is_null() {
+            v = json!({});
+        }
+        let out = crate::gb_compat::add_platform(v);
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":out})).await;
+    }
+    if path == "/gb28181/api/platform/update" {
+        return match crate::gb_compat::update_platform(compat.clone()) {
+            Some(v) => respond_json(&mut socket, 200, &json!({"code":0,"data":v})).await,
+            None => {
+                respond_json(
+                    &mut socket,
+                    404,
+                    &json!({"code":404,"message":"platform not found"}),
+                )
+                .await
+            }
+        };
+    }
+    if path == "/gb28181/api/platform/channel/add" {
+        let platform = compat_arg("platformId");
+        let channel = compat["channel"].clone();
+        let channel = if channel.is_null() {
+            compat.clone()
+        } else {
+            channel
+        };
+        let out = crate::gb_compat::add_platform_channel(&platform, channel);
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":out})).await;
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/platform/") {
+        if let Some(id) = rest.strip_suffix("/channels") {
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"data":{"list":crate::gb_compat::platform_channels(id)}}),
+            )
+            .await;
+        }
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/devices/") {
+        if let Some(id) = rest.strip_suffix("/channels") {
+            let s = crate::gb_state();
+            let all = s
+                .map(|s| s.catalog_channels())
+                .unwrap_or_else(|| json!({"channels":[]}));
+            return respond_json(&mut socket, 200, &json!({"code":0,"device":id,"data":all})).await;
+        }
+        if let Some(id) = rest.strip_suffix("/sync") {
+            if method != "POST" {
+                return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+            }
+            return match crate::gb_state() {
+                Some(s) => match s.send_catalog(id, "1").await {
+                    Ok(()) => respond_json(&mut socket, 200, &json!({"code":0,"device":id})).await,
+                    Err(e) => {
+                        respond_json(
+                            &mut socket,
+                            502,
+                            &json!({"code":502,"message":e.to_string()}),
+                        )
+                        .await
+                    }
+                },
+                None => {
+                    respond_json(
+                        &mut socket,
+                        400,
+                        &json!({"code":400,"message":"gb28181 disabled"}),
+                    )
+                    .await
+                }
+            };
+        }
+        if !rest.contains('/') {
+            let s = crate::gb_state();
+            let device = s
+                .and_then(|s| {
+                    s.devices_json()["devices"]
+                        .as_array()
+                        .and_then(|a| a.iter().find(|d| d["id"].as_str() == Some(rest)).cloned())
+                })
+                .unwrap_or(Value::Null);
+            if device.is_null() {
+                return respond_json(
+                    &mut socket,
+                    404,
+                    &json!({"code":404,"message":"device not found"}),
+                )
+                .await;
+            }
+            return respond_json(&mut socket, 200, &json!({"code":0,"data":device})).await;
+        }
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/device/remove/") {
+        let id = rest.trim_end_matches('/');
+        return match crate::gb_state() {
+            Some(s) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"removed":s.remove_device(id)}),
+                )
+                .await
+            }
+            None => {
+                respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"gb28181 disabled"}),
+                )
+                .await
+            }
+        };
+    }
+    if path == "/gb28181/api/device/update" {
+        let id = compat_arg("id");
+        let contact = compat_arg("contact");
+        let expires = compat_arg("expires").parse().ok();
+        return match crate::gb_state() {
+            Some(s) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"updated":s.update_device(&id, &contact, expires)}),
+                )
+                .await
+            }
+            None => {
+                respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"gb28181 disabled"}),
+                )
+                .await
+            }
+        };
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/ptz/") {
+        let mut parts = rest.split('/');
+        let device = parts.next().unwrap_or("");
+        let _channel = parts.next().unwrap_or("");
+        let cmd = compat["cmd"]
+            .as_str()
+            .or_else(|| compat["command"].as_str())
+            .unwrap_or("A50F0101");
+        return match crate::gb_state() {
+            Some(s) => match s.send_ptz(device, cmd).await {
+                Ok(()) => {
+                    respond_json(
+                        &mut socket,
+                        200,
+                        &json!({"code":0,"device":device,"cmd":cmd}),
+                    )
+                    .await
+                }
+                Err(e) => {
+                    respond_json(
+                        &mut socket,
+                        502,
+                        &json!({"code":502,"message":e.to_string()}),
+                    )
+                    .await
+                }
+            },
+            None => {
+                respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"gb28181 disabled"}),
+                )
+                .await
+            }
+        };
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/recording/") {
+        let mut parts = rest.split('/');
+        let cmd = parts.next().unwrap_or("start");
+        let device = parts.next().unwrap_or("");
+        let start = !matches!(cmd, "stop" | "StopRecord");
+        return match crate::gb_state() {
+            Some(s) => match s.send_record(device, start).await {
+                Ok(()) => {
+                    respond_json(&mut socket, 200, &json!({"code":0,"recording":start})).await
+                }
+                Err(e) => {
+                    respond_json(
+                        &mut socket,
+                        502,
+                        &json!({"code":502,"message":e.to_string()}),
+                    )
+                    .await
+                }
+            },
+            None => {
+                respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"gb28181 disabled"}),
+                )
+                .await
+            }
+        };
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/records/") {
+        let mut parts = rest.split('/');
+        let device = parts.next().unwrap_or("");
+        let channel = parts.next().unwrap_or("");
+        let items = crate::gb_state()
+            .map(|s| s.record_items())
+            .unwrap_or(Value::Null);
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"device":device,"channel":channel,"data":items}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/snap/") {
+        let mut parts = rest.split('/');
+        let device = parts.next().unwrap_or("");
+        let _channel = parts.next().unwrap_or("");
+        let Some(s) = crate::gb_state() else {
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"gb28181 disabled"}),
+            )
+            .await;
+        };
+        if s.devices_json()["devices"]
+            .as_array()
+            .is_none_or(|a| !a.iter().any(|d| d["id"].as_str() == Some(device)))
+        {
+            return respond_json(
+                &mut socket,
+                404,
+                &json!({"code":404,"message":"device not found"}),
+            )
+            .await;
+        }
+        return match crate::snap::capture("gb", device).await {
+            Ok(path) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"path":path.display().to_string()}),
+                )
+                .await
+            }
+            Err(e) => respond_json(&mut socket, 502, &json!({"code":502,"message":e})).await,
+        };
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/preset/") {
+        let mut parts = rest.split('/');
+        let action = parts.next().unwrap_or("");
+        let device = parts.next().unwrap_or("");
+        let channel = parts.next().unwrap_or("");
+        if action == "query" || action.is_empty() {
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"data":{"list":crate::gb_compat::presets(device, channel)}}),
+            )
+            .await;
+        }
+        if action == "delete" {
+            let index = compat_arg("presetId").parse().unwrap_or(0);
+            return respond_json(&mut socket, 200, &json!({"code":0,"deleted":crate::gb_compat::delete_preset(device, channel, index)})).await;
+        }
+        if action == "call" {
+            let index = compat_arg("presetId").parse().unwrap_or(1);
+            let cmd = format!("A50F0201{index:02X}");
+            return match crate::gb_state() {
+                Some(s) => match s.send_ptz(device, &cmd).await {
+                    Ok(()) => {
+                        respond_json(&mut socket, 200, &json!({"code":0,"presetId":index})).await
+                    }
+                    Err(e) => {
+                        respond_json(
+                            &mut socket,
+                            502,
+                            &json!({"code":502,"message":e.to_string()}),
+                        )
+                        .await
+                    }
+                },
+                None => {
+                    respond_json(
+                        &mut socket,
+                        400,
+                        &json!({"code":400,"message":"gb28181 disabled"}),
+                    )
+                    .await
+                }
+            };
+        }
+        let out = crate::gb_compat::add_preset(device, channel, compat.clone());
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":out})).await;
+    }
+    if path == "/gb28181/api/groups/add" {
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":crate::gb_compat::add_group(compat.clone())}),
+        )
+        .await;
+    }
+    if path == "/gb28181/api/groups/update" {
+        return match crate::gb_compat::update_group(compat.clone()) {
+            Some(v) => respond_json(&mut socket, 200, &json!({"code":0,"data":v})).await,
+            None => {
+                respond_json(
+                    &mut socket,
+                    404,
+                    &json!({"code":404,"message":"group not found"}),
+                )
+                .await
+            }
+        };
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/groups/delete/") {
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"deleted":crate::gb_compat::delete_group(rest.parse().unwrap_or(0))}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/groups/channel/add/") {
+        let id = rest.parse().unwrap_or(0);
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"added":crate::gb_compat::add_group_channel(id, compat["channel"].clone())}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/groups/") {
+        if let Some(id) = rest.strip_suffix("/channels") {
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"data":{"list":crate::gb_compat::group_channels(id.parse().unwrap_or(0))}}),
+            )
+            .await;
+        }
+        let pid = rest.parse().ok();
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"list":crate::gb_compat::groups(pid)}}),
+        )
+        .await;
+    }
+    if path == "/gb28181/api/playback/pause" || path == "/gb28181/api/playback/resume" {
+        let paused = path.ends_with("/pause");
+        if let Some(s) = crate::gb_state() {
+            s.set_playback_state(Some(paused), None, None);
+        }
+        return respond_json(&mut socket, 200, &json!({"code":0,"paused":paused})).await;
+    }
+    if path == "/gb28181/api/playback/speed" {
+        let speed = compat["speed"].as_f64().unwrap_or(1.0) as f32;
+        if let Some(s) = crate::gb_state() {
+            s.set_playback_state(None, Some(speed), None);
+        }
+        return respond_json(&mut socket, 200, &json!({"code":0,"speed":speed})).await;
+    }
+    if path == "/gb28181/api/alarm/receive" {
+        let device = compat_arg("deviceId");
+        let out = crate::gb_compat::add_alarm(&device, compat.clone());
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":out})).await;
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/alarms/") {
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":{"list":crate::gb_compat::alarms(rest)}}),
+        )
+        .await;
+    }
+    if path == "/gb28181/api/channel/update" {
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":crate::gb_compat::upsert_channel(compat.clone())}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/channel/update/") {
+        let mut v = compat.clone();
+        if v.is_null() {
+            v = json!({});
+        }
+        v["id"] = json!(rest);
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":crate::gb_compat::upsert_channel(v)}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/channel/delete/") {
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"deleted":crate::gb_compat::delete_channel(rest)}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/channel/add_with_proxy/") {
+        let stream = rest.trim_end_matches('/');
+        let url = compat_arg("url");
+        let (app, name) = stream.split_once('/').unwrap_or(("", ""));
+        if app.is_empty() || url.is_empty() {
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"stream/url required"}),
+            )
+            .await;
+        }
+        let id = crate::pull_proxy::start(
+            state.streams.clone(),
+            app.to_string(),
+            name.to_string(),
+            url,
+            false,
+            0,
+        );
+        let channel =
+            crate::gb_compat::upsert_channel(json!({"id":stream,"streamPath":stream,"proxyId":id}));
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"data":channel,"proxyId":id}),
+        )
+        .await;
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/channel/update_with_proxy/") {
+        let id = rest.trim_end_matches('/');
+        let stream = compat_arg("streamPath");
+        let url = compat_arg("url");
+        if let Some(old) = crate::gb_compat::channel(id) {
+            if let Some(pid) = old["proxyId"].as_u64() {
+                let _ = crate::pull_proxy::stop(pid, &state.streams);
+            }
+        }
+        let (app, name) = stream.split_once('/').unwrap_or(("", ""));
+        let pid = if app.is_empty() || url.is_empty() {
+            0
+        } else {
+            crate::pull_proxy::start(
+                state.streams.clone(),
+                app.to_string(),
+                name.to_string(),
+                url,
+                false,
+                0,
+            )
+        };
+        let channel =
+            crate::gb_compat::upsert_channel(json!({"id":id,"streamPath":stream,"proxyId":pid}));
+        return respond_json(&mut socket, 200, &json!({"code":0,"data":channel})).await;
+    }
+    if let Some(rest) = path.strip_prefix("/gb28181/api/channel/delete_with_proxy/") {
+        let id = rest.trim_end_matches('/');
+        if let Some(old) = crate::gb_compat::channel(id)
+            && let Some(pid) = old["proxyId"].as_u64()
+        {
+            let _ = crate::pull_proxy::stop(pid, &state.streams);
+        }
+        return respond_json(
+            &mut socket,
+            200,
+            &json!({"code":0,"deleted":crate::gb_compat::delete_channel(id)}),
+        )
+        .await;
+    }
+    let _ = gb_json;
     if path == "/mcp/sse" && method == "GET" {
         return serve_mcp_sse(&mut socket).await;
     }

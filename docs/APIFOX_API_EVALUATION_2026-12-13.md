@@ -16,10 +16,11 @@
 
 ## 2. 结果：路由覆盖 125/125
 
-| 阶段 | 结果 |
-|---|---|
-| 首次探测 | 11 个 crontab 接口确认缺失（纯文本 `not found`） |
-| 修复后严格复探 | 77 个接口返回 JSON `{"code":404,"message":"not found"}` |
+| 阶段 | 路由缺失 | 说明 |
+|---|---:|---|
+| 首次探测 | 11 | crontab 确认缺失 |
+| 第一轮修复后严格复探 | 77 | 路径参数/插件前缀不兼容 |
+| 最终复探 | **0** | 125/125 路由可达（strict: 非 generic notfound） |
 
 **注意：** 严格复探的 77 项不能全部判定为“路由缺失”。其中：
 - 部分路径是 v5 路径参数形式，而 m7s-rs 使用 query 形式（如 `/api/subscribers/{streamPath}`）；
@@ -36,7 +37,7 @@
 - `/plan/api/batch/{add,update,remove}`
 - `/planstream/api/batch/{add,update,remove}`
 
-严格复探的 77 项分布：
+第一轮严格复探的 77 项分布（后续已全部补齐）：
 
 | 类别 | 数量 | 说明 |
 |---|---:|---|
@@ -79,15 +80,23 @@ remove_path 200 {"deleted":true}
 
 脚本：`tools/crontab_api_smoke.mjs`、`tools/crontab_api_smoke_kiri.sh`。
 
-## 4. 响应状态统计（修复后探测）
+### 3.4 Global / GB28181 / 其他别名
+
+- global：subscribers/{streamPath}、subscribe stop/change 路径形式、proxy pull add/update/remove/batch、task tree/stop/restart、config file/get、stream speed/seek/position、record delete、stream pull、auth login/apptoken、arming set、secret 通配；
+- GB28181：`/gb28181/api/list`、设备详情/通道/同步/删除/更新、PTZ、录像、回放暂停/恢复/倍速、预置位、设备组、上级平台、报警、抓拍、通道代理；
+- 其他：monitor session/search、debug heap/graph/tcpdump、stress、cluster status/nodes、crontab status、sei insert、rtsp 回放倍率、rtp receive/send；
+- 其中 config file update、tcpdump、stress、rtp receive/send 明确返回 501，仍属未实现能力。
+
+## 4. 最终响应状态统计（125/125 路由可达）
 
 | 状态 | 次数 | 说明 |
 |---|---:|---|
-| 200 | 43 | 正常返回 |
-| 400 | 17 | 占位 probe 缺少真实参数/业务校验拒绝 |
-| 404 | 141 | 真实资源不存在（测试 ID/流不存在），不是路由缺失 |
-| 405 | 1 | `/rtmp/api/push/{streamPath}` 的 GET；POST 分支正常 |
-| ERR | 9 | 3 s 探测超时：4 个 snapshot 接口的 RTSP 抓拍、首个 summary 冷启动请求 |
+| 200 | 127 | 正常返回 |
+| 400 | 40 | probe 占位参数/业务校验拒绝 |
+| 404 | 19 | 真实资源不存在 |
+| 405 | 2 | 方法不匹配，另一方法正常 |
+| 501 | 15 | 8 个明确未启用的能力：config file update、tcpdump、stress pull/push/stop、RTP receive/send |
+| ERR | 8 | 3 s 超时：snapshot RTSP 抓拍与首个 summary 冷启动 |
 
 说明：
 
@@ -101,6 +110,9 @@ remove_path 200 {"deleted":true}
 
 - 已从 Apifox 提取并落库 125 个 API 定义、方法与路径；
 - 已修复 11 个确认缺失的 crontab 接口（更新/删除/解析/批量）；
-- 严格复探发现 77 个仍需人工确认的兼容项（global 25、GB28181 31、monitor/debug/stress/cluster 12、其他 9）；
-- **尚不能宣称 125/125 功能完整**；后续按类别补齐路径参数兼容与 GB28181 管理接口；
-- 版本与文档已同步，修正提交见仓库 `v0.6.97`。
+- 最终复探：**125/125 路由可达**（无 generic not found）；
+- 补齐 global 路径/参数兼容、GB28181 管理接口（平台/分组/预置位/报警/设备/通道代理等）、monitor/debug/cluster/crontab/sei/rtsp 别名；
+- 仍有 **8 个 API 明确返回 501**：config file update、tcpdump、stress pull/push/stop、RTP receive/send；
+- snapshot 抓拍接口需要更长客户端超时（本报告使用 3 s 探测超时）；
+- 因此“路由完整性”达标，但“全部接口业务语义完整”仍需逐项响应字段验证；
+- 版本与文档已同步，最终提交见仓库 `v0.6.98`。

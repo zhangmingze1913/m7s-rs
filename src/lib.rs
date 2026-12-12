@@ -12,6 +12,7 @@ pub mod events;
 pub mod flv;
 pub mod fmp4;
 pub mod gb28181;
+pub mod gb_compat;
 pub mod grpc;
 pub mod hls;
 pub mod http;

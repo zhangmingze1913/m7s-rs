@@ -730,6 +730,31 @@ impl GbState {
         json!({"count": items.len(), "items": items})
     }
 
+    /// Remove a registered device (Apifox device management).
+    pub fn remove_device(&self, id: &str) -> bool {
+        self.devices
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id)
+            .is_some()
+    }
+
+    /// Update a device contact/expiry (Apifox device management).
+    pub fn update_device(&self, id: &str, contact: &str, expires_secs: Option<u64>) -> bool {
+        let mut devices = self.devices.write().unwrap_or_else(|e| e.into_inner());
+        let Some(device) = devices.get_mut(id) else {
+            return false;
+        };
+        if !contact.is_empty() {
+            device.contact = contact.to_string();
+        }
+        if let Some(secs) = expires_secs {
+            device.expires_ms = now_ms() + (secs as i64) * 1000;
+        }
+        device.last_seen_ms = now_ms();
+        true
+    }
+
     pub fn device_count(&self) -> usize {
         self.devices.read().unwrap_or_else(|e| e.into_inner()).len()
     }
