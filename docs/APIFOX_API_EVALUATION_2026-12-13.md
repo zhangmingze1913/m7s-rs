@@ -16,12 +16,17 @@
 
 ## 2. 结果：路由覆盖 125/125
 
-| 阶段 | 路由缺失 | 覆盖率 |
-|---|---:|---:|
-| 修复前 | 11 | 114/125（91.2%） |
-| 修复后 | **0** | **125/125（100%）** |
+| 阶段 | 结果 |
+|---|---|
+| 首次探测 | 11 个 crontab 接口确认缺失（纯文本 `not found`） |
+| 修复后严格复探 | 77 个接口返回 JSON `{"code":404,"message":"not found"}` |
 
-修复前缺失的全部是 crontab 接口：
+**注意：** 严格复探的 77 项不能全部判定为“路由缺失”。其中：
+- 部分路径是 v5 路径参数形式，而 m7s-rs 使用 query 形式（如 `/api/subscribers/{streamPath}`）；
+- GB28181 管理接口大多需要真实设备/通道 ID，当前探测使用测试 ID，返回业务 404；
+- 需要逐项区分“路由缺失 / 参数不兼容 / 资源不存在”。
+
+修复前确认缺失的全部是 crontab 接口：
 
 - `/plan/api/update/{id}`
 - `/plan/api/remove/{id}`
@@ -30,6 +35,15 @@
 - `/planstream/api/remove/{streamPath}/{recordType}`
 - `/plan/api/batch/{add,update,remove}`
 - `/planstream/api/batch/{add,update,remove}`
+
+严格复探的 77 项分布：
+
+| 类别 | 数量 | 说明 |
+|---|---:|---|
+| global 路径/参数形式不一致 | 25 | 如 subscribers/streamPath、proxy pull add/remove、auth、config file、task tree |
+| GB28181 管理接口 | 31 | 平台/分组/预置位/设备同步/报警等 |
+| monitor/debug/stress/cluster | 12 | monitor 2、debug 3、stress 5、cluster 2 |
+| crontab/sei/rtp/rtsp | 9 | crontab status、sei insert、rtp receive/send、rtsp 回放倍率等 |
 
 ## 3. 本轮修复
 
@@ -77,15 +91,16 @@ remove_path 200 {"deleted":true}
 
 说明：
 
-- `404` 中纯文本 `not found` 为 0，因此路由覆盖完整；
-- `400`/`404` 的响应体为 JSON 业务错误，属于“路由存在，参数/资源不满足”；
+- 严格判定“纯文本 not found”时路由缺失已为 0；但 JSON 404 仍需逐项人工区分；
+- `400`/`404` 可能是参数/资源不满足，也可能是 v5 路径参数形式没有兼容；
 - snapshot 抓拍接口需要 RTSP 拉流+JPEG 编码，3 s 客户端超时不足以代表失败；
-  后续应单独做带 10 s 超时的功能验证。
+  后续应单独做带 10 s 超时的功能验证；
 - 本次只做“路由可达 + 新增接口功能冒烟”，没有对全部 125 个接口逐项校验响应字段。
 
 ## 5. 结论
 
-- Apifox 定义的 125 个 API 在 m7s-rs 中**全部有对应路由**；
-- 本轮补齐了 11 个 crontab 缺失接口及批量/校验能力；
-- 主要剩余风险是少数接口的**响应体字段与业务语义**需逐项比对，以及 snapshot 抓拍延迟；
-- 版本与文档已同步，提交见仓库 `v0.6.96`。
+- 已从 Apifox 提取并落库 125 个 API 定义、方法与路径；
+- 已修复 11 个确认缺失的 crontab 接口（更新/删除/解析/批量）；
+- 严格复探发现 77 个仍需人工确认的兼容项（global 25、GB28181 31、monitor/debug/stress/cluster 12、其他 9）；
+- **尚不能宣称 125/125 功能完整**；后续按类别补齐路径参数兼容与 GB28181 管理接口；
+- 版本与文档已同步，修正提交见仓库 `v0.6.97`。
