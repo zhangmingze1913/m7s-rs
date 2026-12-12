@@ -276,6 +276,88 @@ pub fn delete_stream(id: u64) -> bool {
     removed
 }
 
+/// Update a plan-stream binding in place.
+pub fn update_stream(
+    id: u64,
+    plan_id: Option<u64>,
+    stream_path: Option<&str>,
+    record_type: Option<&str>,
+    file_path: Option<&str>,
+    enable: Option<bool>,
+) -> Result<Value, String> {
+    if let Some(record_type) = record_type
+        && !matches!(record_type, "mp4" | "fmp4" | "flv" | "hls")
+    {
+        return Err("record_type must be mp4, fmp4, flv or hls".to_string());
+    }
+    let mut s = store().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(plan_id) = plan_id
+        && !s.plans.contains_key(&plan_id)
+    {
+        return Err("plan not found".to_string());
+    }
+    let Some(ps) = s.streams.get_mut(&id) else {
+        return Err("plan stream not found".to_string());
+    };
+    if let Some(plan_id) = plan_id {
+        ps.plan_id = plan_id;
+    }
+    if let Some(stream_path) = stream_path {
+        if !stream_path.contains('/') {
+            return Err("stream_path must be app/name".to_string());
+        }
+        ps.stream_path = stream_path.to_string();
+    }
+    if let Some(record_type) = record_type {
+        ps.record_type = record_type.to_string();
+    }
+    if let Some(file_path) = file_path {
+        ps.file_path = file_path.to_string();
+    }
+    if let Some(enable) = enable {
+        ps.enable = enable;
+    }
+    let value = serde_json::to_value(&*ps).unwrap_or_default();
+    drop(s);
+    persist();
+    Ok(value)
+}
+
+/// Delete a binding by `streamPath` + `recordType`.
+pub fn delete_stream_by_path(stream_path: &str, record_type: &str) -> bool {
+    let mut s = store().lock().unwrap_or_else(|e| e.into_inner());
+    let id = s
+        .streams
+        .iter()
+        .find(|(_, ps)| ps.stream_path == stream_path && ps.record_type == record_type)
+        .map(|(id, _)| *id);
+    let removed = id.is_some_and(|id| s.streams.remove(&id).is_some());
+    drop(s);
+    persist();
+    removed
+}
+
+/// Validate a plan string and report the next enabled slot.
+pub fn validate_plan(plan: &str) -> Result<Value, String> {
+    let plan = normalize_plan(plan)?;
+    let now = local_time::now();
+    let weekday = now.weekday;
+    let hour = now.hour;
+    let mut next = None;
+    for step in 0..168u32 {
+        let slot = (weekday * 24 + hour + step) % 168;
+        if plan.as_bytes().get(slot as usize) == Some(&b'1') {
+            next = Some(step);
+            break;
+        }
+    }
+    Ok(json!({
+        "valid": true,
+        "length": plan.len(),
+        "nextInHours": next,
+        "activeNow": active_now(&plan, weekday, hour),
+    }))
+}
 /// One scheduler decision: `(plan_stream_id, active)`.
 fn decisions(now: local_time::LocalTime) -> Vec<(u64, bool, PlanStream)> {
     let s = store().lock().unwrap_or_else(|e| e.into_inner());
@@ -440,6 +522,30 @@ mod tests {
             std::env::remove_var("M7S_CRONTAB_FILE");
         }
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn update_stream_and_validate_plan() {
+        let plan = "1".repeat(168);
+        let p = add_plan("apifox-update-plan", &plan, true).unwrap();
+        let plan_id = p["id"].as_u64().unwrap();
+        let ps = add_stream(plan_id, "live/apifox_a", "mp4", "", true).unwrap();
+        let stream_id = ps["id"].as_u64().unwrap();
+        let updated = update_stream(
+            stream_id,
+            None,
+            Some("live/apifox_b"),
+            Some("hls"),
+            Some(""),
+            Some(false),
+        )
+        .unwrap();
+        assert_eq!(updated["stream_path"], "live/apifox_b");
+        assert_eq!(updated["record_type"], "hls");
+        let validated = validate_plan(&plan).unwrap();
+        assert_eq!(validated["valid"], true);
+        assert!(delete_stream_by_path("live/apifox_b", "hls"));
+        delete_plan(plan_id);
     }
 
     #[test]

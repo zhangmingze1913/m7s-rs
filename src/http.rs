@@ -2074,6 +2074,224 @@ where
                 .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
                 .or_else(|| body[name].as_bool())
         };
+        let list_value = |keys: &[&str]| -> Vec<Value> {
+            if let Some(list) = body.as_array() {
+                return list.clone();
+            }
+            for key in keys {
+                if let Some(list) = body[*key].as_array() {
+                    return list.clone();
+                }
+            }
+            Vec::new()
+        };
+        if let Some(rest) = path.strip_prefix("/plan/api/update/") {
+            let id = rest.parse().unwrap_or(0);
+            let name = arg("name");
+            let plan = arg("plan");
+            return match m7s_plugin_crontab::update_plan(
+                id,
+                if name.is_empty() { None } else { Some(&name) },
+                if plan.is_empty() { None } else { Some(&plan) },
+                flag("enable"),
+            ) {
+                Ok(v) => respond_json(&mut socket, 200, &json!({"code":0,"data":v})).await,
+                Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
+            };
+        }
+        if let Some(rest) = path.strip_prefix("/plan/api/remove/") {
+            let id = rest.parse().unwrap_or(0);
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"deleted":m7s_plugin_crontab::delete_plan(id)}),
+            )
+            .await;
+        }
+        if path == "/planstream/api/update" {
+            let id = arg("id").parse().unwrap_or(0);
+            let plan_id = arg("planId").parse().ok();
+            let stream_path = arg("streamPath");
+            let record_type = arg("recordType");
+            let file_path = arg("filePath");
+            return match m7s_plugin_crontab::update_stream(
+                id,
+                plan_id,
+                if stream_path.is_empty() {
+                    None
+                } else {
+                    Some(&stream_path)
+                },
+                if record_type.is_empty() {
+                    None
+                } else {
+                    Some(&record_type)
+                },
+                if file_path.is_empty() {
+                    None
+                } else {
+                    Some(&file_path)
+                },
+                flag("enable"),
+            ) {
+                Ok(v) => respond_json(&mut socket, 200, &json!({"code":0,"data":v})).await,
+                Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
+            };
+        }
+        if let Some(rest) = path.strip_prefix("/planstream/api/remove/") {
+            let (stream_path, record_type) = rest.rsplit_once('/').unwrap_or((rest, ""));
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"deleted":m7s_plugin_crontab::delete_stream_by_path(stream_path, record_type)}),
+            )
+            .await;
+        }
+        if let Some(plan) = path.strip_prefix("/plan/api/parse/") {
+            return match m7s_plugin_crontab::validate_plan(plan) {
+                Ok(v) => respond_json(&mut socket, 200, &json!({"code":0,"data":v})).await,
+                Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
+            };
+        }
+        if path == "/plan/api/batch/add" {
+            let items = list_value(&["list", "plans", "data"]);
+            let mut data = Vec::new();
+            let mut errors = Vec::new();
+            for item in items {
+                let name = item["name"].as_str().unwrap_or("");
+                let plan = item["plan"].as_str().unwrap_or("");
+                let enable = item["enable"].as_bool().unwrap_or(true);
+                match m7s_plugin_crontab::add_plan(name, plan, enable) {
+                    Ok(v) => data.push(v),
+                    Err(e) => errors.push(json!({"name":name,"error":e})),
+                }
+            }
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"data":data,"count":data.len(),"errors":errors}),
+            )
+            .await;
+        }
+        if path == "/plan/api/batch/update" {
+            let items = list_value(&["list", "plans", "data"]);
+            let mut data = Vec::new();
+            let mut errors = Vec::new();
+            for item in items {
+                let id = item["id"].as_u64().unwrap_or(0);
+                let name = item["name"].as_str();
+                let plan = item["plan"].as_str();
+                let enable = item["enable"].as_bool();
+                match m7s_plugin_crontab::update_plan(id, name, plan, enable) {
+                    Ok(v) => data.push(v),
+                    Err(e) => errors.push(json!({"id":id,"error":e})),
+                }
+            }
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"data":data,"count":data.len(),"errors":errors}),
+            )
+            .await;
+        }
+        if path == "/plan/api/batch/remove" {
+            let mut ids: Vec<u64> = list_value(&["list", "plans", "data"])
+                .iter()
+                .filter_map(|v| v["id"].as_u64().or_else(|| v.as_u64()))
+                .collect();
+            if let Some(extra) = body["ids"].as_array() {
+                ids.extend(extra.iter().filter_map(|v| v.as_u64()));
+            }
+            let deleted: Vec<Value> = ids
+                .iter()
+                .map(|id| json!({"id":id,"deleted":m7s_plugin_crontab::delete_plan(*id)}))
+                .collect();
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"data":deleted,"count":deleted.len()}),
+            )
+            .await;
+        }
+        if path == "/planstream/api/batch/add" {
+            let items = list_value(&["list", "streams", "data"]);
+            let mut data = Vec::new();
+            let mut errors = Vec::new();
+            for item in items {
+                let plan_id = item["planId"].as_u64().unwrap_or(0);
+                let stream_path = item["streamPath"].as_str().unwrap_or("");
+                let record_type = item["recordType"].as_str().unwrap_or("mp4");
+                let file_path = item["filePath"].as_str().unwrap_or("");
+                let enable = item["enable"].as_bool().unwrap_or(true);
+                match m7s_plugin_crontab::add_stream(
+                    plan_id,
+                    stream_path,
+                    record_type,
+                    file_path,
+                    enable,
+                ) {
+                    Ok(v) => data.push(v),
+                    Err(e) => errors.push(json!({"streamPath":stream_path,"error":e})),
+                }
+            }
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"data":data,"count":data.len(),"errors":errors}),
+            )
+            .await;
+        }
+        if path == "/planstream/api/batch/update" {
+            let items = list_value(&["list", "streams", "data"]);
+            let mut data = Vec::new();
+            let mut errors = Vec::new();
+            for item in items {
+                let id = item["id"].as_u64().unwrap_or(0);
+                let plan_id = item["planId"].as_u64();
+                let stream_path = item["streamPath"].as_str();
+                let record_type = item["recordType"].as_str();
+                let file_path = item["filePath"].as_str();
+                let enable = item["enable"].as_bool();
+                match m7s_plugin_crontab::update_stream(
+                    id,
+                    plan_id,
+                    stream_path,
+                    record_type,
+                    file_path,
+                    enable,
+                ) {
+                    Ok(v) => data.push(v),
+                    Err(e) => errors.push(json!({"id":id,"error":e})),
+                }
+            }
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"data":data,"count":data.len(),"errors":errors}),
+            )
+            .await;
+        }
+        if path == "/planstream/api/batch/remove" {
+            let items = list_value(&["list", "streams", "data"]);
+            let mut data = Vec::new();
+            for item in items {
+                let id = item["id"].as_u64().unwrap_or(0);
+                let deleted = if id != 0 {
+                    m7s_plugin_crontab::delete_stream(id)
+                } else {
+                    let stream_path = item["streamPath"].as_str().unwrap_or("");
+                    let record_type = item["recordType"].as_str().unwrap_or("mp4");
+                    m7s_plugin_crontab::delete_stream_by_path(stream_path, record_type)
+                };
+                data.push(json!({"id":id,"deleted":deleted}));
+            }
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"data":data,"count":data.len()}),
+            )
+            .await;
+        }
         if path == "/plan/api/list" {
             let page = arg("page").parse().unwrap_or(1);
             let size = arg("pageSize").parse().unwrap_or(10);
