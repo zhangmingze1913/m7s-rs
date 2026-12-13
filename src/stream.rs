@@ -503,13 +503,18 @@ impl StreamManager {
     }
 
     pub fn remove(&self, app: &str, name: &str) -> bool {
+        let key = format!("{app}/{name}");
         let removed = self
             .streams
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(&format!("{app}/{name}"))
+            .remove(&key)
             .is_some();
         if removed {
+            self.aliases
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|_, target| target != &key);
             crate::events::publish("stream.removed", &format!("{app}/{name}"));
         }
         removed
@@ -528,7 +533,9 @@ impl StreamManager {
             .unwrap_or_else(|e| e.into_inner())
             .values()
             .filter(|s| {
-                s.subscriber_count() == 0 && now.saturating_sub(s.last_activity_ms()) >= timeout_ms
+                !s.is_paused()
+                    && s.subscriber_count() == 0
+                    && now.saturating_sub(s.last_activity_ms()) >= timeout_ms
             })
             .map(|s| (s.app.clone(), s.name.clone()))
             .collect();
@@ -896,5 +903,26 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(5));
         assert_eq!(mgr.remove_idle(1), 1);
         assert_eq!(mgr.count(), 0);
+    }
+
+    #[test]
+    fn paused_streams_are_not_idle_removed() {
+        let mgr = StreamManager::new(10);
+        let stream = mgr.get_or_create("live", "paused-idle");
+        stream.push(Arc::new(FlvTag::new(9, 0, vec![0x17, 1])));
+        stream.pause();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert_eq!(mgr.remove_idle(1), 0);
+        assert_eq!(mgr.count(), 1);
+    }
+
+    #[test]
+    fn removing_stream_drops_aliases() {
+        let mgr = StreamManager::new(10);
+        mgr.get_or_create("live", "source-alias");
+        assert!(mgr.set_alias("live/source-alias", "live/dest-alias"));
+        assert!(mgr.get("live", "dest-alias").is_some());
+        assert!(mgr.remove("live", "source-alias"));
+        assert!(mgr.get("live", "dest-alias").is_none());
     }
 }
