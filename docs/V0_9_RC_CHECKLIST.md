@@ -33,7 +33,7 @@
 
 ## 5. 质量
 
-- [x] 全量测试 356 passed；
+- [x] 全量测试 360 passed，连续 3 次全量运行通过；
 - [x] clippy 0 warning、fmt；
 - [x] 文档：API/性能/并发/浏览器/1.0 规划；
 - [x] 依赖与许可证审计（LICENSE_AUDIT_2026-12-13.md：417 包，0 缺失，无 copyleft-only）；
