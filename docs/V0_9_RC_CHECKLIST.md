@@ -36,7 +36,7 @@
 - [x] 全量测试 356 passed；
 - [x] clippy 0 warning、fmt；
 - [x] 文档：API/性能/并发/浏览器/1.0 规划；
-- [ ] 依赖与许可证审计；
+- [x] 依赖与许可证审计（LICENSE_AUDIT_2026-12-13.md：417 包，0 缺失，无 copyleft-only）；
 - [ ] Release Notes 定稿。
 
 ## 6. 发布

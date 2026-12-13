@@ -76,3 +76,4 @@ scripts/loadgen-linux
 /tools/m7s-go-client/m7s-client.exe
 /tools/m7s-go-client/go.sum
 /perf-stress-*
+metadata.json
