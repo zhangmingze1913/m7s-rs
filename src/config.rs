@@ -342,7 +342,7 @@ impl Default for ServerConfig {
             http_bind: "0.0.0.0:8180".to_string(),
             rtmp_bind: "0.0.0.0:1935".to_string(),
             rtmps_bind: String::new(),
-            gop_cache: 500,
+            gop_cache: 256,
             backlog: 4096,
         }
     }
@@ -380,7 +380,7 @@ pub fn schema() -> serde_json::Value {
                     "rtmp_bind": field("string", "0.0.0.0:1935"),
                     "rtmps_bind": field("string", "0.0.0.0:1936"),
                     "backlog": field("number", 1024),
-                    "gop_cache": field("number", 500)
+                    "gop_cache": field("number", 256)
                 }
             },
             "rtmp": {"type": "object", "properties": {
