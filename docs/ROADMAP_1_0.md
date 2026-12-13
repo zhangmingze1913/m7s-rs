@@ -26,7 +26,7 @@
 
 ### v0.8.0 — 功能完整性
 
-- [ ] Apifox 8 个 501 接口落地或明确降级语义：
+- [~] Apifox 8 个 501 接口落地或明确降级语义：config file update 已实现，剩余 7 个待处理：
   - config file update
   - tcpdump
   - stress pull/push/stop

@@ -1072,12 +1072,80 @@ where
             path = format!("/api/config/json/{rest}");
         }
         if path == "/api/config/file/update" {
-            return respond_json(
-            &mut socket,
-            501,
-            &json!({"code":501,"message":"use POST /api/config/reload with config file on disk"}),
-        )
-        .await;
+            if method != "POST" {
+                return respond_text(&mut socket, 405, "text/plain", "method not allowed").await;
+            }
+            let Some(config_path) = crate::config::reload_path() else {
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"config path not registered"}),
+                )
+                .await;
+            };
+            let raw = request_body.trim();
+            let content = if raw.starts_with('{') {
+                serde_json::from_str::<serde_json::Value>(raw)
+                    .ok()
+                    .and_then(|v| {
+                        v["content"]
+                            .as_str()
+                            .or_else(|| v["toml"].as_str())
+                            .or_else(|| v["yaml"].as_str())
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_default()
+            } else {
+                raw.to_string()
+            };
+            if content.trim().is_empty() {
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"config content required"}),
+                )
+                .await;
+            }
+            let temp = config_path.with_extension("toml.update");
+            if let Err(e) = std::fs::write(&temp, &content) {
+                return respond_json(
+                    &mut socket,
+                    500,
+                    &json!({"code":500,"message":format!("write temp: {e}")}),
+                )
+                .await;
+            }
+            if let Err(e) = crate::config::Config::load(&temp) {
+                let _ = std::fs::remove_file(&temp);
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":format!("invalid config: {e}")}),
+                )
+                .await;
+            }
+            let write = std::fs::copy(&temp, &config_path)
+                .and_then(|_| std::fs::remove_file(&temp))
+                .map_err(anyhow::Error::from)
+                .and_then(|_| crate::config::reload().map(|_| ()));
+            return match write {
+                Ok(()) => {
+                    respond_json(
+                        &mut socket,
+                        200,
+                        &json!({"code":0,"path":config_path.display().to_string(),"reloaded":true}),
+                    )
+                    .await
+                }
+                Err(e) => {
+                    respond_json(
+                        &mut socket,
+                        500,
+                        &json!({"code":500,"message":format!("apply: {e}")}),
+                    )
+                    .await
+                }
+            };
         }
         if let Some(rest) = path.strip_prefix("/api/stream/speed/") {
             let key = rest.split('?').next().unwrap_or(rest);

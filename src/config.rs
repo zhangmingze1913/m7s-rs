@@ -587,6 +587,11 @@ pub fn reload() -> Result<Config> {
     Config::load(path)
 }
 
+/// Path registered at startup, used by the admin config update API.
+pub fn reload_path() -> Option<std::path::PathBuf> {
+    RELOAD_PATH.get().cloned()
+}
+
 /// Persist the current config back to the startup path.
 pub fn save(cfg: &Config) -> Result<()> {
     let path = RELOAD_PATH

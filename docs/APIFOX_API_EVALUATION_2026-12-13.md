@@ -85,7 +85,8 @@ remove_path 200 {"deleted":true}
 - global：subscribers/{streamPath}、subscribe stop/change 路径形式、proxy pull add/update/remove/batch、task tree/stop/restart、config file/get、stream speed/seek/position、record delete、stream pull、auth login/apptoken、arming set、secret 通配；
 - GB28181：`/gb28181/api/list`、设备详情/通道/同步/删除/更新、PTZ、录像、回放暂停/恢复/倍速、预置位、设备组、上级平台、报警、抓拍、通道代理；
 - 其他：monitor session/search、debug heap/graph/tcpdump、stress、cluster status/nodes、crontab status、sei insert、rtsp 回放倍率、rtp receive/send；
-- 其中 config file update、tcpdump、stress、rtp receive/send 明确返回 501，仍属未实现能力。
+- 其中 tcpdump、stress、rtp receive/send 明确返回 501，仍属未实现能力；
+`POST /api/config/file/update` 已在 v0.7.4 实现：校验 TOML、写入启动配置并热重载。
 
 ## 4. 最终响应状态统计（125/125 路由可达）
 
@@ -112,7 +113,7 @@ remove_path 200 {"deleted":true}
 - 已修复 11 个确认缺失的 crontab 接口（更新/删除/解析/批量）；
 - 最终复探：**125/125 路由可达**（无 generic not found）；
 - 补齐 global 路径/参数兼容、GB28181 管理接口（平台/分组/预置位/报警/设备/通道代理等）、monitor/debug/cluster/crontab/sei/rtsp 别名；
-- 仍有 **8 个 API 明确返回 501**：config file update、tcpdump、stress pull/push/stop、RTP receive/send；
+- 仍有 **7 个 API 明确返回 501**：tcpdump、stress pull/push/stop、RTP receive/send；config file update 已实现；
 - snapshot 抓拍接口需要更长客户端超时（本报告使用 3 s 探测超时）；
 - 因此“路由完整性”达标，但“全部接口业务语义完整”仍需逐项响应字段验证；
 - 版本与文档已同步，最终提交见仓库 `v0.6.98`。
