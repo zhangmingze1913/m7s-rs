@@ -39,7 +39,7 @@
 
 - [ ] 24 h soak（当前代码）；
 - [ ] 断网/进程重启/磁盘满等故障注入；
-- [ ] WebRTC/WHIP/WHEP/FLV/HLS/RTMP 浏览器回归；
+- [~] WebRTC/WHIP/WHEP/FLV/HLS/RTMP 浏览器回归：WHEP/WHIP/BatchV2 已在 soak 负载下通过（BROWSER_E2E_2026-12-13.md），FLV/HLS 页面待补；
 - [ ] 文档：部署、升级、配置、API、性能、FAQ；
 - [ ] 依赖与许可证审计。
 
