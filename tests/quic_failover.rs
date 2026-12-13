@@ -38,10 +38,24 @@ fn quic_origin_failover_keeps_viewer() {
                 origin_b,
                 "127.0.0.2:8180".to_string(),
             ));
-            tokio::time::sleep(Duration::from_millis(400)).await;
+            // Wait until both origins answer QUIC pings instead of relying on a
+            // fixed startup delay (slow CI makes the relay 404 flaky).
+            for addr in ["http://127.0.0.1:8180", "http://127.0.0.2:8180"] {
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+                loop {
+                    let ok = tokio::time::timeout(Duration::from_millis(500), quic_ping(addr))
+                        .await
+                        .is_ok_and(|r| r.is_ok());
+                    if ok || tokio::time::Instant::now() >= deadline {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
 
             let a_push = tokio::spawn(push_loop(a_stream, a_tags.clone()));
             let b_push = tokio::spawn(push_loop(b_stream, b_tags.clone()));
+            tokio::time::sleep(Duration::from_millis(500)).await;
 
             // Edge with both origins as seeds.
             let edge_streams = StreamManager::new(10);

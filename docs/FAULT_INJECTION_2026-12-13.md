@@ -49,7 +49,19 @@ server_alive=True
 - paused 流不会被 idle 清理（避免 resume 时流已不存在）；
 - 删除流时同步删除指向它的 alias，避免悬空别名。
 
-## 6. 尚未覆盖
+## 6. 存储失败（v0.8.4）
+
+- 配置 `M7S_RECORD_DIR=Z:\nonexistent-record-dir`，开启录像；
+- 推流后服务记录 WARN `record dir ... os error 3`；
+- API 仍返回 200，服务保持存活。
+
+## 7. 上游网络失败（v0.8.4）
+
+- 启动一个指向 `rtsp://127.0.0.1:1/none` 的 pull proxy；
+- 返回 id=1、进入重试，服务存活，API 正常；
+- streams=0，无崩溃。
+
+## 8. 尚未覆盖
 
 - 物理断网/网络分区；
 - 磁盘满；
