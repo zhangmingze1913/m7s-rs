@@ -166,10 +166,42 @@ async function testWhip() {
   log('whip', {ok: state === 'connected', state: state, ms: msNow() - t0, location});
 }
 
+async function testFlv() {
+  const c = new AbortController();
+  const timer = setTimeout(() => c.abort(), 4000);
+  try {
+    const res = await fetch(SERVER + '/flv/live/chain0.flv', {signal: c.signal});
+    const reader = res.body.getReader();
+    const {value} = await reader.read();
+    try { await reader.cancel(); } catch (e) {}
+    const head = value ? new TextDecoder('latin1').decode(value.slice(0, 3)) : '';
+    log('flv_status', res.status);
+    log('flv_header', head);
+    log('flv', {ok: res.status === 200 && head === 'FLV', bytes: value ? value.length : 0});
+  } catch (e) {
+    log('flv', {ok: false, error: String(e)});
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function testHls() {
+  try {
+    const res = await fetch(SERVER + '/hls/live/chain0/index.m3u8');
+    const text = await res.text();
+    log('hls_status', res.status);
+    log('hls', {ok: res.status === 200 && text.startsWith('#EXTM3U'), bytes: text.length});
+  } catch (e) {
+    log('hls', {ok: false, error: String(e)});
+  }
+}
+
 (async () => {
   try { await testWhep(); } catch (e) { log('whep_error', String(e)); }
   try { await testBatchV2(); } catch (e) { log('batchv2_error', String(e)); }
   try { await testWhip(); } catch (e) { log('whip_error', String(e)); }
+  try { await testFlv(); } catch (e) { log('flv_error', String(e)); }
+  try { await testHls(); } catch (e) { log('hls_error', String(e)); }
   log('done', true);
   document.title = 'E2E_DONE';
 })();
