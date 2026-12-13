@@ -25,9 +25,10 @@
 - v0.6.95 曾记录 1K/5K/10K 通过；
 - 本次在 v0.7.0（媒体快路径 + gop_cache 256 默认）重新验证，结果保持全通过。
 
-## 长 GOP 发现
+## 长 GOP 修复（v0.7.2）
 
-- GOP 12 s：HTTP-FLV 新观众仍能收到 keyframe 起始（GOP cache/ring 覆盖）；
-- GOP 30 s 且观众在 15 s 加入：8 s 内只收到 FLV 头，未收到媒体 tag（hub 路径），
-  需要后续修复“无 keyframe 可用时等待下一个关键帧”的启动逻辑。
-- 结论：生产长 GOP（>10 s）建议 `gop_cache=500+`，并等待 v0.8 的 keyframe 启动修复。
+- GOP 12 s：HTTP-FLV 新观众收到 keyframe 起始；
+- GOP 30 s、观众第 15 s 加入：不再返回空媒体；等待到下一个 keyframe 后开始发送，
+  flv_probe 观测到 161 个视频 tag、1 个关键帧；
+- 修复方式：缓存无 keyframe 时只保留 config/audio；HTTP-FLV 在 keyframe 前不发送非关键帧视频；
+  长 GOP 且缓存无 keyframe 时回退到逐观众路径；`config/*.toml` 的 `gop_cache` 统一为 256。

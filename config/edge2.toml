@@ -1,7 +1,7 @@
 [server]
 http_bind = "0.0.0.0:8380"
 rtmp_bind = "0.0.0.0:1938"
-gop_cache = 500
+gop_cache = 256
 backlog = 16384
 
 [tls]

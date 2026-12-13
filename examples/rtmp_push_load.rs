@@ -69,7 +69,9 @@ fn config_tag() -> Tag {
 
 fn frame_tag(ts: u32, key: bool, frame_bytes: usize) -> Tag {
     let mut data = vec![if key { 0x17 } else { 0x27 }, 1, 0, 0, 0];
-    let mut payload = vec![if key { 0x65 } else { 0x41 }; frame_bytes.max(5)];
+    let mut payload = vec![0u8; frame_bytes.max(5)];
+    payload[0] = if key { 0x17 } else { 0x27 };
+    payload[1] = 1;
     payload[1..4].copy_from_slice(&[0x88, 0x84, 0]);
     data.extend_from_slice(&(payload.len() as u32).to_be_bytes());
     data.extend_from_slice(&payload);

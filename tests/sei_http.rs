@@ -23,7 +23,7 @@ fn sei_http_inserts_user_data() {
             stream.push(Arc::new(FlvTag::new(
                 9,
                 0,
-                vec![0x17, 0, 0, 0, 0, 1, 0x42, 1, 2, 3],
+                vec![0x17, 1, 0, 0, 0, 1, 0x42, 1, 2, 3],
             )));
             let state = AppState {
                 streams: streams.clone(),

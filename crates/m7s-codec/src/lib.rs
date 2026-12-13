@@ -51,6 +51,16 @@ impl FlvTag {
     pub fn from_rtmp(tag_type: u8, timestamp: u32, data: Vec<u8>) -> Self {
         Self::new(tag_type, timestamp, data)
     }
+
+    /// AVC/HEVC video NALU keyframe (not the sequence-header config tag).
+    pub fn is_video_keyframe(&self) -> bool {
+        self.tag_type == 9 && self.data.len() > 1 && (self.data[0] >> 4) == 1 && self.data[1] == 1
+    }
+
+    /// AVC/HEVC sequence header (video config).
+    pub fn is_video_config(&self) -> bool {
+        self.tag_type == 9 && self.data.len() > 1 && (self.data[0] >> 4) == 1 && self.data[1] == 0
+    }
 }
 
 pub type SharedTag = Arc<FlvTag>;

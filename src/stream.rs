@@ -216,14 +216,17 @@ impl Stream {
         // Replay at most the latest keyframe GOP. Sending all 500 tags to
         // every new 10K viewer made join bursts write megabytes per client.
         let mut recent = self.ring.snapshot(self.gop_cache);
-        if let Some(pos) = recent
-            .iter()
-            .rposition(|t| t.tag_type == 9 && t.data.first().is_some_and(|b| b >> 4 == 1))
-        {
+        if let Some(pos) = recent.iter().rposition(|t| t.is_video_keyframe()) {
             recent.drain(..pos);
-        } else if recent.len() > 100 {
-            let cut = recent.len() - 100;
-            recent.drain(..cut);
+        } else {
+            // No keyframe in the cache: a viewer cannot start decoding from
+            // mid-GOP video. Keep only config/audio tags and wait for the next
+            // live keyframe instead of sending undecodable video.
+            recent.retain(|t| t.tag_type != 9 || t.is_video_config());
+            if recent.len() > 100 {
+                let cut = recent.len() - 100;
+                recent.drain(..cut);
+            }
         }
         out.extend(recent);
         out
@@ -724,7 +727,7 @@ mod tests {
         let mgr = StreamManager::new(2);
         let stream = mgr.get_or_create("live", "test");
         let (cache, mut rx) = stream.subscribe();
-        assert!(cache.is_empty());
+        assert!(cache.is_empty(), "cache={cache:?}");
         stream.push(Arc::new(FlvTag::new(9, 0, vec![1])));
         stream.push(Arc::new(FlvTag::new(9, 1, vec![2])));
         stream.push(Arc::new(FlvTag::new(9, 2, vec![3])));
@@ -800,13 +803,15 @@ mod tests {
         let mgr = StreamManager::new(10);
         let stream = mgr.get_or_create("live", "paused");
         let (_cache, _rx) = stream.subscribe();
-        stream.push(Arc::new(FlvTag::new(9, 1, vec![1])));
+        stream.push(Arc::new(FlvTag::new(9, 1, vec![0x17, 1])));
         stream.pause();
-        stream.push(Arc::new(FlvTag::new(9, 2, vec![2])));
+        stream.push(Arc::new(FlvTag::new(9, 2, vec![0x17, 1])));
         assert_eq!(stream.cache_snapshot().len(), 1);
         stream.resume();
-        stream.push(Arc::new(FlvTag::new(9, 3, vec![3])));
-        assert_eq!(stream.cache_snapshot().len(), 2);
+        stream.push(Arc::new(FlvTag::new(9, 3, vec![0x17, 1])));
+        let cache = stream.cache_snapshot();
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache[0].timestamp, 3);
         stream.leave();
     }
 
@@ -826,10 +831,24 @@ mod tests {
         let mgr = StreamManager::new(10);
         let stream = mgr.get_or_create("live", "test");
         let (_initial, _rx) = stream.subscribe();
-        stream.push(Arc::new(FlvTag::new(9, 5000, vec![1])));
-        stream.push(Arc::new(FlvTag::new(9, 0, vec![2])));
+        stream.push(Arc::new(FlvTag::new(9, 5000, vec![0x17, 1])));
+        stream.push(Arc::new(FlvTag::new(9, 0, vec![0x17, 1])));
         let cache = stream.cache_snapshot();
         assert_eq!(cache.last().unwrap().timestamp, 5040);
+        stream.leave();
+    }
+
+    #[test]
+    fn cache_snapshot_skips_mid_gop_when_no_keyframe() {
+        let mgr = StreamManager::new(3);
+        let stream = mgr.get_or_create("live", "long-gop");
+        stream.push(Arc::new(FlvTag::new(9, 0, vec![0x17, 1, 1, 1])));
+        for i in 1..=70 {
+            stream.push(Arc::new(FlvTag::new(9, i * 40, vec![0x27, 1, 1, 1])));
+        }
+        let cache = stream.cache_snapshot();
+        assert!(cache.iter().all(|t| !t.is_video_keyframe()));
+        assert!(cache.is_empty(), "cache={cache:?}");
         stream.leave();
     }
 }

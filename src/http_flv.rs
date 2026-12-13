@@ -174,6 +174,46 @@ where
     Ok(())
 }
 
+/// A viewer may only start video at a keyframe (or a video config tag).
+/// Audio/script tags are always allowed so audio-only streams keep working.
+fn start_tag_allowed(tag: &crate::flv::FlvTag, need_keyframe: &mut bool) -> bool {
+    if !*need_keyframe || tag.tag_type != 9 {
+        return true;
+    }
+    if tag.is_video_keyframe() {
+        *need_keyframe = false;
+        return true;
+    }
+    tag.is_video_config()
+}
+
+/// Append a tag to the current hub batch while maintaining the keyframe
+/// backlog used by viewers that join mid-GOP.
+fn push_hub_start_tag(
+    tag: &crate::flv::FlvTag,
+    batch: &mut Vec<u8>,
+    key_batch: &mut Vec<u8>,
+    config_batch: &mut Vec<u8>,
+    need_keyframe: &mut bool,
+) {
+    if tag.is_video_config() {
+        config_batch.clear();
+        tag.write_to(config_batch);
+    }
+    if !start_tag_allowed(tag, need_keyframe) {
+        return;
+    }
+    tag.write_to(batch);
+    if tag.is_video_keyframe() {
+        key_batch.clear();
+    }
+    tag.write_to(key_batch);
+    if key_batch.len() > 1 << 20 {
+        let cut = key_batch.len() - (1 << 20);
+        key_batch.drain(..cut);
+    }
+}
+
 #[tracing::instrument(name = "http_flv", skip(socket, state), fields(app = app, name = name))]
 pub async fn serve<S>(
     mut socket: S,
@@ -234,7 +274,17 @@ Access-Control-Allow-Origin: *\r
     // Optional per-stream fan-out hub: one task owns all viewers of a stream,
     // so a 10-subscriber stream does 10 socket writes instead of 10 task
     // wakeups per tag. Opt-in for A/B; the per-viewer path remains fallback.
-    if hub_enabled() && start.is_none() && speed.is_none() {
+    // The hub path only has a short live backlog. If the cached GOP has video
+    // but no keyframe (GOP longer than ring), use the per-viewer path so the
+    // keyframe wait/start logic below can gate correctly.
+    let cached_all = stream.cache_snapshot_all();
+    let cached_has_video = cached_all.iter().any(|t| t.tag_type == 9);
+    let cached_has_keyframe = cached_all.iter().any(|t| t.is_video_keyframe());
+    if hub_enabled()
+        && start.is_none()
+        && speed.is_none()
+        && (!cached_has_video || cached_has_keyframe)
+    {
         let key = format!("{app}/{name}#{}", stream.hub_id());
         let (closed_tx, closed_rx) = watch::channel(false);
         let (mut read_half, write_half) = tokio::io::split(socket);
@@ -276,6 +326,9 @@ Access-Control-Allow-Origin: *\r
     let mut speed_state: Option<(u32, u32)> = None;
     let rate = speed.unwrap_or(1.0);
     let mut out = Vec::with_capacity(4 * 1024);
+    // Start video at a keyframe. The cached backlog can begin mid-GOP when the
+    // GOP is longer than the ring; sending those frames is not decodable.
+    let mut need_keyframe = true;
 
     // Latency is recorded for every 64th tag per viewer. The histogram is
     // global per stream and lock-protected, so sampling prevents 10K viewers
@@ -293,6 +346,9 @@ Access-Control-Allow-Origin: *\r
         let Some(tag) = reader.recv().await else {
             break;
         };
+        if !start_tag_allowed(&tag, &mut need_keyframe) {
+            continue;
+        }
         if start.is_some_and(|s| tag.timestamp < s) {
             continue;
         }
@@ -312,6 +368,9 @@ Access-Control-Allow-Origin: *\r
         // audio for the same frame usually arrive together, so this halves the
         // number of syscalls without adding a batching delay.
         while let Some(tag) = reader.try_next() {
+            if !start_tag_allowed(&tag, &mut need_keyframe) {
+                continue;
+            }
             if start.is_some_and(|s| tag.timestamp < s) {
                 continue;
             }
@@ -440,8 +499,12 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
     let max_buffer = hub_max_buffer();
     let mut reader = stream.dispatch_reader_uncounted();
     let mut clients: Vec<HubClient> = Vec::new();
-    let mut pending: Vec<u8> = Vec::new();
     let mut batch: Vec<u8> = Vec::with_capacity(64 * 1024);
+    // Bytes since the newest keyframe, plus the latest video config. A viewer
+    // that joins mid-GOP gets these before live bytes so its decoder can start.
+    let mut key_batch: Vec<u8> = Vec::new();
+    let mut config_batch: Vec<u8> = Vec::new();
+    let mut need_keyframe = true;
     let mut seen: u64 = 0;
     let mut sweeper = tokio::time::interval_at(
         tokio::time::Instant::now() + std::time::Duration::from_secs(2),
@@ -453,7 +516,9 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                 match maybe {
                     Some((w, closed, session, stop, read_task)) => {
                         stream.add_subscriber();
-                        let out = std::mem::take(&mut pending);
+                        let mut out = Vec::with_capacity(config_batch.len() + key_batch.len());
+                        out.extend_from_slice(&config_batch);
+                        out.extend_from_slice(&key_batch);
                         clients.push(HubClient { w, out, closed, session, stop, read_task });
                         let i = clients.len() - 1;
                         let mut dead = false;
@@ -488,15 +553,33 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                 // Reuse one batch buffer for all tags that are ready now. This
                 // turns a wakeup per tag into one write burst per client.
                 batch.clear();
-                tag.write_to(&mut batch);
+                push_hub_start_tag(
+                    &tag,
+                    &mut batch,
+                    &mut key_batch,
+                    &mut config_batch,
+                    &mut need_keyframe,
+                );
                 while let Some(t) = reader.try_next() {
-                    t.write_to(&mut batch);
+                    push_hub_start_tag(
+                        &t,
+                        &mut batch,
+                        &mut key_batch,
+                        &mut config_batch,
+                        &mut need_keyframe,
+                    );
                 }
                 let batch_us = hub_batch_us();
                 if batch_us > 0 && clients.len() >= 128 && batch.len() < 1 << 20 {
                     tokio::time::sleep(std::time::Duration::from_micros(batch_us)).await;
                     while let Some(t) = reader.try_next() {
-                        t.write_to(&mut batch);
+                        push_hub_start_tag(
+                            &t,
+                            &mut batch,
+                            &mut key_batch,
+                            &mut config_batch,
+                            &mut need_keyframe,
+                        );
                         if batch.len() >= 1 << 20 {
                             break;
                         }
@@ -508,12 +591,7 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                     );
                 }
                 seen = seen.wrapping_add(1);
-                if clients.is_empty() {
-                    pending.extend_from_slice(&batch);
-                    if pending.len() > 1 << 20 {
-                        let cut = pending.len() - (1 << 20);
-                        pending.drain(..cut);
-                    }
+                if batch.is_empty() {
                     continue;
                 }
                 let mut i = 0;
@@ -623,5 +701,63 @@ mod tests {
         let _ = speed_tag(&a, &mut slow, 0.5);
         let b3 = speed_tag(&b, &mut slow, 0.5);
         assert_eq!(b3.timestamp, 500);
+    }
+
+    #[test]
+    fn start_waits_for_a_real_keyframe() {
+        let audio = crate::flv::FlvTag::new(8, 0, vec![0xaf, 1]);
+        let config = crate::flv::FlvTag::new(9, 0, vec![0x17, 0, 0, 0]);
+        let inter = crate::flv::FlvTag::new(9, 40, vec![0x27, 1, 0, 0]);
+        let key = crate::flv::FlvTag::new(9, 12000, vec![0x17, 1, 0, 0]);
+        let mut need = true;
+        assert!(start_tag_allowed(&audio, &mut need));
+        assert!(start_tag_allowed(&config, &mut need));
+        assert!(need);
+        assert!(!start_tag_allowed(&inter, &mut need));
+        assert!(start_tag_allowed(&key, &mut need));
+        assert!(!need);
+        assert!(start_tag_allowed(&inter, &mut need));
+    }
+
+    #[test]
+    fn hub_key_batch_starts_at_keyframe() {
+        let config = crate::flv::FlvTag::new(9, 0, vec![0x17, 0, 0, 0]);
+        let inter = crate::flv::FlvTag::new(9, 40, vec![0x27, 1, 0, 0]);
+        let key = crate::flv::FlvTag::new(9, 12000, vec![0x17, 1, 0, 0]);
+        let mut batch = Vec::new();
+        let mut key_batch = Vec::new();
+        let mut config_batch = Vec::new();
+        let mut need = true;
+        push_hub_start_tag(
+            &config,
+            &mut batch,
+            &mut key_batch,
+            &mut config_batch,
+            &mut need,
+        );
+        push_hub_start_tag(
+            &inter,
+            &mut batch,
+            &mut key_batch,
+            &mut config_batch,
+            &mut need,
+        );
+        push_hub_start_tag(
+            &key,
+            &mut batch,
+            &mut key_batch,
+            &mut config_batch,
+            &mut need,
+        );
+        push_hub_start_tag(
+            &inter,
+            &mut batch,
+            &mut key_batch,
+            &mut config_batch,
+            &mut need,
+        );
+        assert!(!config_batch.is_empty());
+        assert!(key_batch.len() > key.bytes().len());
+        assert_eq!(&key_batch[..key.bytes().len()], key.bytes());
     }
 }
