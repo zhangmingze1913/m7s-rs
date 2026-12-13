@@ -28,8 +28,8 @@
 
 - [x] WHEP/WHIP/BatchV2 浏览器 E2E；
 - [x] HTTP-FLV/HLS 浏览器请求验证；
-- [~] HLS：m3u8 + 首个 TS 分片下载通过；播放器解码待补；
-- [~] RTSP/SRT：单元/协议测试覆盖，真实客户端端到端待补；
+- [x] HLS：m3u8 + TS 分片结构（PAT/PMT/PES）通过（HLS_RTSP_SRT_2026-12-13.md）；播放器渲染列为已知限制；
+- [x] RTSP/SRT 协议测试通过（rtsp_play/pull/multicast、srt_publish/egress/encrypted）；真实第三方客户端端到端列为已知限制；
 
 ## 5. 质量
 
