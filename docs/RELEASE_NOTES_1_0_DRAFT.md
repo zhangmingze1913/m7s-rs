@@ -18,7 +18,8 @@
   - 约 10 s@25 fps；
   - 长 GOP 或需要更长起播历史的部署请显式调大；
 - `/api/config/file/update` 会校验 TOML 并热重载；
-- 无关键帧时 HTTP-FLV 等待下一个 keyframe，不再发送不可解码视频。
+- 无关键帧时 HTTP-FLV 等待下一个 keyframe，不再发送不可解码视频；
+- 新增 `server.idle_timeout`（默认 30 s）：无观众且长时间无新帧的流会被清理。
 
 ## 已知限制
 

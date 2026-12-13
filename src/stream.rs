@@ -88,6 +88,8 @@ pub struct Stream {
     gop_cache: usize,
     /// Monotonic last timestamp; atomic avoids a mutex on every tag.
     last_ts: AtomicU32,
+    /// Wall-clock milliseconds of the last published tag (idle cleanup).
+    last_activity_ms: AtomicU64,
     paused: AtomicBool,
     speed_bits: AtomicU64,
     sessions: std::sync::Mutex<HashMap<u64, Arc<AtomicBool>>>,
@@ -118,6 +120,7 @@ impl Stream {
             started_ms: now_ms(),
             gop_cache: gop_cache.max(1),
             last_ts: AtomicU32::new(0),
+            last_activity_ms: AtomicU64::new(crate::time::now_ms() as u64),
             paused: AtomicBool::new(false),
             speed_bits: AtomicU64::new(1.0f64.to_bits()),
             sessions: std::sync::Mutex::new(HashMap::new()),
@@ -135,6 +138,10 @@ impl Stream {
         self.hub_id
     }
 
+    pub fn last_activity_ms(&self) -> u64 {
+        self.last_activity_ms.load(Ordering::Relaxed)
+    }
+
     pub fn key(&self) -> String {
         // Built once at construction; avoid reformatting per status read.
         self.key.clone()
@@ -146,6 +153,8 @@ impl Stream {
     /// that subscribes concurrently can still obtain codec config from backlog.
     pub fn push(&self, tag: SharedTag) {
         let mut tag = tag;
+        self.last_activity_ms
+            .store(crate::time::now_ms() as u64, Ordering::Relaxed);
         // Monotonic timestamp guard: `fetch_max` is lock-free and returns the
         // previous maximum, so the common increasing case costs one atomic.
         let previous = self.last_ts.fetch_max(tag.timestamp, Ordering::AcqRel);
@@ -506,6 +515,32 @@ impl StreamManager {
         removed
     }
 
+    /// Drop streams with no subscribers that have not published for
+    /// `timeout_ms`. `0` disables cleanup.
+    pub fn remove_idle(&self, timeout_ms: u64) -> usize {
+        if timeout_ms == 0 {
+            return 0;
+        }
+        let now = crate::time::now_ms() as u64;
+        let keys: Vec<(String, String)> = self
+            .streams
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .filter(|s| {
+                s.subscriber_count() == 0 && now.saturating_sub(s.last_activity_ms()) >= timeout_ms
+            })
+            .map(|s| (s.app.clone(), s.name.clone()))
+            .collect();
+        let mut removed = 0;
+        for (app, name) in keys {
+            if self.remove(&app, &name) {
+                removed += 1;
+            }
+        }
+        removed
+    }
+
     pub fn get(&self, app: &str, name: &str) -> Option<Arc<Stream>> {
         let key = format!("{app}/{name}");
         if let Some(s) = self
@@ -850,5 +885,16 @@ mod tests {
         assert!(cache.iter().all(|t| !t.is_video_keyframe()));
         assert!(cache.is_empty(), "cache={cache:?}");
         stream.leave();
+    }
+
+    #[test]
+    fn idle_streams_are_removed() {
+        let mgr = StreamManager::new(10);
+        let _stream = mgr.get_or_create("live", "idle");
+        assert_eq!(mgr.remove_idle(0), 0);
+        assert_eq!(mgr.count(), 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert_eq!(mgr.remove_idle(1), 1);
+        assert_eq!(mgr.count(), 0);
     }
 }

@@ -24,6 +24,7 @@ fn rtmp_play_returns_cached_tag() {
                     rtmp_bind: format!("127.0.0.1:{port}"),
                     rtmps_bind: String::new(),
                     gop_cache: 10,
+                    idle_timeout: 30,
                     backlog: 128,
                 },
                 cluster: ClusterConfig::default(),

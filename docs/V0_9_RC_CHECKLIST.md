@@ -14,7 +14,7 @@
 ## 2. 稳定性
 
 - [ ] 24 h soak 完成且无异常（进行中）；
-- [~] 故障注入：HTTP 畸形请求/部分请求/错误 body 已覆盖（tests/http_faults.rs）；kill publisher/断网/磁盘满待补；
+- [~] 故障注入：HTTP 畸形请求已覆盖（tests/http_faults.rs）；kill publisher 后 30 s 清理已验证（server.idle_timeout）；断网/磁盘满待补；
 - [ ] 进程长时间运行 RSS/fd 无泄漏趋势。
 
 ## 3. 性能

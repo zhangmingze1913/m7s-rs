@@ -49,6 +49,7 @@ fn rtmp_publish_appears_on_http_flv() {
                 rtmp_bind: format!("127.0.0.1:{rtmp_port}"),
                 rtmps_bind: String::new(),
                 gop_cache: 10,
+                idle_timeout: 30,
                 backlog: 1024,
             },
             cluster: ClusterConfig::default(),

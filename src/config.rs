@@ -193,6 +193,8 @@ pub struct ServerConfig {
     pub rtmps_bind: String,
     /// Maximum cached FLV tags per stream (GOP cache).
     pub gop_cache: usize,
+    /// Remove streams with no subscribers after this many seconds; 0 disables.
+    pub idle_timeout: u64,
     pub backlog: u32,
 }
 
@@ -343,6 +345,7 @@ impl Default for ServerConfig {
             rtmp_bind: "0.0.0.0:1935".to_string(),
             rtmps_bind: String::new(),
             gop_cache: 256,
+            idle_timeout: 30,
             backlog: 4096,
         }
     }
@@ -380,7 +383,8 @@ pub fn schema() -> serde_json::Value {
                     "rtmp_bind": field("string", "0.0.0.0:1935"),
                     "rtmps_bind": field("string", "0.0.0.0:1936"),
                     "backlog": field("number", 1024),
-                    "gop_cache": field("number", 256)
+                    "gop_cache": field("number", 256),
+                    "idle_timeout": field("number", 30)
                 }
             },
             "rtmp": {"type": "object", "properties": {
@@ -454,6 +458,9 @@ impl Config {
         }
         if let Some(v) = s("M7S_RTMP_BIND") {
             self.server.rtmp_bind = v;
+        }
+        if let Some(v) = s("M7S_IDLE_TIMEOUT").and_then(|v| v.parse().ok()) {
+            self.server.idle_timeout = v;
         }
         if let Some(v) = s("M7S_RTMPS_BIND") {
             self.server.rtmps_bind = v;

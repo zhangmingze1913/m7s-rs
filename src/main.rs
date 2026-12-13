@@ -133,6 +133,21 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     m7s_rs::tenant::restore();
     streams.restore_aliases();
     m7s_rs::alarms::spawn_rules(streams.clone());
+    if cfg.server.idle_timeout > 0 {
+        let idle_streams = streams.clone();
+        let timeout_ms = cfg.server.idle_timeout.saturating_mul(1000);
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(5));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tick.tick().await;
+                let removed = idle_streams.remove_idle(timeout_ms);
+                if removed > 0 {
+                    log::info!("removed {removed} idle stream(s)");
+                }
+            }
+        });
+    }
     let cluster = Cluster::new(cfg.cluster.clone(), streams.clone());
     let hls = HlsManager::new(streams.clone(), cfg.hls.clone());
     let recorder = RecordManager::new(streams.clone(), cfg.record.clone());
