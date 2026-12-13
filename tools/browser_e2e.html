@@ -190,7 +190,19 @@ async function testHls() {
     const res = await fetch(SERVER + '/hls/live/chain0/index.m3u8');
     const text = await res.text();
     log('hls_status', res.status);
-    log('hls', {ok: res.status === 200 && text.startsWith('#EXTM3U'), bytes: text.length});
+    const segment = text.split('\n').map(s => s.trim()).find(s => s && !s.startsWith('#'));
+    let segmentOk = false;
+    let segmentBytes = 0;
+    if (segment) {
+      const segUrl = new URL(segment, SERVER + '/hls/live/chain0/index.m3u8').toString();
+      const seg = await fetch(segUrl);
+      const body = await seg.arrayBuffer();
+      segmentBytes = body.byteLength;
+      segmentOk = seg.status === 200 && segmentBytes > 0;
+      log('hls_segment_status', seg.status);
+      log('hls_segment_bytes', segmentBytes);
+    }
+    log('hls', {ok: res.status === 200 && text.startsWith('#EXTM3U') && segmentOk, bytes: text.length, segment: segment || null});
   } catch (e) {
     log('hls', {ok: false, error: String(e)});
   }

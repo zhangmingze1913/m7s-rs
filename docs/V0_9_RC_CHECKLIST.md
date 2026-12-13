@@ -14,7 +14,7 @@
 ## 2. 稳定性
 
 - [ ] 24 h soak 完成且无异常（进行中）；
-- [ ] 故障注入：kill publisher / 断网 / 磁盘满；
+- [~] 故障注入：HTTP 畸形请求/部分请求/错误 body 已覆盖（tests/http_faults.rs）；kill publisher/断网/磁盘满待补；
 - [ ] 进程长时间运行 RSS/fd 无泄漏趋势。
 
 ## 3. 性能
@@ -28,8 +28,8 @@
 
 - [x] WHEP/WHIP/BatchV2 浏览器 E2E；
 - [x] HTTP-FLV/HLS 浏览器请求验证；
-- [ ] HLS 实际播放与切片完整性；
-- [ ] RTSP/SRT 客户端回归。
+- [~] HLS：m3u8 + 首个 TS 分片下载通过；播放器解码待补；
+- [~] RTSP/SRT：单元/协议测试覆盖，真实客户端端到端待补；
 
 ## 5. 质量
 
