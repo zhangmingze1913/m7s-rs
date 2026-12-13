@@ -1,6 +1,6 @@
 # Pre-release gate for m7s-rs.
 # Usage:
-#   pwsh -File tools/release_check.ps1 -Version 1.0.0
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.0.0
 param(
   [Parameter(Mandatory = $true)][string]$Version,
   [switch]$SkipTests

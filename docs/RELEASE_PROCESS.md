@@ -3,7 +3,7 @@
 ## 1. 发布前检查
 
 ```powershell
-pwsh -File tools/release_check.ps1 -Version 1.0.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.0.0
 ```
 
 脚本执行：
