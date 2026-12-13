@@ -1,0 +1,52 @@
+# 故障注入与恢复验证（2026-12-13）
+
+## 1. HTTP 畸形请求
+
+脚本/测试：`tests/http_faults.rs`
+
+- 非法方法 `BAD` → 405；
+- 部分请求后 EOF；
+- 错误 API body；
+- 随后 `/api/summary` 仍返回 200。
+
+结论：HTTP 连接错误不会拖垮监听器。
+
+## 2. publisher 断开清理
+
+Windows 本地服务 + 2 路 RTMP 推流：
+
+```text
+during=2
+after30s=0        # 修复后
+server_alive=True
+[INFO m7s_rs] removed 2 idle stream(s)
+```
+
+- `server.idle_timeout` 默认 30 s；
+- 无订阅者且 30 s 无新帧的流被清理。
+
+修复前：kill publisher 后流一直保留（after35=2）。
+
+## 3. 活跃观众保护
+
+1 路推流 + 1 个 FLV 观众：
+
+```text
+before=1
+publisher 断开后 35 s，viewer_alive=True → after_pub_gone_35=1
+viewer 断开后 35 s → after_viewer_gone_35=0
+server_alive=True
+```
+
+结论：idle 清理不会删除仍有观众的流；观众离开后按超时清理。
+
+## 4. 服务存活
+
+所有场景结束后服务进程保持运行，无 panic/ERROR。
+
+## 5. 尚未覆盖
+
+- 物理断网/网络分区；
+- 磁盘满；
+- 进程崩溃恢复；
+- 上游平台/数据库断连。
