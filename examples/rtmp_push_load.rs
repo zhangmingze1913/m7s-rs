@@ -91,6 +91,7 @@ async fn main() {
     let secs: u64 = args.get(3).and_then(|v| v.parse().ok()).unwrap_or(20);
     let frame_bytes: usize = args.get(4).and_then(|v| v.parse().ok()).unwrap_or(30);
     let interval: u64 = args.get(5).and_then(|v| v.parse().ok()).unwrap_or(40);
+    let gop_ms: u32 = args.get(6).and_then(|v| v.parse().ok()).unwrap_or(1000);
     let stop = Arc::new(AtomicBool::new(false));
     let mut tasks = Vec::new();
     for i in 0..count {
@@ -109,7 +110,11 @@ async fn main() {
                 tokio::spawn(async move {
                     let mut ts = 0u32;
                     while !stop.load(Ordering::Relaxed) {
-                        stream.push_tag(9, ts, frame_tag(ts, ts % 1000 == 0, frame_bytes).data);
+                        stream.push_tag(
+                            9,
+                            ts,
+                            frame_tag(ts, gop_ms > 0 && ts % gop_ms == 0, frame_bytes).data,
+                        );
                         ts += interval as u32;
                         tokio::time::sleep(Duration::from_millis(interval)).await;
                     }
