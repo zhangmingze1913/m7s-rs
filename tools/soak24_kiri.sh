@@ -6,6 +6,7 @@ PUSH=/root/m7s-target/release/examples/rtmp_push_load
 LOAD=/root/m7s-target/release/examples/flv_pull_load
 ulimit -n 300000 2>/dev/null || true
 LOG=/root/soak24.log
+MINUTES=${SOAK_MINUTES:-1440}
 : > "$LOG"
 
 pkill -f 'm7s-target/release/m7s-rs' 2>/dev/null || true
@@ -31,7 +32,7 @@ sleep 3
 
 START=$(date +%s)
 echo "SOAK_START $(date -u +%Y-%m-%dT%H:%M:%SZ) pid=$PID push=$PUSHPID load=$LOADPID" >>"$LOG"
-for i in $(seq 1 1440); do
+for i in $(seq 1 "$MINUTES"); do
   sleep 60
   if ! kill -0 "$PID" 2>/dev/null; then
     echo "SOAK_SERVER_DIED t=${i}m $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$LOG"

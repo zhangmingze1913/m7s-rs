@@ -159,6 +159,7 @@ pub struct Segmenter {
     last_audio_pts: u64,
     hvcc: Vec<u8>,
     hevc: bool,
+    has_video: bool,
 }
 
 impl Segmenter {
@@ -177,6 +178,7 @@ impl Segmenter {
             last_audio_pts: 0,
             hvcc: Vec::new(),
             hevc: false,
+            has_video: false,
         }
     }
 
@@ -214,6 +216,7 @@ impl Segmenter {
         if tag.data.len() < 5 || (tag.data[0] & 0x0f) != 7 {
             return;
         }
+        self.has_video = true;
         let keyframe = (tag.data[0] >> 4) == 1;
         match tag.data[1] {
             0 => self.parse_avc_config(&tag.data[5..]),
@@ -227,6 +230,11 @@ impl Segmenter {
                     self.finalize(out);
                 }
                 if !self.enabled {
+                    // Start a segment only on a keyframe: a mid-GOP start has
+                    // no decodable reference frame and breaks HLS players.
+                    if !keyframe {
+                        return;
+                    }
                     self.enabled = true;
                     self.seg_start_ms = tag.timestamp;
                     self.seg_start_set = true;
@@ -261,6 +269,7 @@ impl Segmenter {
         if tag.data.len() < 13 {
             return;
         }
+        self.has_video = true;
         if tag.data[0] & 1 == 0 || (tag.data[5] == 1 && tag.data[6] == 1) {
             self.parse_hevc_config(&tag.data[5..]);
             return;
@@ -288,6 +297,9 @@ impl Segmenter {
             self.finalize(out);
         }
         if !self.enabled {
+            if !keyframe {
+                return;
+            }
             self.enabled = true;
             self.seg_start_ms = tag.timestamp;
             self.seg_start_set = true;
@@ -360,7 +372,14 @@ impl Segmenter {
         match tag.data[1] {
             0 => self.asc = tag.data[2..].to_vec(),
             1 if !self.asc.is_empty() => {
-                if !self.enabled {
+                if self.has_video {
+                    // For A/V streams, segment boundaries follow video
+                    // keyframes; audio before the first keyframe is dropped
+                    // instead of starting an undecodable segment.
+                    if !self.enabled {
+                        return;
+                    }
+                } else if !self.enabled {
                     self.enabled = true;
                     self.seg_start_ms = tag.timestamp;
                     self.seg_start_set = true;
@@ -588,5 +607,72 @@ mod segment_tests {
             0x24,
             "PMT stream_type should be HEVC"
         );
+    }
+
+    #[test]
+    fn segmenter_waits_for_keyframe_and_keeps_config() {
+        let mut seg = Segmenter::new(1);
+        let mut cfg = vec![0x17, 0, 0, 0, 0, 0x01, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4];
+        cfg.extend_from_slice(&[0x67, 0x42, 0, 0x1e]);
+        cfg.push(1);
+        cfg.extend_from_slice(&[0, 4, 0x68, 0xce, 6, 0xe2]);
+        let mut out = Vec::new();
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 0,
+                data: cfg,
+            },
+            &mut out,
+        );
+        // Config + audio + a mid-GOP video frame must not start a segment.
+        seg.push(
+            &Tag {
+                tag_type: 8,
+                timestamp: 0,
+                data: vec![0xaf, 0, 0x12, 0x10],
+            },
+            &mut out,
+        );
+        seg.push(
+            &Tag {
+                tag_type: 8,
+                timestamp: 100,
+                data: vec![0xaf, 1, 1, 2, 3, 4],
+            },
+            &mut out,
+        );
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 120,
+                data: vec![0x27, 1, 0, 0, 0, 0, 0, 0, 4, 0x41, 1, 2, 3],
+            },
+            &mut out,
+        );
+        assert!(out.is_empty(), "no output before a keyframe");
+        assert!(seg.buffer().is_empty(), "no segment started mid-GOP");
+
+        let key = vec![0x17, 1, 0, 0, 0, 0, 0, 0, 4, 0x65, 1, 2, 3];
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 1000,
+                data: key.clone(),
+            },
+            &mut out,
+        );
+        assert!(!seg.buffer().is_empty(), "keyframe starts segment");
+        seg.push(
+            &Tag {
+                tag_type: 9,
+                timestamp: 3000,
+                data: key,
+            },
+            &mut out,
+        );
+        assert_eq!(out.len(), 1);
+        assert!(out[0].data.windows(5).any(|w| w == [0, 0, 0, 1, 0x67]));
+        assert!(out[0].data.windows(5).any(|w| w == [0, 0, 0, 1, 0x68]));
     }
 }

@@ -1,66 +1,50 @@
-# P4 SRT
+# SRT
 
-## Listener
+## 配置
 
-- UDP bind: `0.0.0.0:9000`
-- SRT implementation: `sapflow-srt` (pure Rust, sans-IO)
-- supported: HSv5 caller/listener, stream_id, live data
-
-## Verified
-
-FFmpeg SRT publish:
-
-```powershell
-ffmpeg -re -f lavfi -i testsrc=size=320x240:rate=25 -t 5 `
-  -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p `
-  -f mpegts "srt://127.0.0.1:9000?streamid=live/test"
+```toml
+[srt]
+enabled = true
+listen = "0.0.0.0:6000"   # 默认 6000，与 WebRTC 9000-9100 错开
+passphrase = ""           # 10..79 字节时启用 AES
+latency_ms = 120
 ```
 
-Server log:
+## 已实现
+
+- HSv5 caller/listener、stream_id、live 数据；
+- MPEG-TS 解复用（PAT/PMT/PES → H.264/AAC → FLV tags → StreamManager）；
+- 推流接收（publish）与转发（egress）；
+- AES passphrase 加密；
+- HTTP 入口：`GET /api/srt/push?stream=live/src&url=srt://host:6000&id=live/out`。
+
+## 推流示例
+
+```bash
+ffmpeg -re -f lavfi -i testsrc=size=320x240:rate=25 -t 5 \
+  -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p \
+  -f mpegts "srt://127.0.0.1:6000?streamid=live/test"
+```
+
+播放：`http://127.0.0.1:8180/flv/live/test.flv`。
+
+加密：
+
+```bash
+M7S_SRT_PASSPHRASE=secret12345 ./m7s-rs --config config/server.toml
+ffmpeg ... -f mpegts "srt://127.0.0.1:6000?streamid=live/enc&passphrase=secret12345"
+```
+
+## 测试
 
 ```text
-SRT listening on 0.0.0.0:9000
-SRT connect 127.0.0.1:51308 stream_id="live/test"
-SRT closed ConnId(...): Some(Shutdown), total=118252 bytes
+tests/srt_publish.rs     SRT 推流 → 流可读
+tests/srt_egress.rs      egress 推送
+tests/srt_encrypted.rs   加密流
 ```
 
-## Not yet implemented
+## 限制
 
-- MPEG-TS demux (PAT/PMT/PES -> H264/AAC);
-- push SRT media into `StreamManager` / FLV;
-- SRT passphrase encryption;
-- WebTransport and ONVIF.
-
-## SRT encryption
-
-Set `M7S_SRT_PASSPHRASE` (10..79 bytes) before starting the server.
-
-Verified:
-
-```text
-M7S_SRT_PASSPHRASE=secret12345
-ffmpeg ... -f mpegts "srt://127.0.0.1:9000?streamid=live/enc&passphrase=secret12345"
-API: key=live/enc, bytes=165587, cached_tags=251
-```
-
-## SRT egress（2026-11-21）
-
-- `m7s_plugin_srt::push(stream, target, stream_id)`；
-- 从 stream 读取 tag，经 `Segmenter` 生成 MPEG-TS；
-- `sapflow_srt::Caller` 握手后按 1316B 分片发送，维持 buffered<8；
-- HTTP 入口：
-  ```text
-  GET /api/srt/push?stream=live/src&url=srt://127.0.0.1:9000&id=live/out
-  ```
-
-测试：
-
-```text
-tests/srt_egress.rs::srt_egress_pushes_stream ... ok
-```
-
-## Not yet implemented
-
-- SRT 双向/文件模式；
-- WebTransport egress；
-- ONVIF 真机。
+- 未做真实第三方广播设备联调；
+- 不支持 SRT 文件/双向模式；
+- 传输参数（latency/bandwidth）仅配置子集。

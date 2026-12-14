@@ -1,135 +1,61 @@
-# P7 Commercial License
+# 授权与版本（License / Editions）
 
-## Token
+## Token 格式
 
 ```text
 base64url(payload).base64url(HMAC-SHA256(payload))
 ```
 
-Payload:
+Payload：
 
 ```json
 {"edition":"pro","expires":2000000000,"seats":10,"customer":"demo"}
 ```
 
-Secret: `M7S_LICENSE_SECRET`.
+签名密钥：`M7S_LICENSE_SECRET`。
 
-## Runtime
+## 版本限制
 
-`GET /api/license`:
-
-```json
-{"customer":"demo","edition":"pro","expires":2000000000,"reason":"ok","seats":10,"valid":true}
-```
-
-Invalid/expired tokens report `edition: community`, `valid: false`.
-
-## Tooling
-
-`examples/license_gen.rs` signs a demo `pro` token.
-
-## Editions（2026-11-21）
-
-| edition | connections | premium protocols | QUIC cluster |
-|---|---|---|---|
+| edition | 同时连接上限 | 高级协议（WHEP/WHIP/SRT/WebTransport/ONVIF） | QUIC 集群 |
+|---|---:|---|---|
 | free / community | 50 | 否 | 否 |
 | pro | 1000 | 是 | 否 |
-| enterprise | 无限 | 是 | 是 |
+| enterprise | 无限制 | 是 | 是 |
 
-`premium_allowed()`：pro/enterprise 且未过期；
-`seats_available(used)`：pro/enterprise 且 `used < seats`，无效/过期 token 为 false；
-`cluster_allowed()`：enterprise。
+- `seats`：pro/enterprise 的推流/流席位上限；
+- `M7S_ENFORCE_LICENSE=1` 时，无有效 pro/enterprise token 的高级协议监听不启动；
+- 连接硬上限：`M7S_MAX_CONNECTIONS=N`（HTTP/RTMP/RTSP/gRPC/QUIC/WebTransport/WHEP/WHIP/ONVIF/SRT）；
+- `GET /api/license` 返回 `edition/valid/expires/seats/reason/enforced/seats_used`。
 
-`main` 中 QUIC cluster 已改用 `cluster_allowed()`，避免 pro 误开集群。
-
-## Not yet implemented
-
-- online activation/revocation；
-- 连接数硬限制（当前只报告 `connection_limit`）；
-- 多租户隔离/billing。
-
-
-## Enforcement
-
-Set `M7S_ENFORCE_LICENSE=1` to gate premium plugins:
-
-- webrtc-whep / webrtc-whip
-- srt
-- webtransport
-- onvif
-- cluster-quic
-
-Without a valid `pro` token those listeners are not started.
-`/api/license` reports `enforced` and `seats_used` / `within_seats`.
-
-Verified without a token:
+## 激活 / 吊销
 
 ```text
-8081=False 8082=False 8083=False
-{"edition":"community","enforced":true,"reason":"no license token"}
-```
-## Seat limit
-
-When `M7S_ENFORCE_LICENSE=1` and a `pro` token has `seats: 0`, new RTMP
-publishes are rejected:
-
-```text
-ffmpeg ... rtmp://127.0.0.1:1935/live/seat
-Error opening output ... -138
-GET /api/streams -> {"streams":[]}
+GET /api/license/activate?token=...
+GET /api/license/activate-remote?server=http://license-host/activate&token=...
+GET /api/license/revoke
 ```
 
-Other ingress paths (SRT, WebTransport, WHIP, GB28181, cluster relay) return
-early when `try_get_or_create` reports the seat limit.
+- 激活 token 写入 `M7S_LICENSE_FILE`（默认 `data/license.token`）；
+- 吊销删除文件与环境变量；
+- 内置授权服务：`cargo run --bin license-server`，监听 `M7S_LICENSE_BIND`（默认 `0.0.0.0:8090`）：
+  - `POST /activate` 验签返回 token；
+  - `POST /revoke` 加入进程内吊销表，吊销后 `activate` 返回 403；
+  - `M7S_LICENSE_MAX_ACTIVATIONS=N` 限制成功激活次数，超出返回 429；
+  - 吊销表持久化到 `M7S_LICENSE_REVOKED`（默认 `data/license-revoked.json`）。
 
-## Tests
+## 测试
 
 ```text
 license::edition_tests::official_limits
-tests/license_enforcement.rs::editions_and_seats
-```
-## ���߼����ļ���2026-11-22��
-
-```text
-M7S_LICENSE_FILE=data/license.token
-```
-
-- ���ʱ���� `M7S_LICENSE`�������ȡ�ļ���
-- `GET /api/license/activate?token=...`��admin��У��ǩ����д�룻
-- `GET /api/license/revoke` ɾ���ļ����� env��
-- ���ԣ�`tests/license_activate.rs`��
-
-����Զ�̼���/��������
-
-## Զ�̼��2026-11-22���ܿأ�
-
-```text
-GET /api/license/activate-remote?server=http://license-host/activate&token=...
+tests/license_enforcement.rs
+tests/license_activate.rs
+tests/license_remote.rs
+tests/license_server.rs
+tests/connection_limit.rs
 ```
 
-- `license::activate_remote` �� HTTP POST �ύ token��
-- ����� 200 + ��ѡ�� token��
-- ������ǩ��д `M7S_LICENSE_FILE`��
-- ���ԣ�`tests/license_remote.rs`��mock server����
+## 限制
 
-����������Ȩ���񡢵����б���Ʒѡ�
-
-## 内置授权服务（2026-11-22）
-
-`	ext
-cargo run --bin license-server
-M7S_LICENSE_BIND=0.0.0.0:8090
-`
-
-- POST /activate 验签返回 token；
-- POST /revoke 加入进程内吊销表；
-- 吊销后 activate 返回 403；
-- `M7S_LICENSE_MAX_ACTIVATIONS=N` 限制成功激活次数，超出返回 429；
-- 吊销表持久化到 `M7S_LICENSE_REVOKED`（默认 `data/license-revoked.json`），启动时加载。
-测试：	ests/license_server.rs。
-
-## 媒体连接硬限制（2026-11-22）
-
-M7S_MAX_CONNECTIONS=N 在 HTTP/HTTPS/RTMP/RTMPS/RTSP/gRPC/QUIC/WebTransport/WHEP/WHIP/ONVIF accept 与 SRT 会话处限制并发连接；
-超限直接断开。
-测试：	ests/connection_limit.rs。
+- 在线激活/吊销为自建 license-server，未对接第三方计费；
+- 多租户隔离/计费未实现；
+- 连接硬限制为进程级，不是每租户。

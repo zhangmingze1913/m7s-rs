@@ -2,7 +2,7 @@
 
 > 更新：2026-11-18 · 对应当前 31 个 crate（5 foundation + 26 plugins）
 >
-> 旧版架构说明已归档为 [`ARCHITECTURE_LEGACY.md`](ARCHITECTURE_LEGACY.md)（内容过期且部分乱码）。
+> 旧版架构说明已归档为 [`ARCHITECTURE_LEGACY.md`](archive/ARCHITECTURE_LEGACY.md)（内容过期且部分乱码）。
 
 ## 1. 总览
 
@@ -184,7 +184,7 @@ DB
 | LL-HLS 完整 PART/PRELOAD | ⏳ 基础已有，完整规范待补 |
 | GB28181 完整录像/PTZ | ⏳ 部分 |
 
-完整的 V6 差异与 P0/P1/P2 排期见 [`V6_DIFF_2026-11-18.md`](V6_DIFF_2026-11-18.md)。
+完整的 V6 差异与 P0/P1/P2 排期见 [`V6_DIFF_2026-11-18.md`](archive/V6_DIFF_2026-11-18.md)。
 
 ## 8. 重新生成图片
 

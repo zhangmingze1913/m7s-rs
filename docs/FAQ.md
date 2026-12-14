@@ -72,5 +72,5 @@ cargo build --release --target x86_64-unknown-linux-musl -p m7s-rs
 
 ## 11. 测试失败怎么办？
 
-先单独运行失败测试；全量测试要求 360 passed。已知历史偶发失败已通过
+先单独运行失败测试；全量测试要求 362 passed。已知历史偶发失败已通过
 QUIC 就绪轮询修复。

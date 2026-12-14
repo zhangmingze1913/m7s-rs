@@ -1,44 +1,78 @@
-# 文档索引
+# m7s-rs 文档索引
 
-> 当前权威状态以本页「现行文档」为准；带日期的早期快照保留作历史记录，不再代表最新状态。
+> 当前状态以本页「现行文档」为准；历史计划/早期报告已移至 [`archive/`](archive/)，仅作追溯，不再代表最新状态。
 
-## 现行文档
+## 1. 入门与总览
 
 | 文档 | 用途 |
 |---|---|
-| [FINAL_DELIVERY_2026-12-09.md](FINAL_DELIVERY_2026-12-09.md) | 最终交付摘要（能力/质量门/未完成项） |\n| [PERF_OPTIMIZATION_2026-12-09.md](PERF_OPTIMIZATION_2026-12-09.md) | 干净环境性能基准与优化记录 |\n| [MONIBUCA_PLUGIN_GAP_PLAN_2026-12-10.md](MONIBUCA_PLUGIN_GAP_PLAN_2026-12-10.md) | Monibuca 协议插件差异与分阶段实施规划 |\n| [STRESS_MONIBUCA_OFFICIAL_2026-12-10.md](STRESS_MONIBUCA_OFFICIAL_2026-12-10.md) | 官方 stress + Go v5 SDK 兼容/性能测试 |\n| [FINAL_PARITY_REPORT_2026-12-09.md](FINAL_PARITY_REPORT_2026-12-09.md) | 与 Monibuca v5/v6 的最终能力矩阵、差距与验证证据 |
-| [PARITY_STATUS_2026-12-09.md](PARITY_STATUS_2026-12-09.md) | 分项对齐状态与性能数据 |
-| [ACCEPTANCE_MATRIX.md](ACCEPTANCE_MATRIX.md) | 验收矩阵与明确未完成项 |
-| [DELIVERY.md](DELIVERY.md) | 交付说明、检查清单、发布流程 |
-| [REMAINING_GAPS.md](REMAINING_GAPS.md) | 仍待完成/待实机验证项 |
-| [MONIBUCA_V5_PARITY_PLAN.md](MONIBUCA_V5_PARITY_PLAN.md) | 实施计划与逐轮实现日志（追加式） |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 运行时架构与数据面设计 |
-| [CLUSTER_TEST.md](CLUSTER_TEST.md) | 集群/QUIC 测试 |
-| [LOAD_TEST.md](LOAD_TEST.md) | 压测方法与历史结果 |
-| [10K_REAL_STREAMS.md](10K_REAL_STREAMS.md) | 10K 真实 RTMP 流验证 |
-| [GB28181.md](GB28181.md) | GB28181 信令/媒体说明 |
-| [HLS_INTEROP.md](HLS_INTEROP.md) | HLS 互操作与编解码验证 |
-| [DEPLOY_CONTAINER.md](DEPLOY_CONTAINER.md) | 容器与部署 |
+| [../README.md](../README.md) | 项目总览、快速开始、协议/端口/配置/性能证据 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 运行时架构、RingBuffer、Dispatcher、分层 |
+| [PROTOCOL_MATRIX.md](PROTOCOL_MATRIX.md) | 协议能力/限制矩阵 |
+| [PLUGINS.md](PLUGINS.md) | 插件/workspace crate 说明 |
+| [MONIBUCA_SITE_REVIEW_2026-12-15.md](MONIBUCA_SITE_REVIEW_2026-12-15.md) | 官网审阅、对照与优化决策 |
+| [ROADMAP_1_0.md](ROADMAP_1_0.md) | 1.0 路线图与完成状态 |
 
-部署清单在仓库 [`deploy/k8s/m7s-rs.yaml`](../deploy/k8s/m7s-rs.yaml)；
-发布标签见 [v0.3.0](https://github.com/zhangmingze1913/m7s-rs/releases/tag/v0.3.0)（含 RTSP H265 推流/播放、传统 MP4 AAC、查询 token）。
+## 2. 部署与运维
 
-## 历史快照（保留，不代表最新状态）
+| 文档 | 用途 |
+|---|---|
+| [OPERATIONS_1_0.md](OPERATIONS_1_0.md) | 部署、端口、配置、观测、故障、升级、安全 |
+| [DEPLOY_CONTAINER.md](DEPLOY_CONTAINER.md) | Docker/K8s 部署 |
+| [FAQ.md](FAQ.md) | 常见问题 |
+| [TLS.md](TLS.md) | TLS/RTMPS/WSS 配置 |
+| [CLIENTS.md](CLIENTS.md) | 客户端/推拉流示例 |
 
-- `V6_DIFF_2026-11-18.md`、`V5_V6_COMPARISON.md`：早期 v5/v6 差异分析；
-- `AUDIT.md`、`REVIEW.md`、`GAP_ANALYSIS.md`、`IMPLEMENTATION_PLAN_V6_GAP.md`、`MONIBUCA_V5_GAP_ANALYSIS.md`：阶段性审计与计划；
-- `BASELINE.md`、`DETAILED_DESIGN.md`、`ARCHITECTURE_LEGACY.md`：早期基线与设计。
+## 3. API 与鉴权
 
-## 快速验证
+| 文档 | 用途 |
+|---|---|
+| [APIFOX_API_EVALUATION_2026-12-13.md](APIFOX_API_EVALUATION_2026-12-13.md) | Apifox 125 接口评测与覆盖 |
+| [API_UNSUPPORTED_2026-12-13.md](API_UNSUPPORTED_2026-12-13.md) | 明确 501 的接口与替代方案 |
+| [RBAC_AUDIT.md](RBAC_AUDIT.md) | 管理面鉴权/RBAC/审计 |
+| [GRPC.md](GRPC.md) | gRPC 服务与 TLS/token |
+| [APIFOX_APIS_2026-12-13.csv](APIFOX_APIS_2026-12-13.csv)、[APIFOX_PATHS_2026-12-13.txt](APIFOX_PATHS_2026-12-13.txt)、[APIFOX_PROBE_2026-12-13.tsv](APIFOX_PROBE_2026-12-13.tsv) | API 清单与探测原始数据 |
 
-```powershell
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-node web/sdk_test.cjs
-node web/admin/test.cjs
-powershell -File scripts/perf_gate.ps1 -Viewers 5000
-```
+## 4. 协议与功能
 
-| [MONIBUCA_SOURCE_DIFF_2026-12-11.md](MONIBUCA_SOURCE_DIFF_2026-12-11.md) | Monibuca v5 源码复核与当前差异 |
+| 文档 | 用途 |
+|---|---|
+| [RTMP.md](RTMP.md)、[RTSP.md](RTSP.md)、[SRT.md](SRT.md)、[WEBRTC.md](WEBRTC.md)、[WEBTRANSPORT.md](WEBTRANSPORT.md)、[GB28181.md](GB28181.md)、[ONVIF.md](ONVIF.md) | 各协议实现与测试 |
+| [RTSP_ACCEPTANCE.md](RTSP_ACCEPTANCE.md)、[RTSP_PULL.md](RTSP_PULL.md) | RTSP 验收/拉流细节 |
+| [QUIC_CLUSTER.md](QUIC_CLUSTER.md)、[CLUSTER_TEST.md](CLUSTER_TEST.md) | Origin/Edge 集群 |
+| [ROOM_LIVE.md](ROOM_LIVE.md) | 房间/直播/会议/客服 |
+| [NATIVE_MEDIA.md](NATIVE_MEDIA.md) | 原生 MP4/HLS/录制/截图/转码/SEI/混流 |
+| [MYSQL.md](MYSQL.md)、[ONTO_DB.md](ONTO_DB.md) | 数据库/元数据持久化 |
+| [DYNAMIC_PLUGINS.md](DYNAMIC_PLUGINS.md) | 动态插件与 WASM |
 
-| [STRESS_MONIBUCA_WSL_2026-12-11.md](STRESS_MONIBUCA_WSL_2026-12-11.md) | WSL2 Linux release + 官方 stress 100/100 推拉结果 |
+## 5. 验证与性能
+
+| 文档 | 用途 |
+|---|---|
+| [SOAK24_KIRI_2026-12-13.md](SOAK24_KIRI_2026-12-13.md) | 24 h soak 最终报告 |
+| [CHAIN_STRESS_2026-12-15.md](CHAIN_STRESS_2026-12-15.md) | v1.2.0 全面链路压测（SRT/HLS/RTSP/浏览器 + 并发 + 60 min soak） |
+| [PERF_FULLCHAIN_KIRI_2026-12-13.md](PERF_FULLCHAIN_KIRI_2026-12-13.md) | 100 推 + 100 拉与 gop_cache 对比 |
+| [CONCURRENCY_KIRI_2026-12-13.md](CONCURRENCY_KIRI_2026-12-13.md) | 1K/5K/10K 并发 |
+| [PURE_4VCPU_2026-12-14.md](PURE_4VCPU_2026-12-14.md) | 冻结 k3s 后 4 vCPU 复测 |
+| [REAL_STREAM_E2E_2026-12-14.md](REAL_STREAM_E2E_2026-12-14.md) | 真实 H.264/AAC HLS/RTSP/浏览器 E2E |
+| [BROWSER_E2E_2026-12-13.md](BROWSER_E2E_2026-12-13.md) | WHEP/WHIP/BatchV2/FLV/HLS 浏览器回归 |
+| [HLS_RTSP_SRT_2026-12-13.md](HLS_RTSP_SRT_2026-12-13.md) | HLS TS 结构 + RTSP/SRT 协议测试 |
+| [FAULT_INJECTION_2026-12-13.md](FAULT_INJECTION_2026-12-13.md) | 故障注入与恢复 |
+| [GB28181_VALIDATION_2026-12-13.md](GB28181_VALIDATION_2026-12-13.md) | GB28181 真机验证边界 |
+| [TESTING.md](TESTING.md) | 测试方法与测试集 |
+| [LICENSE_AUDIT_2026-12-13.md](LICENSE_AUDIT_2026-12-13.md) | 依赖许可证审计 |
+
+## 6. 发布
+
+| 文档 | 用途 |
+|---|---|
+| [RELEASE_PROCESS.md](RELEASE_PROCESS.md) | 发布流程与门禁 |
+| [V0_9_RC_CHECKLIST.md](V0_9_RC_CHECKLIST.md) | RC 检查清单 |
+| [RELEASE_BUILD_2026-12-14.md](RELEASE_BUILD_2026-12-14.md) | release 构建与冒烟 |
+| [RELEASE_GATE_2026-12-14.md](RELEASE_GATE_2026-12-14.md) | release gate 实测 |
+| [RELEASE_NOTES_1_2_0.md](RELEASE_NOTES_1_2_0.md)、[RELEASE_NOTES_1_1_0.md](RELEASE_NOTES_1_1_0.md)、[RELEASE_NOTES_1_0_1.md](RELEASE_NOTES_1_0_1.md)、[RELEASE_NOTES_1_0.md](RELEASE_NOTES_1_0.md) | 各版本说明 |
+
+## 7. 历史归档
+
+[`archive/`](archive/) 保存早期 V5/V6 差异分析、阶段计划、旧压测/验收报告与旧架构文档。
+这些文档日期较早、部分内容已过时或链接指向旧路径；仅用于追溯，不应作为当前行为依据。

@@ -272,13 +272,39 @@ impl Stream {
         self.dispatcher.subscribe(self.cache_snapshot())
     }
 
-    /// Full ring backlog (no latest-GOP trimming), for segmenters/recorders.
+    /// Full ring backlog (no latest-GOP trimming) with the latest codec config
+    /// tags prepended, for segmenters/recorders.
+    ///
+    /// Config tags are kept outside the bounded ring, so a segmenter that
+    /// starts after the ring has evicted the original config would otherwise
+    /// emit HLS segments without SPS/PPS. Config tags still present in the ring
+    /// are removed from the tail to avoid parsing stale duplicates.
     pub fn tag_reader_all(&self) -> Box<dyn m7s_sdk::TagReader> {
         self.subscribers.fetch_add(1, Ordering::Relaxed);
-        Box::new(StreamTagReaderAll(
-            self.dispatcher
-                .subscribe(self.ring.snapshot(self.gop_cache)),
-        ))
+        let is_config = |t: &FlvTag| match t.tag_type {
+            9 => {
+                t.data.len() > 1
+                    && (t.data[1] == 0 || (t.data[0] & 0x80 != 0 && t.data[0] & 1 == 0))
+            }
+            8 => t.data.len() > 1 && t.data[1] == 0,
+            _ => false,
+        };
+        let configs: Vec<SharedTag> = self
+            .configs
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect();
+        let ring = self.ring.snapshot(self.gop_cache);
+        let mut tags = Vec::with_capacity(configs.len() + ring.len());
+        tags.extend(configs.iter().cloned());
+        if configs.is_empty() {
+            tags.extend(ring);
+        } else {
+            tags.extend(ring.into_iter().filter(|t| !is_config(t)));
+        }
+        Box::new(StreamTagReaderAll(self.dispatcher.subscribe(tags)))
     }
 
     /// Reader for shared hubs that account subscribers per client instead.
@@ -924,5 +950,43 @@ mod tests {
         assert!(mgr.get("live", "dest-alias").is_some());
         assert!(mgr.remove("live", "source-alias"));
         assert!(mgr.get("live", "dest-alias").is_none());
+    }
+
+    #[test]
+    fn tag_reader_all_prepends_config_after_ring_eviction() {
+        let mgr = StreamManager::new(2);
+        let stream = mgr.get_or_create("live", "cfg-evict");
+        let cfg = Arc::new(FlvTag::new(
+            9,
+            0,
+            vec![
+                0x17, 0, 0, 0, 0, 1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 4,
+                0x68, 0xce, 6, 0xe2,
+            ],
+        ));
+        stream.push(cfg);
+        // More frames than the ring keeps, so the original config tag is
+        // evicted from the ring while `configs` still retains it.
+        for i in 1..=8 {
+            stream.push(Arc::new(FlvTag::new(
+                9,
+                i * 40,
+                vec![0x27, 1, 0, 0, 0, 0, 0, 0, 4, 0x41, 1, 2, 3],
+            )));
+        }
+        let mut reader = stream.tag_reader_all();
+        let first = reader.try_next().expect("reader must yield config first");
+        assert_eq!(first.tag_type, 9);
+        assert_eq!(first.data[1], 0, "first tag must be the AVC config");
+        let mut duplicate_configs = 0;
+        while let Some(tag) = reader.try_next() {
+            if tag.tag_type == 9 && tag.data.len() > 1 && tag.data[1] == 0 {
+                duplicate_configs += 1;
+            }
+        }
+        assert_eq!(
+            duplicate_configs, 0,
+            "ring copies of config must be dropped"
+        );
     }
 }
