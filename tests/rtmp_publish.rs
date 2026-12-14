@@ -50,6 +50,7 @@ fn rtmp_publish_appears_on_http_flv() {
                 rtmps_bind: String::new(),
                 gop_cache: 10,
                 idle_timeout: 30,
+                dispatcher_workers: 0,
                 backlog: 1024,
             },
             cluster: ClusterConfig::default(),

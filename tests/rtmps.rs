@@ -33,6 +33,7 @@ fn rtmps_publish_reaches_stream_manager() {
                 rtmps_bind: String::new(),
                 gop_cache: 10,
                 idle_timeout: 30,
+                dispatcher_workers: 0,
                 backlog: 128,
             },
             cluster: ClusterConfig::default(),

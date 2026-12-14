@@ -30,7 +30,8 @@ docker run --rm -p 8180:8180 -p 1935:1935 \
 | 8554 | RTSP |
 | 8081 | WHEP |
 | 8082 | WHIP |
-| 8888/udp | SRT（按配置） |
+| 6000/udp | SRT（默认；与 WebRTC 9000-9100 错开） |
+| 9000-9100/udp | WebRTC ICE 媒体 |
 | 4443 | WebTransport |
 
 ## 2. 关键配置
@@ -41,6 +42,7 @@ http_bind = "0.0.0.0:8180"
 rtmp_bind = "0.0.0.0:1935"
 gop_cache = 256        # 约 10 s@25fps；长 GOP 请调大
 idle_timeout = 30      # 无观众且无新帧的流清理秒数，0 关闭
+dispatcher_workers = 0 # 0=按流内联；N=分片 worker 池
 backlog = 32768
 
 [auth]
@@ -50,6 +52,7 @@ publish_key = ""       # 可选推流鉴权
 
 - `gop_cache` 与内存：每流 ring 约 `gop_cache × 帧大小`；
 - `idle_timeout` 不要小于最长 GOP/推流停顿预期；
+- `dispatcher_workers` 修改后需重启生效；0 为按流内联，适合已验证的 4 vCPU 默认部署；
 - 生产启用 `api_token` 或 JWT。
 
 ## 3. 观测

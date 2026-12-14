@@ -19,6 +19,6 @@ COPY docs ./docs
 COPY README.md LICENSE ./
 RUN mkdir -p /data/record && useradd -r -u 10001 m7s && chown -R m7s:m7s /app /data
 USER m7s
-EXPOSE 8180 1935 8554 8081 8082 8083 9000 4443 50051 9443
+EXPOSE 8180 1935 8554 8081 8082 8083 6000 9000-9100 4443 50051 9443
 ENTRYPOINT ["m7s-rs"]
 CMD ["--config", "/app/config/server.toml"]

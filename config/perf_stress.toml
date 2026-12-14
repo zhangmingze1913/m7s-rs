@@ -4,6 +4,8 @@ rtmp_bind = "0.0.0.0:1935"
 rtmps_bind = ""
 gop_cache = 256
 backlog = 32768
+idle_timeout = 30
+dispatcher_workers = 0
 
 [tls]
 enabled = false
@@ -16,7 +18,7 @@ chunk_size = 4096
 
 [srt]
 enabled = true
-listen = "0.0.0.0:9000"
+listen = "0.0.0.0:6000"
 passphrase = ""
 latency_ms = 120
 

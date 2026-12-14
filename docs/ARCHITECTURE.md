@@ -45,7 +45,7 @@
 | GOP/config cache | 新订阅者先回放配置 + 最近 GOP，减少黑屏/花屏 |
 | `Dispatcher` | 一次 push 对 N 个订阅者 `try_send`，每流独立 |
 | bounded 150 | 慢订阅者满则丢帧，发布者不阻塞；`m7s_dispatch_dropped_total` 可观测 |
-| `DispatcherPool` | 按 stream key 分片，`M7S_DISPATCHER_WORKERS` 配置 |
+| `DispatcherPool` | 按 stream key 分片，`server.dispatcher_workers` / `M7S_DISPATCHER_WORKERS` 配置 |
 | tap / tag_reader | WHEP/HLS/RTSP 等按需拉流，不占用 Dispatcher 订阅槽 |
 | 时间戳单调化 | `Stream::push` 对回退时间戳做修正 |
 
@@ -55,7 +55,7 @@
 |---|---|---|
 | 接入 | RTMP/RTMPS | `:1935`，chunk/AMF0，publish/play |
 | 接入 | RTSP | `:8554`，TCP interleaved + UDP，H.264/AAC |
-| 接入 | SRT | `:9000`，Listener + AES-128（sapflow-srt） |
+| 接入 | SRT | `:6000`（默认，与 WebRTC 9000-9100 错开），Listener + AES-128（sapflow-srt） |
 | 接入 | WHIP | `:8082`，WebRTC 上行 RTP → FLV |
 | 接入 | WebTransport | `:4443`，QUIC/HTTP3 datagram + bi-stream TS |
 | 接入 | GB28181 | SIP/PS/RTP，Catalog/Invite/PTZ/回放 |

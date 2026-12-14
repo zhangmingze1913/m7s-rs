@@ -115,10 +115,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
         .format_timestamp_millis()
         .try_init()
         .ok();
-    let workers = std::env::var("M7S_DISPATCHER_WORKERS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
+    let workers = cfg.server.dispatcher_workers;
     m7s_rs::dispatcher::init_pool(workers);
     if let Ok(v) = std::env::var("M7S_WASM_HOT_RELOAD") {
         m7s_rs::wasm_plugin::start_watcher(v.parse().unwrap_or(5));

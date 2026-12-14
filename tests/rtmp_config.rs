@@ -6,6 +6,9 @@ fn rtmp_config_defaults_and_chunk_bounds() {
     assert!(cfg.rtmp.enabled);
     assert_eq!(cfg.rtmp.chunk_size, 4096);
     assert!(cfg.server.rtmps_bind.is_empty());
+    assert_eq!(cfg.server.gop_cache, 256);
+    assert_eq!(cfg.server.idle_timeout, 30);
+    assert_eq!(cfg.server.dispatcher_workers, 0);
 
     assert_eq!(m7s_plugin_rtmp::server::chunk_size(), 4096);
     m7s_plugin_rtmp::server::set_chunk_size(0);
@@ -15,7 +18,7 @@ fn rtmp_config_defaults_and_chunk_bounds() {
     m7s_plugin_rtmp::server::set_chunk_size(2048);
     assert_eq!(m7s_plugin_rtmp::server::chunk_size(), 2048);
 
-    assert_eq!(cfg.srt.listen, "0.0.0.0:9000");
+    assert_eq!(cfg.srt.listen, "0.0.0.0:6000");
     assert!(cfg.srt.passphrase.is_empty());
     assert_eq!(cfg.srt.latency_ms, 120);
     assert_eq!(cfg.webrtc.whep_bind, "0.0.0.0:8081");

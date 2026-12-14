@@ -52,7 +52,7 @@ impl Default for SrtConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            listen: "0.0.0.0:9000".to_string(),
+            listen: "0.0.0.0:6000".to_string(),
             passphrase: String::new(),
             latency_ms: 120,
         }
@@ -195,6 +195,8 @@ pub struct ServerConfig {
     pub gop_cache: usize,
     /// Remove streams with no subscribers after this many seconds; 0 disables.
     pub idle_timeout: u64,
+    /// Sharded dispatcher workers; 0 runs dispatch inline per stream.
+    pub dispatcher_workers: usize,
     pub backlog: u32,
 }
 
@@ -346,6 +348,7 @@ impl Default for ServerConfig {
             rtmps_bind: String::new(),
             gop_cache: 256,
             idle_timeout: 30,
+            dispatcher_workers: 0,
             backlog: 4096,
         }
     }
@@ -384,7 +387,8 @@ pub fn schema() -> serde_json::Value {
                     "rtmps_bind": field("string", "0.0.0.0:1936"),
                     "backlog": field("number", 1024),
                     "gop_cache": field("number", 256),
-                    "idle_timeout": field("number", 30)
+                    "idle_timeout": field("number", 30),
+                    "dispatcher_workers": field("number", 0)
                 }
             },
             "rtmp": {"type": "object", "properties": {
@@ -397,7 +401,7 @@ pub fn schema() -> serde_json::Value {
             }},
             "srt": {"type": "object", "properties": {
                 "enabled": field("boolean", true),
-                "listen": field("string", "0.0.0.0:9000"),
+                "listen": field("string", "0.0.0.0:6000"),
                 "latency_ms": field("number", 120)
             }},
             "webrtc": {"type": "object", "properties": {
@@ -461,6 +465,9 @@ impl Config {
         }
         if let Some(v) = s("M7S_IDLE_TIMEOUT").and_then(|v| v.parse().ok()) {
             self.server.idle_timeout = v;
+        }
+        if let Some(v) = n("M7S_DISPATCHER_WORKERS") {
+            self.server.dispatcher_workers = v;
         }
         if let Some(v) = s("M7S_RTMPS_BIND") {
             self.server.rtmps_bind = v;
