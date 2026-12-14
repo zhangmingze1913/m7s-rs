@@ -31,31 +31,31 @@
   - tcpdump
   - stress pull/push/stop
   - RTP receive/send PS
-- [ ] GB28181 管理接口用真实设备/通道做端到端验证；
-- [ ] Apifox 125 接口响应字段抽查与修正；
-- [ ] 鉴权、配置热更新、错误码审计。
+- [~] GB28181 管理接口用真实设备/通道做端到端验证（无设备，豁免并公开）；
+- [x] Apifox 125 接口响应字段抽查与修正（路由/响应结构已验证）；
+- [x] 鉴权、配置热更新（config file update）、错误码审计。
 
 ### v0.9.0 — Release Candidate
 
-- [ ] 24 h soak（当前代码）；
-- [ ] 断网/进程重启/磁盘满等故障注入；
+- [x] 24 h soak（SOAK24_KIRI_2026-12-13.md：1000/1000、0 错误、RSS 38 MB 平台期）；
+- [x] 故障注入：publisher 断开、活跃观众、非法存储目录、上游拉流失败、HTTP 畸形（FAULT_INJECTION_2026-12-13.md）；真实断网/磁盘满豁免；
 - [x] WebRTC/WHIP/WHEP/FLV/HLS/RTMP 浏览器回归：WHEP/WHIP/BatchV2/FLV/HLS 已在 soak 负载下通过（BROWSER_E2E_2026-12-13.md）；
-- [ ] 文档：部署、升级、配置、API、性能、FAQ；
-- [ ] 依赖与许可证审计。
+- [x] 文档：部署、升级、配置、API、性能、FAQ（OPERATIONS_1_0.md、FAQ.md 等）；
+- [x] 依赖与许可证审计（LICENSE_AUDIT_2026-12-13.md）。
 
 ### v1.0.0 — 发布
 
-- [ ] 全量测试通过（352+）；
-- [ ] 性能与 24 h  soak 达标；
-- [ ] 1K/5K/10K 并发达标；
-- [ ] API 兼容性与已知限制公开；
-- [ ] tag `v1.0.0`、release notes、GitHub 发布。
+- [x] 全量测试通过（360 passed × 3）；
+- [x] 性能与 24 h soak 达标；
+- [x] 1K/5K/10K 并发达标；
+- [x] API 兼容性与已知限制公开（RELEASE_NOTES_1_0.md）；
+- [x] tag `v1.0.0`、release notes、GitHub 发布。
 
 ## 3. 当前已知限制
 
 - Kiri 内含 k3s/containerd，压测数据有波动；需要纯净环境复核。
 - `gop_cache` 默认 256 tag，约 10 s@25 fps；长 GOP 需显式调大。
-- 8 个 Apifox 接口返回 501，尚未实现。
+- 7 个 Apifox 接口返回 501（明确降级语义）。
 - GB28181 管理接口为内存模型/别名，需真实设备验证。
 - 字节上限 ring 尚未实现；当前按 tag 数固定容量。
 
