@@ -3,6 +3,7 @@
 <head><meta charset="utf-8"><title>m7s browser e2e</title></head>
 <body>
 <pre id="out">E2E_RESULT {}</pre>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js"></script>
 <script>
 const R = {};
 const SERVER = "http://127.0.0.1:18080";
@@ -208,12 +209,55 @@ async function testHls() {
   }
 }
 
+async function testHlsPlayback() {
+  if (!window.Hls) {
+    log('hls_playback', {ok: false, error: 'hls.js not loaded'});
+    return;
+  }
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.style.width = '160px';
+  document.body.appendChild(video);
+  const hls = new Hls({lowLatencyMode: true, enableWorker: true});
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('manifest timeout')), 8000);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => { clearTimeout(timer); resolve(); });
+      hls.on(Hls.Events.ERROR, (_e, d) => {
+        if (d.fatal) { clearTimeout(timer); reject(new Error(d.type + ':' + d.details)); }
+      });
+      hls.loadSource(SERVER + '/hls/live/chain0/index.m3u8');
+      hls.attachMedia(video);
+    });
+    await video.play().catch(() => {});
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline && !(video.videoWidth > 0 && video.currentTime > 0)) {
+      await new Promise(r => setTimeout(r, 200));
+    }
+    log('hls_playback', {
+      ok: video.videoWidth > 0 && video.currentTime > 0,
+      width: video.videoWidth,
+      height: video.videoHeight,
+      currentTime: video.currentTime,
+      readyState: video.readyState,
+      networkState: video.networkState,
+    });
+  } catch (e) {
+    log('hls_playback', {ok: false, error: String(e)});
+  } finally {
+    try { hls.destroy(); } catch (e) {}
+    video.remove();
+  }
+}
+
 (async () => {
   try { await testWhep(); } catch (e) { log('whep_error', String(e)); }
   try { await testBatchV2(); } catch (e) { log('batchv2_error', String(e)); }
   try { await testWhip(); } catch (e) { log('whip_error', String(e)); }
   try { await testFlv(); } catch (e) { log('flv_error', String(e)); }
   try { await testHls(); } catch (e) { log('hls_error', String(e)); }
+  try { await testHlsPlayback(); } catch (e) { log('hls_playback_error', String(e)); }
   log('done', true);
   document.title = 'E2E_DONE';
 })();

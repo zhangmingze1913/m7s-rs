@@ -26,14 +26,14 @@
 - [x] 100 推 + 100 拉：100/100，RSS 约 147 MB，CPU 404 ticks；
 - [x] 1K/5K/10K 并发全部通过；
 - [x] 长 GOP 起播修复 + 自动化回归；
-- [~] 纯净 4 vCPU 环境复测：**豁免**（Kiri 带 k3s，数据有波动；在 Release Notes 说明）。
+- [x] 纯净 4 vCPU 环境复测：冻结 k3s 后完成（PURE_4VCPU_2026-12-14.md）；
 
 ## 4. 客户端/协议
 
 - [x] WHEP/WHIP/BatchV2 浏览器 E2E（含 soak 负载下）；
 - [x] HTTP-FLV/HLS 浏览器请求验证；
-- [x] HLS：m3u8 + TS 分片结构（PAT/PMT/PES）通过；播放器渲染**豁免**（无真实编码流）；
-- [x] RTSP/SRT 协议测试通过；第三方客户端端到端**豁免**（在 Release Notes 公开）。
+- [x] HLS：m3u8 + TS 分片结构通过；真实 H.264 流下 hls.js 浏览器渲染通过（REAL_STREAM_E2E_2026-12-14.md）；
+- [x] RTSP/SRT 协议测试通过；ffmpeg 客户端拉取 HLS/RTSP 真实流通过（REAL_STREAM_E2E_2026-12-14.md）。
 
 ## 5. 质量
 
@@ -55,8 +55,5 @@
 以下项目不阻塞 1.0，但已在 Release Notes 公开：
 
 1. GB28181 真实设备端到端验证；
-2. 纯净 4 vCPU 环境性能复测；
-3. HLS 浏览器播放器实际解码渲染；
-4. RTSP/SRT 第三方客户端端到端；
-5. 真实磁盘满/网络分区故障注入；
-6. 7 个 501 接口。
+2. 真实磁盘满/网络分区故障注入；
+3. 7 个 501 接口。
