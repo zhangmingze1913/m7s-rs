@@ -549,6 +549,7 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     m7s_rs::transcode::cleanup();
     m7s_rs::rtp_forward::cleanup();
     m7s_rs::rtp_ps::stop_all();
+    m7s_rs::stress_api::stop_all();
     println!("m7s-rs stopped");
     let _ = state.streams.count();
     Ok(())

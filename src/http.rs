@@ -1309,15 +1309,91 @@ where
             return respond_json(
                 &mut socket,
                 200,
-                &json!({"code":0,"data":{"pull":0,"push":0}}),
+                &json!({"code":0,"data":crate::stress_api::counts()}),
             )
             .await;
         }
-        if path.starts_with("/stress/api/") {
+        if let Some(rest) = path.strip_prefix("/stress/api/") {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let arg = |name: &str| {
+                q.split('&')
+                    .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+                    .map(str::to_string)
+            };
+            if rest == "status" {
+                return respond_json(&mut socket, 200, &crate::stress_api::status()).await;
+            }
+            if rest == "stop/push" {
+                let stopped = crate::stress_api::stop_push();
+                return respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"stopped":stopped,"counts":crate::stress_api::counts()}),
+                )
+                .await;
+            }
+            if rest == "stop/pull" {
+                let stopped = crate::stress_api::stop_pull();
+                return respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"stopped":stopped,"counts":crate::stress_api::counts()}),
+                )
+                .await;
+            }
+            if let Some(rest) = rest.strip_prefix("push/") {
+                let (protocol, count) = rest.split_once('/').unwrap_or((rest, "0"));
+                let count = count.parse::<usize>().unwrap_or(0);
+                let prefix = arg("prefix");
+                return match crate::stress_api::start_push(
+                    state.streams.clone(),
+                    protocol,
+                    count,
+                    prefix.as_deref(),
+                ) {
+                    Ok(n) => {
+                        respond_json(
+                            &mut socket,
+                            200,
+                            &json!({"code":0,"protocol":protocol,"started":n,
+                                    "counts":crate::stress_api::counts()}),
+                        )
+                        .await
+                    }
+                    Err(e) => {
+                        respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await
+                    }
+                };
+            }
+            if let Some(rest) = rest.strip_prefix("pull/") {
+                let (protocol, count) = rest.split_once('/').unwrap_or((rest, "0"));
+                let count = count.parse::<usize>().unwrap_or(0);
+                let url = arg("url");
+                let stream = arg("stream");
+                return match crate::stress_api::start_pull(
+                    protocol,
+                    count,
+                    url.as_deref(),
+                    stream.as_deref(),
+                ) {
+                    Ok(n) => {
+                        respond_json(
+                            &mut socket,
+                            200,
+                            &json!({"code":0,"protocol":protocol,"started":n,
+                                    "counts":crate::stress_api::counts()}),
+                        )
+                        .await
+                    }
+                    Err(e) => {
+                        respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await
+                    }
+                };
+            }
             return respond_json(
                 &mut socket,
-                501,
-                &json!({"code":501,"message":"stress API is not enabled in this build"}),
+                404,
+                &json!({"code":404,"message":"unknown stress action"}),
             )
             .await;
         }

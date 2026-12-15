@@ -27,8 +27,9 @@ paused 流不会被 idle 清理。
 
 ## 4. 为什么还有 API 返回 501？
 
-目前剩 5 个：tcpdump 与 4 个 stress 接口，需要额外权限/独立压测设计；
-RTP/PS 的 send/receive 已在 v1.3.0 实现。详见 `API_UNSUPPORTED_2026-12-13.md`。
+目前只剩 `tcpdump` 需要 `CAP_NET_RAW`/主机抓包权限；
+RTP/PS 的 send/receive 已在 v1.3.0 实现，stress API 已在 v1.4.0 实现。
+详见 `API_UNSUPPORTED_2026-12-13.md`。
 
 ## 5. GB28181 接口能用吗？
 
@@ -72,5 +73,5 @@ cargo build --release --target x86_64-unknown-linux-musl -p m7s-rs
 
 ## 11. 测试失败怎么办？
 
-先单独运行失败测试；全量测试要求 368 passed。已知历史偶发失败已通过
+先单独运行失败测试；全量测试要求 370 passed。已知历史偶发失败已通过
 QUIC 就绪轮询修复。

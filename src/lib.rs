@@ -53,6 +53,7 @@ pub mod snap;
 pub mod srt;
 pub mod srt_proxy;
 pub mod stream;
+pub mod stress_api;
 pub mod webhook;
 
 static CONFIG: std::sync::OnceLock<std::sync::RwLock<Option<crate::config::Config>>> =

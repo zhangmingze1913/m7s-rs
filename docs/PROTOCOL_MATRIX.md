@@ -15,6 +15,7 @@
 | GB28181 | ✅ | ✅ | SIP UDP/TCP、REGISTER/Digest、Catalog、INVITE/Playback、RTP/PS、PTZ、录像查询、级联、管理 API | 46 项测试；真机未联调 |
 | WebTransport | ✅ | ✅ | QUIC/HTTP3、datagram/stream MPEG-TS 入流、egress | 协议测试 |
 | RTP/PS API | ✅ | ✅ | `/rtp/send/ps`、`/rtp/receive/ps`、`/rtp/ps/list|stop`、`/rtp/api/forward`、`/replay/ps/` | `tests/rtp_ps.rs` 环回 |
+| 内置压测 API | ✅ | ✅ | `/stress/api/push|pull|stop|count|status`（合成流 + 内部 HTTP-FLV 客户端） | `tests/stress_api.rs` |
 | ONVIF | — | ✅ | Device/Media2/PTZ/Events、WS-Security、WS-Discovery、客户端、自动拉流 | mock 设备测试；真机未联调 |
 | HomeKit | — | — | 插件骨架/发现 | 基础单元 |
 | V4L2 / ALSA | — | — | Linux 采集插件 | 平台相关 |
@@ -36,8 +37,7 @@
 
 ## 3. 明确未实现（501）
 
-- `/debug/api/tcpdump`
-- `/stress/api/pull|push|stop`
+- `/debug/api/tcpdump`（需 `CAP_NET_RAW`/主机抓包权限）
 - 详见 [API_UNSUPPORTED_2026-12-13.md](API_UNSUPPORTED_2026-12-13.md)。
 
 ## 4. 验证边界
