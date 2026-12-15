@@ -147,6 +147,10 @@ impl Stream {
         self.key.clone()
     }
 
+    pub fn started_ms(&self) -> i64 {
+        self.started_ms
+    }
+
     /// Publish one media/metadata tag into the stream.
     ///
     /// Order matters: cache/config must be updated before fan-out so a viewer

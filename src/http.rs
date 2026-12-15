@@ -2124,7 +2124,11 @@ where
             }
         }
     }
-    if (path.starts_with("/api") || path.starts_with("/v6/api") || path.starts_with("/cluster/api"))
+    if (path.starts_with("/api")
+        || path.starts_with("/v6/api")
+        || path.starts_with("/cluster/api")
+        || path == "/config"
+        || path.starts_with("/config/"))
         && !authorized
         && path != "/api/login"
         && path != "/v6/api/login"
@@ -2149,6 +2153,28 @@ where
         || path.starts_with("/api/tenants");
     if admin_only && role != "admin" {
         return respond_json(&mut socket, 403, &json!({"code":403,"message":"forbidden"})).await;
+    }
+    // Monibuca v6 REST surface + config framework (falls back to the legacy
+    // `/v6/api` -> `/api` alias for paths not implemented here).
+    if let Some(rest) = path.strip_prefix("/v6/api/") {
+        if crate::http_v6::handle(
+            &mut socket,
+            &state,
+            rest,
+            method,
+            &target,
+            request_body,
+            &role,
+        )
+        .await?
+        {
+            return Ok(());
+        }
+    }
+    if crate::http_v6::handle_config(&mut socket, &state, &path, method, request_body, &role)
+        .await?
+    {
+        return Ok(());
     }
     // --- Streaming routes are handled before the JSON route match. ---
     if let Some(rest) = path.strip_prefix("/api/record/event/") {

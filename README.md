@@ -3,8 +3,8 @@
 **Rust 流媒体服务器引擎**：RTMP / RTSP / HTTP-FLV / HLS / WebRTC / SRT / GB28181 / WebTransport，
 内置零拷贝 RingBuffer、Dispatcher 分发、Origin/Edge QUIC 集群、录制、截图、转码、房间与 Web SDK。
 
-> **状态：v1.4.0（2026-12-15）。**
-> 24 h soak（100 推 + 1,000 拉）通过；10K HTTP-FLV 并发通过；370 全量测试通过；release gate 通过。
+> **状态：v1.5.0（2026-12-15）。**
+> 24 h soak（100 推 + 1,000 拉）通过；10K HTTP-FLV 并发通过；372 全量测试通过；release gate 通过。
 
 ## 与 Monibuca 的关系
 
@@ -191,6 +191,14 @@ RTP/PS API：`GET /rtp/send/ps?stream=live/src&target=udp://127.0.0.1:5000`、
 内置压测 API：`GET /stress/api/push/rtmp/2`、`GET /stress/api/pull/flv/10?stream=live/stress_0`、
 `GET /stress/api/stop/push|pull`、`GET /stress/api/count|status`。
 
+v6 REST 兼容：`GET /v6/api/streams?page=1&per_page=20`、`GET/DELETE /v6/api/streams/{streamPath}`、
+`/v6/api/streams/{path}/subscribers|tracks/video|audio`、`/v6/api/system/info|summary|health`、
+`/v6/api/plugins`、`/v6/api/aliases`、`/v6/api/streams/secret`（未覆盖路径回退旧 `/api`）。
+
+配置框架：`GET /config/`、`/config/global`、`/config/{plugin}`、`/config/schema/{plugin}`、
+`PUT /config/{plugin}`（增量合并+校验+保存+热重载）、`POST /config/validate`、
+`POST /config/reset/{plugin}`、`GET /config/debug`。
+
 明确不支持（HTTP 501）：仅 `/debug/api/tcpdump`（需主机抓包权限）；
 详见 [API_UNSUPPORTED_2026-12-13.md](docs/API_UNSUPPORTED_2026-12-13.md)。
 
@@ -257,7 +265,7 @@ deploy/       K8s / Caddy
 | 真实 H.264/AAC | HLS/RTSP ffmpeg 各解码 60 帧；浏览器 hls.js 320×240 实际播放；WHEP/WHIP/BatchV2/FLV 通过 | [REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md) |
 | 浏览器 E2E | WHEP/WHIP/BatchV2/FLV/HLS 通过（含 soak 负载下） | [BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md) |
 | 故障注入 | HTTP 畸形、kill publisher、活跃观众、非法录像目录、上游拉流失败 | [FAULT_INJECTION_2026-12-13.md](docs/FAULT_INJECTION_2026-12-13.md) |
-| 全量测试 | 370 passed；fmt/clippy 通过 | [RELEASE_GATE_2026-12-14.md](docs/RELEASE_GATE_2026-12-14.md) |
+| 全量测试 | 372 passed；fmt/clippy 通过 | [RELEASE_GATE_2026-12-14.md](docs/RELEASE_GATE_2026-12-14.md) |
 | 许可证审计 | 417 crates.io 依赖，0 缺失，无 copyleft-only | [LICENSE_AUDIT_2026-12-13.md](docs/LICENSE_AUDIT_2026-12-13.md) |
 
 性能说明：Kiri 环境自带 k3s，带后台负载时数据有波动；上表 4 vCPU 数据为冻结 k3s 后复测。
@@ -267,18 +275,21 @@ deploy/       K8s / Caddy
 - GB28181 真实设备/上级平台端到端未验证（无设备）；
 - 1 个 501 接口（tcpdump，需主机抓包权限）；
 - 无 ZEGO 兼容层、无 V6 级三级上报与运营大盘；
+- 未实现 JT1078 与官方 Admin/配置 HTML 页面；`/v6/api/proxies/*`、`/v6/api/tasks/*` 等高级 v6 端点未逐一实现；
 - 真实磁盘满/网络分区物理故障注入未做；
 - HLS/RTSP 已用 ffmpeg/hls.js 验证，未覆盖 VLC/Safari 等全部客户端；
 - 配置格式为 TOML，与 Monibuca 官方 YAML 不通用。
 
-## 文档索引\n\n完整分类与归档见 [docs/README.md](docs/README.md)（现行文档 / 历史归档）；与 Monibuca 的差异复盘见 [MONIBUCA_GAP_REVIEW_2026-12-15.md](docs/MONIBUCA_GAP_REVIEW_2026-12-15.md)。
+## 文档索引
+
+完整分类与归档见 [docs/README.md](docs/README.md)（现行文档 / 历史归档）；与 Monibuca 的差异复盘见 [MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)、[MONIBUCA_GAP_REVIEW_2026-12-15.md](docs/MONIBUCA_GAP_REVIEW_2026-12-15.md)。
 
 - 架构与规划：[ROADMAP_1_0.md](docs/ROADMAP_1_0.md)、[ARCHITECTURE.md](docs/ARCHITECTURE.md)、[MONIBUCA_SITE_REVIEW_2026-12-15.md](docs/MONIBUCA_SITE_REVIEW_2026-12-15.md)
 - API：[APIFOX_API_EVALUATION_2026-12-13.md](docs/APIFOX_API_EVALUATION_2026-12-13.md)、[API_UNSUPPORTED_2026-12-13.md](docs/API_UNSUPPORTED_2026-12-13.md)
 - 性能/稳定性：[PERF_FULLCHAIN_KIRI_2026-12-13.md](docs/PERF_FULLCHAIN_KIRI_2026-12-13.md)、[CONCURRENCY_KIRI_2026-12-13.md](docs/CONCURRENCY_KIRI_2026-12-13.md)、[PURE_4VCPU_2026-12-14.md](docs/PURE_4VCPU_2026-12-14.md)、[SOAK24_KIRI_2026-12-13.md](docs/SOAK24_KIRI_2026-12-13.md)
 - 验证：[REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md)、[BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md)、[HLS_RTSP_SRT_2026-12-13.md](docs/HLS_RTSP_SRT_2026-12-13.md)、[FAULT_INJECTION_2026-12-13.md](docs/FAULT_INJECTION_2026-12-13.md)
 - 运维/发布：[OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、[FAQ.md](docs/FAQ.md)、[RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)、[V0_9_RC_CHECKLIST.md](docs/V0_9_RC_CHECKLIST.md)
-- Release Notes：[RELEASE_NOTES_1_4_0.md](docs/RELEASE_NOTES_1_4_0.md)、[RELEASE_NOTES_1_3_0.md](docs/RELEASE_NOTES_1_3_0.md)、[RELEASE_NOTES_1_2_0.md](docs/RELEASE_NOTES_1_2_0.md)、[RELEASE_NOTES_1_1_0.md](docs/RELEASE_NOTES_1_1_0.md)、[RELEASE_NOTES_1_0_1.md](docs/RELEASE_NOTES_1_0_1.md)、[RELEASE_NOTES_1_0.md](docs/RELEASE_NOTES_1_0.md)
+- Release Notes：[RELEASE_NOTES_1_5_0.md](docs/RELEASE_NOTES_1_5_0.md)、[RELEASE_NOTES_1_4_0.md](docs/RELEASE_NOTES_1_4_0.md)、[RELEASE_NOTES_1_3_0.md](docs/RELEASE_NOTES_1_3_0.md)、[RELEASE_NOTES_1_2_0.md](docs/RELEASE_NOTES_1_2_0.md)、[RELEASE_NOTES_1_1_0.md](docs/RELEASE_NOTES_1_1_0.md)、[RELEASE_NOTES_1_0_1.md](docs/RELEASE_NOTES_1_0_1.md)、[RELEASE_NOTES_1_0.md](docs/RELEASE_NOTES_1_0.md)
 
 ## 开发与测试
 
@@ -289,7 +300,7 @@ cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
 
 # 发布门禁
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.1.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.5.0
 ```
 
 ## 许可

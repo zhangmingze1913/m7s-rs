@@ -18,6 +18,7 @@ pub mod hls;
 pub mod http;
 pub mod http_client;
 pub mod http_flv;
+pub mod http_v6;
 pub mod license;
 pub mod license_server;
 pub mod media;
@@ -67,6 +68,13 @@ pub fn set_config(cfg: crate::config::Config) {
 pub fn replace_config(cfg: crate::config::Config) {
     let lock = CONFIG.get_or_init(|| std::sync::RwLock::new(None));
     *lock.write().unwrap_or_else(|e| e.into_inner()) = Some(cfg);
+}
+
+/// Clone of the currently active configuration (if initialized).
+pub fn current_config() -> Option<crate::config::Config> {
+    CONFIG
+        .get()
+        .and_then(|l| l.read().unwrap_or_else(|e| e.into_inner()).clone())
 }
 
 pub fn config_value() -> serde_json::Value {
