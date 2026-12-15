@@ -130,12 +130,132 @@ async fn v6_rest_and_config_framework() {
     assert_eq!(st, 200, "{resp}");
     let (_, resp) = get(port, "/v6/api/aliases").await;
     assert!(resp.contains("live/alias"), "{resp}");
+    let (st, resp) = request(
+        port,
+        b"POST /v6/api/aliases/live%2Falias/disable HTTP/1.1\r\nHost: t\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(st, 200, "{resp}");
+    assert_eq!(json_body(&resp)["enabled"], false);
+    let (_, resp) = get(port, "/v6/api/aliases").await;
+    assert!(!resp.contains("live/alias"), "{resp}");
+    let (st, resp) = request(
+        port,
+        b"POST /v6/api/aliases/live%2Falias/enable HTTP/1.1\r\nHost: t\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(st, 200, "{resp}");
+    assert_eq!(json_body(&resp)["enabled"], true);
+    let (_, resp) = get(port, "/v6/api/aliases").await;
+    assert!(resp.contains("live/alias"), "{resp}");
     let (st, _) = request(
         port,
         b"DELETE /v6/api/aliases/live%2Falias HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n",
     )
     .await;
     assert_eq!(st, 200);
+
+    // Push/pull proxy CRUD + task tree/stop/restart.
+    let body = r#"{"name":"p1","stream_path":"live/demo","push_url":"rtmp://127.0.0.1:1935/live/dest","push_on_start":false}"#;
+    let (st, resp) = request(
+        port,
+        format!(
+            "POST /v6/api/proxies/push HTTP/1.1\r\nHost: t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .as_bytes(),
+    )
+    .await;
+    assert_eq!(st, 200, "{resp}");
+    let j = json_body(&resp);
+    let push_id = j["data"]["id"].as_u64().expect("push proxy id");
+    assert_eq!(j["data"]["status"], "stopped", "{j}");
+    let (st, resp) = request(
+        port,
+        format!(
+            "POST /v6/api/proxies/push/{push_id}/start HTTP/1.1\r\nHost: t\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        .as_bytes(),
+    )
+    .await;
+    assert_eq!(st, 200, "{resp}");
+    assert!(
+        json_body(&resp)["data"]["active_id"].as_u64().is_some(),
+        "{resp}"
+    );
+    let (st, resp) = get(port, "/v6/api/proxies/push").await;
+    assert_eq!(st, 200, "{resp}");
+    assert_eq!(json_body(&resp)["meta"]["total"], 1);
+    let (st, resp) = get(port, "/v6/api/tasks/tree").await;
+    assert_eq!(st, 200, "{resp}");
+    assert!(resp.contains(&format!("push:{push_id}")), "{resp}");
+    let (st, resp) = request(
+        port,
+        format!(
+            "POST /v6/api/tasks/push:{push_id}/stop HTTP/1.1\r\nHost: t\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        .as_bytes(),
+    )
+    .await;
+    assert_eq!(st, 200, "{resp}");
+    assert_eq!(json_body(&resp)["stopped"], true);
+    let (st, resp) = request(
+        port,
+        format!(
+            "POST /v6/api/tasks/push:{push_id}/restart HTTP/1.1\r\nHost: t\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        .as_bytes(),
+    )
+    .await;
+    assert_eq!(st, 200, "{resp}");
+    assert_eq!(json_body(&resp)["restarted"], true);
+    let (st, _) = request(
+        port,
+        format!(
+            "DELETE /v6/api/proxies/push/{push_id} HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n"
+        )
+        .as_bytes(),
+    )
+    .await;
+    assert_eq!(st, 204);
+
+    let body = r#"{"name":"r1","stream_path":"live/pull1","pull_url":"rtsp://127.0.0.1:554/none","pull_on_start":false}"#;
+    let (st, resp) = request(
+        port,
+        format!(
+            "POST /v6/api/proxies/pull HTTP/1.1\r\nHost: t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .as_bytes(),
+    )
+    .await;
+    assert_eq!(st, 200, "{resp}");
+    let j = json_body(&resp);
+    let pull_id = j["data"]["id"].as_u64().expect("pull proxy id");
+    assert_eq!(j["data"]["enabled"], true);
+    assert_eq!(j["data"]["status"], "stopped", "{j}");
+    let (st, resp) = request(
+        port,
+        format!(
+            "POST /v6/api/proxies/pull/{pull_id}/start HTTP/1.1\r\nHost: t\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        .as_bytes(),
+    )
+    .await;
+    assert_eq!(st, 200, "{resp}");
+    assert!(
+        json_body(&resp)["data"]["active_id"].as_u64().is_some(),
+        "{resp}"
+    );
+    let (st, _) = request(
+        port,
+        format!(
+            "DELETE /v6/api/proxies/pull/{pull_id} HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n"
+        )
+        .as_bytes(),
+    )
+    .await;
+    assert_eq!(st, 204);
 
     // Config framework reads.
     for path in [
@@ -150,6 +270,12 @@ async fn v6_rest_and_config_framework() {
     }
     let (_, resp) = get(port, "/config/global").await;
     assert!(json_body(&resp)["data"]["config"]["server"]["http_bind"].is_string());
+    let (st, resp) = get(port, "/config/page").await;
+    assert_eq!(st, 200, "{resp}");
+    assert!(resp.contains("<html"), "{resp}");
+    let (st, resp) = get(port, "/config/page/hls").await;
+    assert_eq!(st, 200, "{resp}");
+    assert!(resp.contains("segment_secs"), "{resp}");
 
     // Config PUT persists to the reload path and applies to runtime config.
     let body = r#"{"segment_secs":2}"#;

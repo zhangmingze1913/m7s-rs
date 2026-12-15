@@ -113,6 +113,16 @@ DELETE 后 /v6/api/streams total=0
 3. **v6 对齐细节**：流详情 codec 大写（`H264`/`AAC`）；时间戳 `start_time_ms`；
    404 使用 problem+json；分页默认 20、上限 200。
 
+### 3.1.1 v1.6.0 追加（按 v6 文档补齐剩余端点）
+
+- 代理：`GET/POST /v6/api/proxies/pull|push`、`GET/PUT/DELETE /v6/api/proxies/pull|push/{id}`、
+  `POST .../{id}/start|stop|enable|disable`；映射到已有 `pull_proxy`/`push_proxy` 任务；
+- 任务树：`GET /v6/api/tasks/tree`（streams/proxies/transcodes/stress/tasks）；
+  `POST /v6/api/tasks/{id}/stop|restart`，支持 `pull:<id>`、`push:<id>`、`stream:<app>/<name>` 与数字代理 id；
+- 别名：`POST /v6/api/aliases/{alias}/enable|disable`；
+- 配置页：`GET /config/page`、`GET /config/page/{plugin}`（只读 HTML，修改用 `PUT /config/{plugin}`）；
+- 测试扩展：`tests/http_v6.rs` 覆盖代理 CRUD/启停、任务树 stop/restart、别名启停、配置页。
+
 ### 3.2 仍存在的差异
 
 | 项目 | Monibuca v6 | m7s-rs v1.5.0 | 决策 |
@@ -120,7 +130,8 @@ DELETE 后 /v6/api/streams total=0
 | 插件数量/内容 | 30 静态插件（含 JT1078、Room/Live/Meeting 全量 UI） | 31 workspace crate（无 JT1078；Room 为 API 子集） | 不复制闭源；JT1078 暂不实现 |
 | Admin / 监控大盘 / Demo | 官方 admin.zip + 5 个 Demo + 三级上报 | 内置 Admin/播放器/SDK、`/metrics`、告警/SSE | 保留轻量实现 |
 | 配置存储 | YAML + DB + Env + Runtime + Schema UI | TOML + Env + reload；`/config/` 兼容层 | 不引入 YAML/DB 重构 |
-| `/config/page` HTML | 有配置页 | 未实现（JSON API 可用，Admin/前端可接入） | 保留轻量实现 |
+| `/config/page` HTML | 有配置页 | v1.6.0 提供只读 HTML 配置页 | 修改走 `PUT /config/{plugin}` |
+| `/v6/api/proxies/*`、`/v6/api/tasks/*` | 有 | v1.6.0 实现（映射 `pull_proxy`/`push_proxy` + 任务树） | 高级调度/持久化策略不同 |
 | 压测工具 | 独立 `stress` CLI/Web 控制台 | `examples/*` + `/stress/api/*` | 已满足冒烟；无 Web 控制台 |
 | HTTP 连接上限 | 默认 `max_connections=1000` | 默认不设该上限（`M7S_MAX_CONNECTIONS` 可选） | 保持高并发默认 |
 | HLS | 首请求 lazy remuxer、6 s 分片、`0.ts` | 4 s 分片、`seg-N.ts`、keyframe 对齐 | 命名/时长不同，协议兼容 |

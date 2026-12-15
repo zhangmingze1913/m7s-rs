@@ -16,7 +16,7 @@
 | WebTransport | ✅ | ✅ | QUIC/HTTP3、datagram/stream MPEG-TS 入流、egress | 协议测试 |
 | RTP/PS API | ✅ | ✅ | `/rtp/send/ps`、`/rtp/receive/ps`、`/rtp/ps/list|stop`、`/rtp/api/forward`、`/replay/ps/` | `tests/rtp_ps.rs` 环回 |
 | 内置压测 API | ✅ | ✅ | `/stress/api/push|pull|stop|count|status`（合成流 + 内部 HTTP-FLV 客户端） | `tests/stress_api.rs` |
-| v6 REST / config | ✅ | — | `/v6/api/streams|system|plugins|aliases|secret`、`/config/` 读写/schema/validate/reset | `tests/http_v6.rs`、`tools/v6_api_e2e_kiri.sh` |
+| v6 REST / config | ✅ | — | `/v6/api/streams|proxies|tasks|system|plugins|aliases|secret`、`/config/` 读写/schema/validate/reset/page | `tests/http_v6.rs`、`tools/v6_api_e2e_kiri.sh` |
 | ONVIF | — | ✅ | Device/Media2/PTZ/Events、WS-Security、WS-Discovery、客户端、自动拉流 | mock 设备测试；真机未联调 |
 | HomeKit | — | — | 插件骨架/发现 | 基础单元 |
 | V4L2 / ALSA | — | — | Linux 采集插件 | 平台相关 |

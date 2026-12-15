@@ -8238,7 +8238,12 @@ where
     .await
 }
 
-async fn respond_text<S>(socket: &mut S, status: u16, content_type: &str, body: &str) -> Result<()>
+pub(crate) async fn respond_text<S>(
+    socket: &mut S,
+    status: u16,
+    content_type: &str,
+    body: &str,
+) -> Result<()>
 where
     S: AsyncWrite + Unpin,
 {
