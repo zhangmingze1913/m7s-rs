@@ -14,6 +14,16 @@ impl Default for PsMuxer {
     }
 }
 
+impl PsMuxer {
+    /// Create a muxer with an explicit RTP SSRC (0 keeps the default).
+    pub fn new(ssrc: u32) -> Self {
+        Self {
+            seq: 0,
+            ssrc: if ssrc == 0 { 0x1234_5678 } else { ssrc },
+        }
+    }
+}
+
 fn pts_bytes(pts: u32) -> [u8; 5] {
     let p = pts as u64;
     [
@@ -26,13 +36,18 @@ fn pts_bytes(pts: u32) -> [u8; 5] {
 }
 
 fn pes(stream_id: u8, pts: u32, data: &[u8]) -> Vec<u8> {
-    let len = 8 + 3 + data.len();
+    let prefix = if stream_id == 0xe0 { 3 } else { 0 };
+    let len = 8 + prefix + data.len();
     let mut out = Vec::with_capacity(6 + len);
     out.extend_from_slice(&[0, 0, 1, stream_id]);
     out.extend_from_slice(&(len as u16).to_be_bytes());
     out.extend_from_slice(&[0x80, 0x80, 0x05]);
     out.extend_from_slice(&pts_bytes(pts));
-    out.extend_from_slice(&[0, 0, 1]);
+    // Video payloads are Annex B NALUs; audio payloads are ADTS frames and
+    // must start with the ADTS sync word (0xFFF), not a start code.
+    if stream_id == 0xe0 {
+        out.extend_from_slice(&[0, 0, 1]);
+    }
     out.extend_from_slice(data);
     out
 }
@@ -96,6 +111,25 @@ mod tests {
         assert_eq!(packets[2][1] & 0x80, 0x80);
         let joined: Vec<u8> = packets.iter().flat_map(|p| p[12..].to_vec()).collect();
         assert_eq!(joined, data);
+    }
+
+    #[test]
+    fn audio_pes_roundtrip() {
+        let m = PsMuxer::default();
+        let adts = crate::adts_pack(&[0x12, 0x10], &[1, 2, 3, 4, 5, 6, 7, 8]);
+        let ps = m.pack(9000, &[], Some(9000), Some(&adts));
+        let mut d = crate::PsDemuxer::default();
+        d.push(&ps);
+        let (code, pes, _pts, _dts) = d.next_pes().expect("video PES");
+        assert_eq!(code, 0xe0);
+        assert!(pes.is_empty() || pes == [0, 0, 1]);
+        let (code, pes, pts, _dts) = d.next_pes().expect("audio PES");
+        assert_eq!(code, 0xc0);
+        assert_eq!(&pes[..2], &[0xff, 0xf1], "ADTS sync at PES payload start");
+        let (raw, asc) = crate::adts_frame(&pes).expect("ADTS frame");
+        assert_eq!(raw, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(asc, vec![0x12, 0x10]);
+        assert_eq!(pts, Some(9000));
     }
 }
 

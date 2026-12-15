@@ -43,6 +43,7 @@ pub mod room_mix;
 pub mod room_ws;
 pub mod rtmp;
 pub mod rtp_forward;
+pub mod rtp_ps;
 pub mod rtp_replay;
 pub mod rtsp;
 pub mod rtsp_pull;

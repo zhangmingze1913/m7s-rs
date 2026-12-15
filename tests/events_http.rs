@@ -34,7 +34,19 @@ fn events_sse_receives_stream_created() {
             s.write_all(b"GET /api/events/stream?count=1 HTTP/1.1\r\nHost: t\r\n\r\n")
                 .await
                 .unwrap();
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            // Wait until the server has subscribed to the event bus and sent
+            // the SSE response headers; the subscription happens before the
+            // headers, so this removes the startup race under parallel tests.
+            let mut head = Vec::new();
+            let mut tmp = [0u8; 256];
+            while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = tokio::time::timeout(std::time::Duration::from_secs(5), s.read(&mut tmp))
+                    .await
+                    .expect("SSE headers timeout")
+                    .expect("read SSE headers");
+                assert!(n > 0, "connection closed before SSE headers");
+                head.extend_from_slice(&tmp[..n]);
+            }
             streams.get_or_create("live", "sse");
             let mut buf = Vec::new();
             tokio::time::timeout(std::time::Duration::from_secs(5), s.read_to_end(&mut buf))

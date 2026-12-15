@@ -886,8 +886,8 @@ fn process_payload(stream: &Arc<dyn m7s_sdk::TagStream>, session: &mut GbSession
     session.demux.push(payload);
     while let Some((code, pes, pts, dts)) = session.demux.next_pes() {
         if let Some(pts) = pts {
-            session.ts = pts;
-            session.audio_ts = pts;
+            session.ts = pts / 90;
+            session.audio_ts = pts / 90;
         }
         if (0xc0..=0xcf).contains(&code) {
             if let Some((raw, asc)) = adts_frame(&pes) {
@@ -925,7 +925,10 @@ fn process_payload(stream: &Arc<dyn m7s_sdk::TagStream>, session: &mut GbSession
             }
         }
         let keyframe = nalus.iter().any(|n| !n.is_empty() && n[0] & 0x1f == 5);
-        let cts = pts.zip(dts).map(|(p, d)| p.saturating_sub(d)).unwrap_or(0);
+        let cts = pts
+            .zip(dts)
+            .map(|(p, d)| p.saturating_sub(d) / 90)
+            .unwrap_or(0);
         if !session.config_sent && !session.sps.is_empty() && !session.pps.is_empty() {
             let avcc = avc_config(&session.sps, &session.pps);
             let mut d = vec![0x17, 0, 0, 0, 0];
@@ -933,14 +936,20 @@ fn process_payload(stream: &Arc<dyn m7s_sdk::TagStream>, session: &mut GbSession
             stream.push_tag(9, session.ts, d);
             session.config_sent = true;
         }
+        // One FLV video tag per access unit: all slice NALUs of the frame
+        // must stay together (a frame can contain several AVCC NALUs; splitting
+        // them into separate tags makes H.264 decoders treat each slice as an
+        // incomplete access unit and report P-frame concealment errors).
+        let mut data = vec![if keyframe { 0x17 } else { 0x27 }, 1, 0, 0, 0];
+        data[2..5].copy_from_slice(&cts.to_be_bytes()[1..]);
         for nalu in nalus {
             if nalu.is_empty() || matches!(nalu[0] & 0x1f, 7 | 8) {
                 continue;
             }
-            let mut data = vec![if keyframe { 0x17 } else { 0x27 }, 1, 0, 0, 0];
-            data[2..5].copy_from_slice(&cts.to_be_bytes()[1..]);
             data.extend_from_slice(&(nalu.len() as u32).to_be_bytes());
             data.extend_from_slice(nalu);
+        }
+        if data.len() > 5 {
             stream.push_tag(9, session.ts, data);
         }
         session.ts = session.ts.wrapping_add(40);
@@ -959,10 +968,32 @@ pub(crate) fn adts_frame(data: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
         return None;
     }
     let asc = vec![
-        (profile << 3) | (freq >> 1),
+        ((profile + 1) << 3) | (freq >> 1),
         ((freq & 1) << 7) | (channels << 3),
     ];
     Some((data[7..len].to_vec(), asc))
+}
+
+/// Wrap a raw AAC frame in an ADTS header decoded from AudioSpecificConfig.
+pub fn adts_pack(asc: &[u8], frame: &[u8]) -> Vec<u8> {
+    let object_type = asc.first().map(|b| (b >> 3) & 0x1f).unwrap_or(2).max(1);
+    let profile = (object_type - 1).min(3);
+    let freq = asc
+        .first()
+        .map(|b| ((b & 0x07) << 1) | (asc.get(1).copied().unwrap_or(0) >> 7))
+        .unwrap_or(4);
+    let channel = asc.get(1).map(|b| (b >> 3) & 0x0f).unwrap_or(2).max(1);
+    let len = frame.len() + 7;
+    let mut out = Vec::with_capacity(len);
+    out.push(0xff);
+    out.push(0xf1);
+    out.push((profile << 6) | (freq << 2) | (channel >> 2));
+    out.push(((channel & 3) << 6) | ((len >> 11) as u8 & 0x03));
+    out.push((len >> 3) as u8);
+    out.push((((len & 0x07) as u8) << 5) | 0x1f);
+    out.push(0xfc);
+    out.extend_from_slice(frame);
+    out
 }
 fn avc_config(sps: &[u8], pps: &[u8]) -> Vec<u8> {
     let mut out = vec![1, sps[1], sps[2], sps[3], 0xff, 0xe1];
@@ -979,15 +1010,26 @@ pub(crate) fn annexb_nalus(data: &[u8]) -> Vec<&[u8]> {
     while i + 3 <= data.len() {
         if data[i..i + 3] == [0, 0, 1] {
             let start = i + 3;
-            let end = data[start..]
-                .windows(3)
-                .position(|w| w == [0, 0, 1])
-                .map(|p| start + p)
-                .unwrap_or(data.len());
+            // Find the next start code. For a 4-byte code (00 00 00 01) the
+            // search finds 00 00 01 one byte in, so the preceding 0 belongs to
+            // the start code, not to the current NALU: trim trailing zeros.
+            let mut next = data.len();
+            let mut j = start;
+            while j + 3 <= data.len() {
+                if data[j..j + 3] == [0, 0, 1] {
+                    next = j;
+                    break;
+                }
+                j += 1;
+            }
+            let mut end = next;
+            while end > start && data[end - 1] == 0 {
+                end -= 1;
+            }
             if end > start {
                 out.push(&data[start..end]);
             }
-            i = end;
+            i = next;
         } else {
             i += 1;
         }
@@ -1023,13 +1065,12 @@ impl PsDemuxer {
         self.buffer.extend_from_slice(data);
     }
 
-    #[allow(clippy::question_mark)]
     #[allow(clippy::type_complexity)]
     pub fn next_pes(&mut self) -> Option<(u8, Vec<u8>, Option<u32>, Option<u32>)> {
         loop {
-            let Some(start) = self.buffer.windows(4).position(|w| w == [0, 0, 1, 0xba]) else {
-                if self.buffer.len() > 3 {
-                    let keep = self.buffer.len() - 3;
+            let Some(start) = self.buffer.windows(3).position(|w| w == [0, 0, 1]) else {
+                if self.buffer.len() > 2 {
+                    let keep = self.buffer.len() - 2;
                     self.buffer.drain(..keep);
                 }
                 return None;
@@ -1037,62 +1078,142 @@ impl PsDemuxer {
             if start > 0 {
                 self.buffer.drain(..start);
             }
-            if self.buffer.len() < 14 {
+            if self.buffer.len() < 6 {
                 return None;
             }
-            let mpeg2 = self.buffer[4] & 0xc0 == 0x40;
-            let header = if mpeg2 {
-                14 + (self.buffer[13] & 0x07) as usize
-            } else {
-                12
-            };
-            if self.buffer.len() < header {
-                return None;
-            }
-            let mut cursor = header;
-            loop {
-                let Some(rel) = self.buffer[cursor..]
-                    .windows(3)
-                    .position(|w| w == [0, 0, 1])
-                else {
-                    return None;
-                };
-                let pos = cursor + rel;
-                if self.buffer.len() < pos + 6 {
+            let code = self.buffer[3];
+            if code == 0xba {
+                if self.buffer.len() < 5 {
                     return None;
                 }
-                let code = self.buffer[pos + 3];
-                if code == 0xba {
-                    self.buffer.drain(..pos);
-                    break;
-                }
-                if code == 0xb9 {
-                    cursor = pos + 4;
-                    continue;
-                }
-                let len = u16::from_be_bytes([self.buffer[pos + 4], self.buffer[pos + 5]]) as usize;
-                let total = 6 + len;
-                if self.buffer.len() < pos + total {
-                    return None;
-                }
-                if code == 0xbb || code == 0xbc {
-                    cursor = pos + total;
-                    continue;
-                }
-                let payload_start = if self.buffer[pos + 6] & 0xc0 == 0x80 {
-                    pos + 9 + self.buffer[pos + 8] as usize
+                let mpeg2 = self.buffer[4] & 0xc0 == 0x40;
+                let header = if mpeg2 {
+                    if self.buffer.len() < 14 {
+                        return None;
+                    }
+                    14 + (self.buffer[13] & 0x07) as usize
                 } else {
-                    pos + 6
+                    12
                 };
-                if payload_start >= pos + total {
-                    cursor = pos + total;
-                    continue;
+                if self.buffer.len() < header {
+                    return None;
                 }
-                let payload = self.buffer[payload_start..pos + total].to_vec();
-                self.buffer.drain(..pos + total);
-                return Some((code, payload, None, None));
+                self.buffer.drain(..header);
+                continue;
             }
+            if code == 0xb9 {
+                self.buffer.drain(..4);
+                continue;
+            }
+            if code == 0xbb || code == 0xbc {
+                let len = u16::from_be_bytes([self.buffer[4], self.buffer[5]]) as usize;
+                let total = 6 + len;
+                if self.buffer.len() < total {
+                    return None;
+                }
+                self.buffer.drain(..total);
+                continue;
+            }
+            if !(0xc0..=0xef).contains(&code) {
+                self.buffer.drain(..3);
+                continue;
+            }
+            let len = u16::from_be_bytes([self.buffer[4], self.buffer[5]]) as usize;
+            let total = if len == 0 { self.buffer.len() } else { 6 + len };
+            if self.buffer.len() < total {
+                return None;
+            }
+            let has_pts = total >= 9 && self.buffer[6] & 0xc0 == 0x80;
+            let payload_start = if has_pts {
+                9 + self.buffer[8] as usize
+            } else {
+                6
+            };
+            if payload_start >= total {
+                self.buffer.drain(..total);
+                continue;
+            }
+            let payload = self.buffer[payload_start..total].to_vec();
+            // PES PTS/DTS (90 kHz) in the optional header; `process_payload`
+            // and `ps_flv` convert to milliseconds.
+            let pts = (has_pts && total >= 14)
+                .then(|| parse_pes_ts(&self.buffer[9..14]))
+                .flatten();
+            let dts = (has_pts && self.buffer[7] & 0xc0 == 0xc0 && total >= 19)
+                .then(|| parse_pes_ts(&self.buffer[14..19]))
+                .flatten();
+            self.buffer.drain(..total);
+            return Some((code, payload, pts, dts));
         }
+    }
+}
+
+/// Parse the 5-byte PES timestamp field into 90 kHz ticks.
+fn parse_pes_ts(b: &[u8]) -> Option<u32> {
+    if b.len() < 5 {
+        return None;
+    }
+    Some(
+        (((b[0] >> 1) & 0x07) as u32) << 30
+            | (b[1] as u32) << 22
+            | ((b[2] >> 1) as u32) << 15
+            | (b[3] as u32) << 7
+            | ((b[4] >> 1) as u32),
+    )
+}
+
+/// Standalone RTP/PS → FLV receiver for the `/rtp/receive/ps` API.
+///
+/// Reuses the same sequence reordering and PS demux path as GB28181 media
+/// receive; the caller only supplies stream and RTP packet bytes.
+#[derive(Default)]
+pub struct PsReceiver {
+    session: GbSession,
+    packets: u64,
+}
+
+impl PsReceiver {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Feed one RTP packet (12-byte fixed header, optional CSRC/extension).
+    pub fn push_rtp_packet(&mut self, stream: &Arc<dyn m7s_sdk::TagStream>, packet: &[u8]) {
+        self.packets += 1;
+        let seq = rtp_seq(packet);
+        let Some(payload) = rtp_payload(packet) else {
+            return;
+        };
+        if let Some(seq) = seq {
+            let expected = self.session.last_seq.map(|s| s.wrapping_add(1));
+            if self.session.last_seq.is_none() || expected == Some(seq) {
+                self.session.last_seq = Some(seq);
+                process_payload(stream, &mut self.session, payload);
+                loop {
+                    let next = self.session.last_seq.unwrap_or(seq).wrapping_add(1);
+                    let Some(data) = self.session.pending.remove(&next) else {
+                        break;
+                    };
+                    self.session.last_seq = Some(next);
+                    process_payload(stream, &mut self.session, &data);
+                }
+            } else if self.session.pending.len() < 64 {
+                self.session.pending.insert(seq, payload.to_vec());
+            } else {
+                process_payload(stream, &mut self.session, payload);
+            }
+        } else {
+            process_payload(stream, &mut self.session, payload);
+        }
+    }
+
+    /// Feed raw PS bytes that were not packetized in RTP.
+    pub fn push_payload(&mut self, stream: &Arc<dyn m7s_sdk::TagStream>, payload: &[u8]) {
+        process_payload(stream, &mut self.session, payload);
+    }
+
+    pub fn rtp_packets(&self) -> u64 {
+        self.packets
     }
 }
 
@@ -1429,7 +1550,7 @@ fn sdp_y(body: &str) -> Option<&str> {
 }
 
 /// Parse an AVCDecoderConfigurationRecord into SPS/PPS (Annex-B-less).
-fn parse_avc_config(cfg: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+pub fn parse_avc_config(cfg: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     if cfg.len() < 9 {
         return None;
     }
@@ -1463,7 +1584,7 @@ fn parse_avc_config(cfg: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
 
 /// Convert 4-byte-length-prefixed AVCC NALUs to Annex-B, prepending SPS/PPS
 /// before keyframes for GB28181 PS/RTP egress.
-fn avcc_to_annexb(payload: &[u8], keyframe: bool, sps: &[u8], pps: &[u8]) -> Vec<u8> {
+pub fn avcc_to_annexb(payload: &[u8], keyframe: bool, sps: &[u8], pps: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(payload.len() + sps.len() + pps.len() + 16);
     if keyframe && !sps.is_empty() && !pps.is_empty() {
         out.extend_from_slice(&[0, 0, 0, 1]);
@@ -2208,6 +2329,29 @@ fn parse_sip_addr(contact: &str) -> Option<std::net::SocketAddr> {
         format!("{host_port}:5060")
     };
     host_port.parse().ok()
+}
+
+#[cfg(test)]
+mod annexb_tests {
+    use super::annexb_nalus;
+
+    #[test]
+    fn splits_three_and_four_byte_start_codes_without_stray_zeros() {
+        let data = [
+            0, 0, 1, // PES prefix / 3-byte start
+            0, 0, 0, 1, 0x67, 0x42, 0x00, 0x1e, // SPS (4-byte start)
+            0, 0, 0, 1, 0x68, 0xce, 0x06, 0xe2, // PPS
+            0, 0, 0, 1, 0x65, 1, 2, 3, // IDR
+        ];
+        let nalus = annexb_nalus(&data);
+        assert_eq!(nalus.len(), 3, "no stray zero NALU: {nalus:?}");
+        assert_eq!(nalus[0], &[0x67, 0x42, 0x00, 0x1e]);
+        assert_eq!(nalus[1], &[0x68, 0xce, 0x06, 0xe2]);
+        assert_eq!(nalus[2], &[0x65, 1, 2, 3]);
+        let three = [0, 0, 1, 0x41, 9, 8, 0, 0, 1, 0x41, 7];
+        let nalus = annexb_nalus(&three);
+        assert_eq!(nalus, vec![&[0x41, 9, 8][..], &[0x41, 7][..]]);
+    }
 }
 
 #[cfg(test)]

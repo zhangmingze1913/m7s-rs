@@ -1363,14 +1363,6 @@ where
             )
             .await;
         }
-        if path.starts_with("/rtp/receive/ps") || path.starts_with("/rtp/send/ps") {
-            return respond_json(
-            &mut socket,
-            501,
-            &json!({"code":501,"message":"RTP PS receive/send API requires a live GB/PS session"}),
-        )
-        .await;
-        }
         if let Some(rest) = path.strip_prefix("/api/record/") {
             if let Some((typ, stream)) = rest.split_once("/event/list/") {
                 let _ = typ;
@@ -2914,6 +2906,99 @@ where
                 .await;
             }
         }
+    }
+    if path == "/rtp/receive/ps"
+        || path == "/rtp/send/ps"
+        || path == "/rtp/ps/list"
+        || path == "/rtp/ps/stop"
+    {
+        let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let arg = |name: &str| {
+            q.split('&')
+                .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+                .map(|v| v.to_string())
+        };
+        let stream_arg = || -> String {
+            arg("stream")
+                .or_else(|| arg("streamPath"))
+                .or_else(|| match (arg("app"), arg("name")) {
+                    (Some(a), Some(n)) => Some(format!("{a}/{n}")),
+                    _ => None,
+                })
+                .unwrap_or_default()
+        };
+        if path == "/rtp/ps/list" {
+            return respond_json(&mut socket, 200, &crate::rtp_ps::list()).await;
+        }
+        if path == "/rtp/ps/stop" {
+            let id = arg("id").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+            let stopped = id != 0 && crate::rtp_ps::stop(id);
+            return respond_json(
+                &mut socket,
+                200,
+                &json!({"code":0,"id":id,"stopped":stopped}),
+            )
+            .await;
+        }
+        if path == "/rtp/receive/ps" {
+            let stream = stream_arg();
+            if stream.is_empty() {
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"stream is required (app/name)"}),
+                )
+                .await;
+            }
+            let listen = arg("listen")
+                .or_else(|| arg("port").map(|p| format!("0.0.0.0:{p}")))
+                .unwrap_or_else(|| "0.0.0.0:5000".to_string());
+            let ssrc = arg("ssrc").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            return match crate::rtp_ps::start_receive(state.streams.clone(), &stream, &listen, ssrc)
+                .await
+            {
+                Ok((id, addr)) => {
+                    respond_json(
+                        &mut socket,
+                        200,
+                        &json!({"code":0,"id":id,"stream":stream,"listen":addr.to_string()}),
+                    )
+                    .await
+                }
+                Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
+            };
+        }
+        // /rtp/send/ps
+        let stream = stream_arg();
+        if stream.is_empty() {
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"stream is required (app/name)"}),
+            )
+            .await;
+        }
+        let target_addr = arg("target").or_else(|| arg("url")).unwrap_or_default();
+        if target_addr.is_empty() {
+            return respond_json(
+                &mut socket,
+                400,
+                &json!({"code":400,"message":"target is required (udp://host:port)"}),
+            )
+            .await;
+        }
+        let ssrc = arg("ssrc").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        return match crate::rtp_ps::start_send(state.streams.clone(), &stream, &target_addr, ssrc) {
+            Ok(id) => {
+                respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"id":id,"stream":stream,"target":target_addr}),
+                )
+                .await
+            }
+            Err(e) => respond_json(&mut socket, 400, &json!({"code":400,"message":e})).await,
+        };
     }
     if let Some(action) = path.strip_prefix("/rtp/api/forward") {
         let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");

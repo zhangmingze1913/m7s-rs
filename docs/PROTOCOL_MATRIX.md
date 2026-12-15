@@ -1,41 +1,48 @@
-# Monibuca V6 插件矩阵 vs m7s-rs
+# 协议与能力矩阵（2026-12-15，v1.3.0）
 
-> Monibuca V6 的 “26 个插件 crate” 不等于 “26 种协议”。其中协议约 8 类，其余是媒体处理、工具、设备、房间插件。不能用 26 个空壳插件冒充 26 种协议。
+> 状态以当前代码与测试为准；历史差异分析见 [`archive/`](archive/)。
 
-## Monibuca V6 26 个插件 crate（按公开架构文档）
+## 1. 协议矩阵
 
-协议：RTMP、RTSP、FLV、HLS、WebRTC、SRT、WebTransport、GB28181、ONVIF  
-媒体：MP4、Snap、SEI、Mix、Transcode、Crypto  
-工具：Debug、LogRotate、Report、Crontab、Test、Cluster  
-设备：HomeKit、V4L2、ALSA  
-房间扩展：Live、Meeting
+| 协议 | 推流 | 拉流 | 关键能力 | 验证 |
+|---|---:|---:|---|---|
+| RTMP | ✅ | ✅ | 握手、chunk、AMF0、publish/play、鉴权、GOP 缓存、RTMPS | 单元/集成 + ffmpeg |
+| HTTP-FLV | — | ✅ | HTTP / WebSocket-FLV、GOP 缓存、keyframe 门控、seek/speed、10K 并发 | 1K/5K/10K、24 h soak |
+| HLS | — | ✅ | TS/fMP4、LL-HLS、AES-128、ABR、DVR/VoD、keyframe 对齐 + config 注入 | ffmpeg 解码、hls.js 浏览器播放 |
+| RTSP | ✅ | ✅ | TCP/UDP、Digest、multicast、backchannel、H.264/H.265/AAC、UDP 拉流 | 协议测试 + ffmpeg 60 帧 |
+| WebRTC | ✅ WHIP | ✅ WHEP | WHIP/WHEP、BatchV2、NACK/PLI、ICE UDP、TURN 配置、VP8/H264/AV1/VP9 | 浏览器 E2E + soak 负载 |
+| SRT | ✅ | ✅ | HSv5、streamid、MPEG-TS 解复用、egress、AES passphrase、默认 6000 | 协议测试 + ffmpeg 38 帧 |
+| GB28181 | ✅ | ✅ | SIP UDP/TCP、REGISTER/Digest、Catalog、INVITE/Playback、RTP/PS、PTZ、录像查询、级联、管理 API | 46 项测试；真机未联调 |
+| WebTransport | ✅ | ✅ | QUIC/HTTP3、datagram/stream MPEG-TS 入流、egress | 协议测试 |
+| RTP/PS API | ✅ | ✅ | `/rtp/send/ps`、`/rtp/receive/ps`、`/rtp/ps/list|stop`、`/rtp/api/forward`、`/replay/ps/` | `tests/rtp_ps.rs` 环回 |
+| ONVIF | — | ✅ | Device/Media2/PTZ/Events、WS-Security、WS-Discovery、客户端、自动拉流 | mock 设备测试；真机未联调 |
+| HomeKit | — | — | 插件骨架/发现 | 基础单元 |
+| V4L2 / ALSA | — | — | Linux 采集插件 | 平台相关 |
 
-## m7s-rs 当前状态
+## 2. 媒体与业务能力
 
-| 插件/协议 | 状态 | 说明 |
+| 能力 | 状态 | 说明 |
 |---|---|---|
-| RTMP | ✅ 基础 | 推流/播放、AMF0、chunk |
-| HTTP-FLV | ✅ | GOP 缓存 + 直播 |
-| HLS | ⚠️ | H.264/AAC TS，FFmpeg 可解码，仍有时间戳/边界告警 |
-| RTSP | ✅/⚠️ | TCP/UDP H.264+AAC 已与 FFmpeg 互通；VLC 能建连，播放未闭环 |
-| WebRTC | ❌ | 无 ICE/DTLS/SRTP/WHIP/WHEP |
-| SRT | ❌ | 无握手/ARQ/加密 |
-| WebTransport | ❌ | 无 HTTP/3/QUIC |
-| GB28181 | ⚠️ | SIP REGISTER（Digest）+ Catalog + MESSAGE；无 INVITE/RTP/PS |
-| ONVIF | ❌ | 无设备发现 |
-| MP4 录制 | ❌ | 仅 FLV 录制 |
-| Snap/SEI | ❌ | 未实现 |
-| Mix/Transcode | ❌ | 未实现 |
-| Crypto | ⚠️ | 仅 TLS/HTTPS/RTMPS |
-| Debug/LogRotate/Report | ❌ | 仅基础日志 |
-| Crontab | ❌ | 未实现 |
-| Test | ⚠️ | 13 单元 + 7 集成 |
-| Cluster | ⚠️ | HTTP-FLV Relay，非 QUIC |
-| HomeKit/V4L2/ALSA | ❌ | 未实现 |
-| Live/Meeting | ❌ | 未实现 |
+| MP4/fMP4/FLV/HLS 录制 | ✅ | 原生复用，HLS DVR 磁盘恢复/VoD 导出 |
+| 截图 / SEI / 混流 / 转码 / 加密 | ✅ | 含 FFmpeg 可选链路与插件 |
+| 集群 | ✅ | Origin/Edge、QUIC relay、节点/会话/故障切换 |
+| 鉴权 | ✅ | API token、JWT、publish key、签名 URL、RBAC/审计 |
+| 配置 | ✅ | TOML + 环境变量 + `/api/config/file/update` 热重载 |
+| 房间/直播/会议/客服 | ✅ | WebSocket + HTTP API |
+| Web SDK / 播放器 / Admin | ✅ | `web/` 资源；非 V6 运营大盘级前端 |
+| 监控/告警 | ✅ | `/metrics`、`/api/sysinfo`、告警规则/事件/SSE |
+| gRPC / TLS | ✅ | 50051、TLS/RTMPS/WSS |
+| 数据库 | ✅ | SQLite 元数据、MySQL 用户、Redis 可选 |
 
-## 结论
+## 3. 明确未实现（501）
 
-- 当前新增的是 **RTSP 真实协议插件**，不是空壳；
-- 26 个插件全量需要按协议族逐项实现、互操作和压测；
-- 下一步应做 RTSP 与 FFmpeg/VLC 的完整互操作，再进入 GB28181/WebRTC，而不是给 26 个文件写 `todo!()`。
+- `/debug/api/tcpdump`
+- `/stress/api/pull|push|stop`
+- 详见 [API_UNSUPPORTED_2026-12-13.md](API_UNSUPPORTED_2026-12-13.md)。
+
+## 4. 验证边界
+
+- GB28181、ONVIF 未使用真实设备/平台端到端；
+- 未覆盖 VLC/Safari 等全部客户端；
+- 真实磁盘满/网络分区故障注入未做；
+- 浏览器端 WebTransport SDK 未纳入仓库。
