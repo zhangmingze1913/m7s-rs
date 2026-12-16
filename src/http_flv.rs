@@ -334,6 +334,25 @@ Access-Control-Allow-Origin: *\r
         return Ok(());
     }
 
+    // Per-viewer fallback (start/speed/non-hub): boxed so the common hub path
+    // does not embed the large fallback state in every connection future.
+    Box::pin(serve_fallback(
+        socket, stream, start, speed, session_id, stop,
+    ))
+    .await
+}
+
+async fn serve_fallback<S>(
+    mut socket: S,
+    stream: Arc<crate::stream::Stream>,
+    start: Option<u32>,
+    speed: Option<f64>,
+    session_id: u64,
+    stop: Arc<AtomicBool>,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     // One subscriber cursor per viewer. The dispatcher uses a shared broadcast
     // ring, so creating this reader does not create a per-viewer frame queue.
     let mut reader = match start {

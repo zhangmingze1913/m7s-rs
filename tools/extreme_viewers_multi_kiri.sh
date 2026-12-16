@@ -9,6 +9,8 @@ LOAD=/root/m7s-target/release/examples/flv_pull_load
 PER=${EXTREME_PER:-25000}
 SECS=${EXTREME_SECS:-90}
 NUM=${EXTREME_DESTS:-2}
+export M7S_CONNECT_TIMEOUT_MS=${M7S_CONNECT_TIMEOUT_MS:-5000}
+export M7S_FLV_LOAD_BUF_KB=${M7S_FLV_LOAD_BUF_KB:-32}
 ulimit -n 300000 2>/dev/null || true
 pkill -f 'm7s-target/release/m7s-rs' 2>/dev/null || true
 pkill -f rtmp_push_load 2>/dev/null || true

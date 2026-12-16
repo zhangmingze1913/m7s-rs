@@ -25,6 +25,7 @@
 | [OPTIMIZATION_1_8_0_2026-12-16.md](OPTIMIZATION_1_8_0_2026-12-16.md) | Monibuca RingBuffer/Dispatcher 设计借鉴、v1.8.0 共享 backlog/无分配扫描优化与全场景复测 |
 | [OPTIMIZATION_1_9_0_2026-12-16.md](OPTIMIZATION_1_9_0_2026-12-16.md) | 执行 v1.8 建议：无读任务 hub、256 KB 背压、TCP 调优与双目标 50K 观众验证 |
 | [OPTIMIZATION_1_10_0_2026-12-16.md](OPTIMIZATION_1_10_0_2026-12-16.md) | 架构/流管理对标、WaitQueue 差异实现、80K/100K 多目标验证与全场景复测 |
+| [OPTIMIZATION_1_11_0_2026-12-17.md](OPTIMIZATION_1_11_0_2026-12-17.md) | 连接期 future 实测与瘦身（handle 79 KB→4.9 KB）、30K RSS 535 MB、10K RSS 40 MB 与全场景复测 |
 | [SOAK24_KIRI_2026-12-13.md](SOAK24_KIRI_2026-12-13.md) | 24 h soak 最终报告 |
 | [REAL_STREAM_E2E_2026-12-14.md](REAL_STREAM_E2E_2026-12-14.md) | 真实 H.264/AAC HLS/RTSP/浏览器 E2E |
 | [BROWSER_E2E_2026-12-13.md](BROWSER_E2E_2026-12-13.md) | WHEP/WHIP/BatchV2/FLV/HLS 浏览器回归 |
@@ -44,7 +45,7 @@
 | [TLS.md](TLS.md) | TLS/RTMPS/WSS |
 | [CLIENTS.md](CLIENTS.md) | 客户端/推拉流示例 |
 | [RELEASE_PROCESS.md](RELEASE_PROCESS.md) | 发布流程与门禁 |
-| [DELIVERY_1_10_0.md](DELIVERY_1_10_0.md)、[DELIVERY_1_9_0.md](DELIVERY_1_9_0.md)、[DELIVERY_1_8_0.md](DELIVERY_1_8_0.md)、[DELIVERY_1_7_0.md](DELIVERY_1_7_0.md) | v1.10.0 WaitQueue/80K-100K 交付、v1.9.0 建议执行、v1.8.0 零拷贝与完整基线 |
+| [DELIVERY_1_11_0.md](DELIVERY_1_11_0.md)、[DELIVERY_1_10_0.md](DELIVERY_1_10_0.md)、[DELIVERY_1_9_0.md](DELIVERY_1_9_0.md)、[DELIVERY_1_7_0.md](DELIVERY_1_7_0.md) | v1.11.0 连接期 future 瘦身、v1.10.0 WaitQueue、v1.9.0 建议执行与完整基线 |
 
 ## 4. API 与鉴权
 
@@ -73,7 +74,8 @@
 
 | 文档 | 用途 |
 |---|---|
-| [RELEASE_NOTES_1_10_0.md](RELEASE_NOTES_1_10_0.md) | 当前版本（WaitQueue、80K/100K 验证、架构/流管理对标） |
+| [RELEASE_NOTES_1_11_0.md](RELEASE_NOTES_1_11_0.md) | 当前版本（连接期 future 瘦身、30K RSS 535 MB、10K RSS 40 MB） |
+| [RELEASE_NOTES_1_10_0.md](RELEASE_NOTES_1_10_0.md) | v1.10.0（WaitQueue、80K/100K 验证、架构/流管理对标） |
 | [RELEASE_NOTES_1_9_0.md](RELEASE_NOTES_1_9_0.md) | v1.9.0（无读任务 hub、256 KB 背压、50K 双目标验证） |
 | [RELEASE_NOTES_1_8_0.md](RELEASE_NOTES_1_8_0.md) | v1.8.0（零拷贝优化） |
 | [RELEASE_NOTES_1_7_4.md](RELEASE_NOTES_1_7_4.md) | v1.7.4（极限压测与优化） |

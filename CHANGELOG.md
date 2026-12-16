@@ -2,6 +2,27 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.11.0] - 2026-12-17
+
+### Performance (connection-storm future footprint)
+- Measured `http::handle` future at **79,264 B** and `http_flv::serve` at 9,488 B; the 77 KB router
+  state per in-flight connection explained the 30K viewer RSS peak.
+- Added an HTTP-FLV connection fast path in `http::handle`: plain unauthenticated
+  `GET /flv/{app}/{name}.flv` goes straight to `Box::pin(http_flv::serve(...))`; all other
+  requests (credentials, WebSocket, APIs, HLS) are replayed byte-for-byte via `ReplayStream` to
+  the unchanged `handle_inner`. Subscription signature checks still run on the fast path.
+- Boxed the non-hub `serve_fallback`; `handle` future 79,264 → **4,872 B** (-93.9%), ordinary FLV
+  in-flight state ~79.3 → **14.2 KB** (-82%).
+- Results: 30K viewers peak RSS 1,061 → **535 MB** (-48.4%, below the 700 MB goal),
+  max connect 17.30 → **13.36 s** (-22.8%), CPU 4,684 → 3,987 ticks; 20K RSS 351 → **155 MB**
+  (-55.8%); 10K concurrency peak RSS 123.5 → **40.1 MB** (-67.5%); 4,000-viewer fan-out held
+  **3.14 Gbps**; 1K streams 288 ticks / 92 MB; 100 push+100 pull 274/265 ticks / 146 MB;
+  v6 medians: 100 push CPU 274 vs 909, RSS 143 vs 443 MB; 1K CPU 743 vs 3539, RSS 145 vs 549 MB.`n  10-minute soak peak RSS 148.1 MB, fd 1120, CPU 25,988 ticks, 0 errors.
+- `examples/flv_pull_load.rs`: `M7S_CONNECT_TIMEOUT_MS`, `M7S_FLV_LOAD_BUF_KB` (Vec buffer);
+  100K multi-destination attempt reached 64,374 connections with 0 errors (same ~65K co-located
+  host ceiling as v1.10's 65,434; 50K full-success remains v1.9).
+- Docs: `docs/OPTIMIZATION_1_11_0_2026-12-17.md`, `docs/RELEASE_NOTES_1_11_0.md`, `docs/DELIVERY_1_11_0.md`.
+
 ## [1.10.0] - 2026-12-17
 
 ### Feature (difference implementation from Monibuca stream management)

@@ -8,12 +8,14 @@
 //!
 //! Per-frame work belongs in `http_flv`/`hls`, not here.
 
+use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
+use std::task::{Context, Poll};
 
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::io::IoSlice;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpListener;
 use tokio::time::Duration;
 use tokio_rustls::TlsAcceptor;
@@ -818,7 +820,127 @@ where
         .remove(&id);
     Ok(())
 }
+/// Socket wrapper that replays already-read request bytes before delegating.
+/// Lets the connection dispatcher peek the request line for the HTTP-FLV fast
+/// path and still hand unusual requests to the full router unchanged.
+struct ReplayStream<S> {
+    prefix: Vec<u8>,
+    pos: usize,
+    inner: S,
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for ReplayStream<S> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let this = self.get_mut();
+        if this.pos < this.prefix.len() {
+            let n = (this.prefix.len() - this.pos).min(buf.remaining());
+            buf.put_slice(&this.prefix[this.pos..this.pos + n]);
+            this.pos += n;
+            return Poll::Ready(Ok(()));
+        }
+        Pin::new(&mut this.inner).poll_read(cx, buf)
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for ReplayStream<S> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.get_mut().inner).poll_write(cx, buf)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
+    }
+}
+
+/// Connection entry point. The full router `handle_inner` is ~79 KB as an async
+/// future; reading the request line here and dispatching plain HTTP-FLV directly
+/// to the smaller `http_flv::serve` future avoids allocating that state for
+/// every viewer during 10K–50K connection storms. Requests with credentials,
+/// WebSocket upgrades and all other routes are replayed to `handle_inner`.
 async fn handle<S>(mut socket: S, state: AppState) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let mut prefix: Vec<u8> = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 4096];
+    while prefix.len() < 16 * 1024 {
+        let n = socket.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        prefix.extend_from_slice(&chunk[..n]);
+        if prefix.windows(4).any(|w| w == b"\r\n\r\n") {
+            break;
+        }
+    }
+    if prefix.is_empty() {
+        return Ok(());
+    }
+    let text = String::from_utf8_lossy(&prefix);
+    let first = text.lines().next().unwrap_or("");
+    let mut parts = first.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("/");
+    let path = target.split('?').next().unwrap_or(target);
+    let websocket = is_websocket_upgrade(&text);
+    let has_credentials = target.contains("token=")
+        || text.lines().skip(1).any(|l| {
+            let lower = l.trim_start().to_ascii_lowercase();
+            lower.starts_with("authorization:") || lower.starts_with("x-api-token:")
+        });
+    if method == "GET" && !websocket && !has_credentials {
+        if let Some((app, name)) = parse_flv_path(path) {
+            if let Some(key) = crate::signed_auth::subscribe_key() {
+                if !crate::signed_auth::check_query(&key, &format!("{app}/{name}"), target) {
+                    return respond_json(
+                        &mut socket,
+                        403,
+                        &json!({"code":403,"message":"invalid subscribe signature"}),
+                    )
+                    .await;
+                }
+            }
+            let start = target
+                .split_once('?')
+                .and_then(|(_, q)| {
+                    q.split('&').find_map(|kv| {
+                        kv.strip_prefix("start=")
+                            .or_else(|| kv.strip_prefix("seek="))
+                    })
+                })
+                .and_then(|v| v.parse::<u32>().ok());
+            let speed = target
+                .split_once('?')
+                .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("speed=")))
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| *v > 0.05 && *v <= 8.0);
+            return Box::pin(crate::http_flv::serve(
+                socket, state, &app, &name, start, speed,
+            ))
+            .await;
+        }
+    }
+    let replay = ReplayStream {
+        prefix,
+        pos: 0,
+        inner: socket,
+    };
+    Box::pin(handle_inner(replay, state)).await
+}
+
+async fn handle_inner<S>(mut socket: S, state: AppState) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {

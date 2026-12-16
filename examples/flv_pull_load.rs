@@ -30,6 +30,17 @@ async fn main() {
     let count: usize = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(1000);
     let secs: u64 = args.get(3).and_then(|v| v.parse().ok()).unwrap_or(20);
     let hold: u64 = args.get(4).and_then(|v| v.parse().ok()).unwrap_or(secs);
+    // Extreme tests (80K–100K viewers) need a longer connect timeout under host
+    // saturation and a smaller per-task read buffer to fit in RAM.
+    let connect_ms: u64 = std::env::var("M7S_CONNECT_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(5000);
+    let buf_kb: usize = std::env::var("M7S_FLV_LOAD_BUF_KB")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(32)
+        .clamp(1, 256);
 
     let connected = Arc::new(AtomicU64::new(0));
     let failed = Arc::new(AtomicU64::new(0));
@@ -52,7 +63,11 @@ async fn main() {
         tasks.push(tokio::spawn(async move {
             let start = Instant::now();
             let Ok(Ok(stream)) =
-                tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(&hostport)).await
+                tokio::time::timeout(
+                    Duration::from_millis(connect_ms),
+                    TcpStream::connect(&hostport),
+                )
+                .await
             else {
                 failed.fetch_add(1, Ordering::Relaxed);
                 return;
@@ -67,7 +82,7 @@ async fn main() {
             connected.fetch_add(1, Ordering::Relaxed);
             let ms = start.elapsed().as_millis() as u64;
             max_connect_ms.fetch_max(ms, Ordering::Relaxed);
-            let mut buf = [0u8; 32 * 1024];
+            let mut buf = vec![0u8; buf_kb * 1024];
             let mut got_headers = false;
             loop {
                 tokio::select! {
