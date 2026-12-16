@@ -109,6 +109,35 @@ impl<T: Send + Sync + 'static> RingBuffer<T> {
         out
     }
 
+    /// Visit the most recent retained frames without allocating or cloning
+    /// `Arc`s. Used by hot-path checks (e.g. HTTP-FLV cached video/keyframe
+    /// flags) that previously cloned the whole GOP snapshot per viewer.
+    pub fn for_each_recent<F: FnMut(&T)>(&self, limit: usize, mut f: F) {
+        let Some(slots) = self.slots.get() else {
+            return;
+        };
+        let write = self.write.load(Ordering::Acquire);
+        let cap = self.capacity() as u64;
+        let want = (limit as u64).min(cap);
+        if want == 0 || write == 0 {
+            return;
+        }
+        let first = write.saturating_sub(want) + 1;
+        let oldest = write.saturating_sub(cap);
+        for pos in first..=write {
+            if pos <= oldest {
+                continue;
+            }
+            let slot = &slots[(pos as usize) & self.mask];
+            if slot.seq.load(Ordering::Acquire) != pos {
+                continue;
+            }
+            if let Some(data) = &*slot.data.load() {
+                f(data);
+            }
+        }
+    }
+
     /// Append one frame. Never blocks readers; overwrites the oldest slot.
     pub fn push(&self, frame: Arc<T>) {
         let slots = self.ensure_slots();

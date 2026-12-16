@@ -2,6 +2,24 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.8.0] - 2026-12-16
+
+### Performance (Monibuca ring/dispatcher-inspired zero-copy)
+- HTTP-FLV late joiners now share one `Arc<Vec<u8>>` snapshot of the config/keyframe backlog
+  instead of copying it per viewer; pending viewers hold only an Arc + offset, live batches queue
+  behind the backlog while preserving byte order and the 1 MB slow-client bound.
+- Added `RingBuffer::for_each_recent` and `Stream::cached_video_flags`, removing the per-viewer
+  GOP snapshot clone (256 Arc clones) from the HTTP-FLV join path.
+- Results: 20K-viewer peak RSS 663 MB → **297 MB** (-55%), max connect 11.8 s → **2.06 s** (-82%);
+  10K-viewer peak RSS 123.9 MB → **87.2 MB** (-30%); 1K-viewer benchmark RSS 175 MB → 145 MB (-17%);
+  100 push+100 pull CPU 329/333 → **247/267** ticks; 4,000-viewer fan-out held **3.11 Gbps**;
+  10-minute full-chain soak peak RSS 186.7 MB → **148.0 MB** (-20.7%).
+- Re-ran viewers (20K/30K), fan-out (1K/2K/4K), streams (500/1K), fullchain, concurrency,
+  v6 head-to-head (3 rounds) and a 10-minute soak; real H.264/AAC late-joiner FLV decode verified.
+- Docs: `docs/OPTIMIZATION_1_8_0_2026-12-16.md` (Monibuca RingBuffer/Dispatcher comparison and
+  optimization evaluation), `docs/RELEASE_NOTES_1_8_0.md`, `docs/DELIVERY_1_8_0.md`,
+  `tools/flv_latejoin_check_kiri.sh`.
+
 ## [1.7.4] - 2026-12-16
 
 ### Performance

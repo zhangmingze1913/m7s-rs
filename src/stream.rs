@@ -258,6 +258,28 @@ impl Stream {
         out
     }
 
+    /// Cheap `(has_video, has_keyframe)` check over configs + the recent ring
+    /// window, without cloning the GOP snapshot. Used on the HTTP-FLV join hot
+    /// path for every viewer.
+    pub fn cached_video_flags(&self) -> (bool, bool) {
+        let (mut has_video, mut has_key) = {
+            let configs = self.configs.read().unwrap_or_else(|e| e.into_inner());
+            (
+                configs.iter().any(|t| t.tag_type == 9),
+                configs.iter().any(|t| t.is_video_keyframe()),
+            )
+        };
+        self.ring.for_each_recent(self.gop_cache, |t| {
+            if t.tag_type == 9 {
+                has_video = true;
+                if t.is_video_keyframe() {
+                    has_key = true;
+                }
+            }
+        });
+        (has_video, has_key)
+    }
+
     pub fn ring_reader_latest(&self) -> crate::ring::RingReader<FlvTag> {
         self.subscribers.fetch_add(1, Ordering::Relaxed);
         self.ring.subscribe_latest()

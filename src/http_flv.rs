@@ -278,9 +278,7 @@ Access-Control-Allow-Origin: *\r
     // The hub path only has a short live backlog. If the cached GOP has video
     // but no keyframe (GOP longer than ring), use the per-viewer path so the
     // keyframe wait/start logic below can gate correctly.
-    let cached_all = stream.cache_snapshot_all();
-    let cached_has_video = cached_all.iter().any(|t| t.tag_type == 9);
-    let cached_has_keyframe = cached_all.iter().any(|t| t.is_video_keyframe());
+    let (cached_has_video, cached_has_keyframe) = stream.cached_video_flags();
     if hub_enabled()
         && start.is_none()
         && speed.is_none()
@@ -472,10 +470,19 @@ fn hub_sender(key: &str, stream: Arc<crate::stream::Stream>) -> mpsc::Sender<Hub
 struct HubClient {
     w: BoxWriter,
     out: Vec<u8>,
+    /// Shared config/keyframe backlog snapshots not yet written to this viewer.
+    /// `Arc<Vec<u8>>` lets all late joiners reference one serialized backlog
+    /// instead of each copying it (zero-copy COW, like the ring buffer).
+    pending: Vec<PendingChunk>,
     closed: watch::Receiver<bool>,
     session: u64,
     stop: Arc<AtomicBool>,
     read_task: tokio::task::AbortHandle,
+}
+
+struct PendingChunk {
+    data: Arc<Vec<u8>>,
+    off: usize,
 }
 
 fn hub_max_buffer() -> usize {
@@ -489,28 +496,23 @@ fn hub_max_buffer() -> usize {
     })
 }
 
-/// Write `data` directly to a viewer socket, buffering only the unwritten tail
-/// when the socket is not immediately writable.
+/// Write as much of `data` as the socket accepts without waiting.
 ///
-/// Returns `true` when the client is dead. Late joiners use this for the cached
-/// config/keyframe burst so a writable socket allocates no per-viewer copy of
-/// the (potentially large) GOP backlog; this keeps 20K+ viewer RSS bounded.
-fn write_direct(w: &mut BoxWriter, data: &[u8], out: &mut Vec<u8>) -> bool {
+/// Returns `(dead, written)`. A `written < data.len()` with `dead == false`
+/// means the socket returned `Pending`; callers keep the unwritten tail.
+fn write_some(w: &mut BoxWriter, data: &[u8]) -> (bool, usize) {
     let mut off = 0usize;
     while off < data.len() {
         let waker = Waker::noop();
         let mut cx = Context::from_waker(waker);
         match Pin::new(&mut **w).poll_write(&mut cx, &data[off..]) {
-            Poll::Ready(Ok(0)) => return true,
+            Poll::Ready(Ok(0)) => return (true, off),
             Poll::Ready(Ok(n)) => off += n,
-            Poll::Ready(Err(_)) => return true,
-            Poll::Pending => {
-                out.extend_from_slice(&data[off..]);
-                break;
-            }
+            Poll::Ready(Err(_)) => return (true, off),
+            Poll::Pending => return (false, off),
         }
     }
-    false
+    (false, off)
 }
 
 /// One task per stream: non-blocking writes to every viewer, with a bounded
@@ -524,6 +526,11 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
     // that joins mid-GOP gets these before live bytes so its decoder can start.
     let mut key_batch: Vec<u8> = Vec::new();
     let mut config_batch: Vec<u8> = Vec::new();
+    // Shared snapshots of the backlog for viewers whose socket goes Pending
+    // during join. Invalidated whenever the corresponding batch changes; all
+    // pending viewers between two tags share one Arc allocation.
+    let mut key_snap: Option<Arc<Vec<u8>>> = None;
+    let mut config_snap: Option<Arc<Vec<u8>>> = None;
     let mut need_keyframe = true;
     let mut seen: u64 = 0;
     let mut sweeper = tokio::time::interval_at(
@@ -539,26 +546,49 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                         clients.push(HubClient {
                             w,
                             out: Vec::new(),
+                            pending: Vec::new(),
                             closed,
                             session,
                             stop,
                             read_task,
                         });
                         let i = clients.len() - 1;
-                        let dead = {
+                        let (mut dead, n0) = {
                             let c = &mut clients[i];
-                            let mut dead = write_direct(&mut c.w, &config_batch, &mut c.out);
-                            if !dead {
-                                if c.out.is_empty() {
-                                    dead = write_direct(&mut c.w, &key_batch, &mut c.out);
-                                } else {
-                                    // Config write is pending; queue the keyframe
-                                    // backlog behind it to preserve ordering.
-                                    c.out.extend_from_slice(&key_batch);
+                            write_some(&mut c.w, &config_batch)
+                        };
+                        if !dead {
+                            if n0 < config_batch.len() {
+                                // Config write is pending: keep a shared snapshot
+                                // and queue the keyframe backlog behind it.
+                                let snap = config_snap
+                                    .get_or_insert_with(|| Arc::new(config_batch.clone()))
+                                    .clone();
+                                clients[i].pending.push(PendingChunk { data: snap, off: n0 });
+                                if !key_batch.is_empty() {
+                                    let snap = key_snap
+                                        .get_or_insert_with(|| Arc::new(key_batch.clone()))
+                                        .clone();
+                                    clients[i]
+                                        .pending
+                                        .push(PendingChunk { data: snap, off: 0 });
+                                }
+                            } else {
+                                let (d1, n1) = {
+                                    let c = &mut clients[i];
+                                    write_some(&mut c.w, &key_batch)
+                                };
+                                dead = d1;
+                                if !dead && n1 < key_batch.len() {
+                                    let snap = key_snap
+                                        .get_or_insert_with(|| Arc::new(key_batch.clone()))
+                                        .clone();
+                                    clients[i]
+                                        .pending
+                                        .push(PendingChunk { data: snap, off: n1 });
                                 }
                             }
-                            dead
-                        };
+                        }
                         if dead {
                             let sid = clients[i].session;
                             if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
@@ -616,54 +646,86 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                 if batch.is_empty() {
                     continue;
                 }
+                // New backlog content: drop cached snapshots; pending viewers
+                // already hold their own Arc references.
+                key_snap = None;
+                config_snap = None;
                 let mut i = 0;
                 while i < clients.len() {
                     let c = &mut clients[i];
-                    if c.out.len() + batch.len() > max_buffer {
-                        let sid = c.session;
-                        if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
-                        clients.swap_remove(i);
-                        stream.leave();
-                        stream.unregister_session(sid);
-                        continue;
-                    }
-                    let w = &mut c.w;
-                    let out = &mut c.out;
                     let mut dead = false;
-                    if out.is_empty() {
-                        // Fast path: a writable socket writes straight from the
-                        // shared batch, avoiding a copy into the per-client
-                        // buffer. Only a partial/Pending write retains bytes.
-                        let mut off = 0usize;
-                        while off < batch.len() {
-                            let waker = Waker::noop();
-                            let mut cx = Context::from_waker(waker);
-                            match Pin::new(&mut **w).poll_write(&mut cx, &batch[off..]) {
-                                Poll::Ready(Ok(0)) => { dead = true; break; }
-                                Poll::Ready(Ok(n)) => { off += n; }
-                                Poll::Ready(Err(_)) => { dead = true; break; }
-                                Poll::Pending => {
-                                    out.extend_from_slice(&batch[off..]);
-                                    break;
+                    // 1) Drain any shared config/keyframe backlog snapshots first.
+                    while !c.pending.is_empty() {
+                        let (d, n) = {
+                            let p = &mut c.pending[0];
+                            if p.off >= p.data.len() {
+                                (false, 0)
+                            } else {
+                                write_some(&mut c.w, &p.data[p.off..])
+                            }
+                        };
+                        if d {
+                            dead = true;
+                            break;
+                        }
+                        let p = &mut c.pending[0];
+                        p.off += n;
+                        if p.off < p.data.len() {
+                            break; // socket is Pending on the shared backlog
+                        }
+                        c.pending.remove(0);
+                    }
+                    if !dead && !c.pending.is_empty() {
+                        // Backlog still pending: queue live bytes behind it.
+                        if c.out.len() + batch.len() > max_buffer {
+                            dead = true;
+                        } else {
+                            c.out.extend_from_slice(&batch);
+                            i += 1;
+                            continue;
+                        }
+                    }
+                    if !dead && c.out.len() + batch.len() > max_buffer {
+                        dead = true;
+                    }
+                    if !dead {
+                        let w = &mut c.w;
+                        let out = &mut c.out;
+                        if out.is_empty() {
+                            // Fast path: a writable socket writes straight from the
+                            // shared batch, avoiding a copy into the per-client
+                            // buffer. Only a partial/Pending write retains bytes.
+                            let mut off = 0usize;
+                            while off < batch.len() {
+                                let waker = Waker::noop();
+                                let mut cx = Context::from_waker(waker);
+                                match Pin::new(&mut **w).poll_write(&mut cx, &batch[off..]) {
+                                    Poll::Ready(Ok(0)) => { dead = true; break; }
+                                    Poll::Ready(Ok(n)) => { off += n; }
+                                    Poll::Ready(Err(_)) => { dead = true; break; }
+                                    Poll::Pending => {
+                                        out.extend_from_slice(&batch[off..]);
+                                        break;
+                                    }
+                                }
+                            }
+                        } else {
+                            out.extend_from_slice(&batch);
+                            while !out.is_empty() {
+                                let waker = Waker::noop();
+                                let mut cx = Context::from_waker(waker);
+                                match Pin::new(&mut **w).poll_write(&mut cx, out) {
+                                    Poll::Ready(Ok(0)) => { dead = true; break; }
+                                    Poll::Ready(Ok(n)) => { out.drain(..n); }
+                                    Poll::Ready(Err(_)) => { dead = true; break; }
+                                    Poll::Pending => break,
                                 }
                             }
                         }
-                    } else {
-                        out.extend_from_slice(&batch);
-                        while !out.is_empty() {
-                            let waker = Waker::noop();
-                            let mut cx = Context::from_waker(waker);
-                            match Pin::new(&mut **w).poll_write(&mut cx, out) {
-                                Poll::Ready(Ok(0)) => { dead = true; break; }
-                                Poll::Ready(Ok(n)) => { out.drain(..n); }
-                            Poll::Ready(Err(_)) => { dead = true; break; }
-                            Poll::Pending => break,
+                        if out.is_empty() && out.capacity() > 64 * 1024 {
+                            // Release a large slow-client backlog allocation once drained.
+                            *out = Vec::new();
                         }
-                    }
-                    if out.is_empty() && out.capacity() > 64 * 1024 {
-                        // Release a large slow-client backlog allocation once drained.
-                        *out = Vec::new();
-                    }
                     }
                     if dead {
                         let sid = c.session;
