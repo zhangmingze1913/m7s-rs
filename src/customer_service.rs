@@ -10,8 +10,6 @@ use std::sync::{Mutex, OnceLock};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AgentState {
     Offline,
-    #[allow(dead_code)]
-    Online,
     Ready,
     Ringing,
     Busy,
@@ -21,7 +19,6 @@ impl AgentState {
     fn as_str(self) -> &'static str {
         match self {
             AgentState::Offline => "Offline",
-            AgentState::Online => "Online",
             AgentState::Ready => "Ready",
             AgentState::Ringing => "Ringing",
             AgentState::Busy => "Busy",

@@ -332,7 +332,6 @@ async fn relay_one(
     pull_flv(origin, stream).await
 }
 
-#[allow(dead_code)]
 async fn pull_quic(
     origin: &str,
     app: &str,

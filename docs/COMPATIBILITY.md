@@ -58,7 +58,9 @@ v6 中未实现的路径会回退到原 `/v6/api` → `/api` 别名；其余走 
 | POST | `/webrtc/whep?app=live&stream=test` | 8180 入口，转发到 WHEP 8081 `/whep/live/test` |
 | POST | `/webrtc/whip/{app}/{name}`、`/webrtc/whep/{app}/{name}` | 路径形式；另保留 `/webrtc/push|pull/{app}/{name}` |
 
-测试：`tests/webrtc_compat.rs`（dummy upstream 验证目标路径与请求转发）。
+测试：`tests/webrtc_compat.rs`（dummy upstream 验证目标路径、请求转发、小写 `content-length`
+分段写入与 SDP 候选完整性）；Kiri 实机 `tools/webrtc_v6_proxy_e2e_kiri.sh`
+（ffmpeg WHIP 建流、Chromium WHEP 连接并收包）。
 
 ## 3. `/config/` 配置框架
 

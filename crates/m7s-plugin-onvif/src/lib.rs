@@ -56,8 +56,10 @@ async fn handle(mut socket: TcpStream) -> Result<()> {
     let mut body = head[pos + 4..].to_vec();
     let mut content_len = 0usize;
     for line in headers.lines() {
-        if let Some(v) = line.strip_prefix("Content-Length:") {
-            content_len = v.trim().parse().unwrap_or(0);
+        if let Some((name, value)) = line.split_once(':')
+            && name.trim().eq_ignore_ascii_case("content-length")
+        {
+            content_len = value.trim().parse().unwrap_or(0);
         }
     }
     while body.len() < content_len {

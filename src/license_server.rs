@@ -56,10 +56,12 @@ async fn handle(mut socket: TcpStream) -> std::io::Result<()> {
     let len = head
         .lines()
         .find_map(|l| {
-            l.strip_prefix("Content-Length:")
-                .or_else(|| l.strip_prefix("content-length:"))
+            let (name, value) = l.split_once(':')?;
+            name.trim()
+                .eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())
+                .flatten()
         })
-        .and_then(|v| v.trim().parse::<usize>().ok())
         .unwrap_or(0);
     while buf.len() < head_end + len {
         let n = socket.read(&mut tmp).await?;

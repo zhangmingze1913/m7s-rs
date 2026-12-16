@@ -31,10 +31,10 @@
 | Docker 启动 | ✅ | `Dockerfile`、`docker-compose.yml`、`deploy/` |
 | RTMP 推流 `rtmp://host/live/test` | ✅ | ffmpeg/OBS 兼容 |
 | SRT 推流 `srt://host:6000?streamid=publish:/live/test` | ✅ | 支持 streamid |
-| WHIP 推流 `POST /webrtc/whip?app=live&stream=test`（8180） | ✅（v1.7.0 新增） | 转发到 8082 `/whip/live/test`；`tests/webrtc_compat.rs` |
+| WHIP 推流 `POST /webrtc/whip?app=live&stream=test`（8180） | ✅（v1.7.0 新增，v1.7.1 E2E） | ffmpeg WHIP 经 8180 推流，`/v6/api/streams/live/v6whip` 建流成功；`tests/webrtc_compat.rs` |
 | HTTP-FLV `http://host:8180/flv/live/test.flv` | ✅ | 路径/鉴权/关键帧门控 |
 | HLS `http://host:8180/hls/live/test/index.m3u8` | ✅ | 分片 4 s（v6 默认 6 s）；`seg-N.ts`（v6 `0.ts`） |
-| WHEP 拉流 `POST /webrtc/whep?app=live&stream=test`（8180） | ✅（v1.7.0 新增） | 转发到 8081 `/whep/live/test`；另支持 `/webrtc/whep/live/test` |
+| WHEP 拉流 `POST /webrtc/whep?app=live&stream=test`（8180） | ✅（v1.7.0 新增，v1.7.1 E2E） | Chromium 经 8180 拉流：201 → `connected`、142,893 B / 256 包；另支持 `/webrtc/whep/live/test` |
 | SRT 拉流 `srt://host:6000?streamid=subscribe:/live/test` | ✅ | |
 | RTSP 拉流 `rtsp://host:8554/live/test` | ✅ | |
 | Admin `/admin` | ✅ | 内置轻量 Admin（非官方前端） |
@@ -72,6 +72,19 @@
 
 本轮核对发现并修复：**v6 快速上手的 8180 端口 WHIP/WHEP 路由**（`/webrtc/whip?app=&stream=`、
 `/webrtc/whep?app=&stream=` 及路径形式）此前只能走 8082/8081 独立端口；v1.7.0 已兼容并加回归测试。
+
+v1.7.1 复测中发现并修复了请求体读取问题：`Content-Length` 解析此前只接受少量精确写法，
+某些客户端（小写 `content-length`、`Content-Length:6035` 无空格）会导致 SDP 被截断、
+末尾 `a=candidate` 丢失、ICE 停在 `connecting`。现已统一改为大小写不敏感、容忍空白，
+并覆盖主 HTTP 服务、WHEP/WHIP、ONVIF、license server；`tests/webrtc_compat.rs` 用小写
+`content-length` + 分段写入回归。修复后 Kiri 实机验证：
+
+```text
+WHIP via 8180: /v6/api/streams/live/v6whip -> {"path":"live/v6whip",...}
+WHEP via 8180: whep_status=201, state=connected, inbound_bytes=142893, inbound_packets=256
+```
+
+脚本：`tools/webrtc_v6_proxy_e2e_kiri.sh`、`tools/whep_v6_probe.html`（官方 Chromium headless）。
 
 仍存在的差异（非缺陷，已记录决策）：
 

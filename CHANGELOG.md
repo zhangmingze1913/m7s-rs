@@ -2,6 +2,22 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.7.1] - 2026-12-16
+
+### Fixed
+- HTTP `Content-Length` parsing is now case-insensitive and tolerates arbitrary whitespace in
+  `src/http.rs`, the WHEP/WHIP listeners, ONVIF and the license server. Previously browser-style
+  lowercase or no-space headers could truncate SDP offers (missing `a=candidate`), leaving WHEP
+  stuck in `connecting`.
+- Regression test: `tests/webrtc_compat.rs` sends a lowercase `content-length` header in two
+  writes with a trailing `a=candidate` and asserts the full SDP reaches the upstream.
+
+### Cleanup
+- Removed all `#[allow(dead_code)]` in `src/` and `crates/*/src`; deleted unused RTSP RTCP fields
+  and the never-constructed customer-service `Online` state.
+- Added `tools/webrtc_v6_proxy_e2e_kiri.sh` + `tools/whep_v6_probe.html`; verified WHIP/WHEP through
+  the v6-style HTTP 8180 routes (WHEP connected, 142,893 bytes / 256 packets).
+
 ## [1.7.0] - 2026-12-16
 
 ### Performance

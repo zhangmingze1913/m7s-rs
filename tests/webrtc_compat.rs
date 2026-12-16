@@ -40,6 +40,28 @@ async fn post(port: u16, path: &str, body: &str) -> (u16, String) {
     (status, text)
 }
 
+/// Send headers and body in separate writes with a lowercase `content-length`,
+/// matching browser fetch behavior for larger SDP offers.
+async fn post_split_lowercase(port: u16, path: &str, body: &str) -> (u16, String) {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: t\r\nContent-Type: application/sdp\r\ncontent-length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    s.write_all(head.as_bytes()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    s.write_all(body.as_bytes()).await.unwrap();
+    let mut out = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(5), s.read_to_end(&mut out)).await;
+    let text = String::from_utf8_lossy(&out).to_string();
+    let status = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|v| v.parse::<u16>().ok())
+        .unwrap_or(0);
+    (status, text)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn v6_whip_whep_http_routes() {
     m7s_rs::set_config(Config::default());
@@ -78,4 +100,18 @@ async fn v6_whip_whep_http_routes() {
     // Missing app/stream returns 400 without touching the upstream.
     let (st, resp) = post(port, "/webrtc/whep", "v=0\r\n").await;
     assert_eq!(st, 400, "{resp}");
+
+    // Browser-style lowercase content-length + split writes: the full SDP
+    // (including trailing candidates) must reach the WHIP upstream intact.
+    let whip2 = dummy_webrtc(8082).await;
+    let sdp = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=recvonly\r\na=candidate:1 1 udp 2122260223 172.30.144.59 50000 typ host\r\na=end-of-candidates\r\n";
+    let (st, resp) = post_split_lowercase(port, "/webrtc/whip?app=live&stream=test", sdp).await;
+    assert_eq!(st, 201, "{resp}");
+    let req = whip2.await.unwrap();
+    assert!(req.starts_with("POST /whip/live/test HTTP/1.1"), "{req}");
+    assert!(
+        req.contains("a=candidate:1 1 udp"),
+        "candidate missing: {req}"
+    );
+    assert!(req.contains("a=end-of-candidates"), "tail missing: {req}");
 }

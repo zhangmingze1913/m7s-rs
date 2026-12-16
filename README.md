@@ -3,7 +3,7 @@
 **Rust 流媒体服务器引擎**：RTMP / RTSP / HTTP-FLV / HLS / WebRTC / SRT / GB28181 / WebTransport，
 内置零拷贝 RingBuffer、分片 Dispatcher、Origin/Edge QUIC 集群、录制、截图、转码、房间与 Web SDK。
 
-> **版本：v1.7.0（2026-12-16）**
+> **版本：v1.7.1（2026-12-16）**
 > 24 h soak（100 推 + 1,000 拉）通过；与 Monibuca v6.0.0 beta 同机对标 CPU/RSS 均显著更低；
 > 373 项全量测试通过；release gate READY。详见 [性能报告](docs/PERFORMANCE_1_7_0_2026-12-16.md)。
 
@@ -30,7 +30,7 @@ Monibuca v6 为闭源商业产品，其源码/官方 Admin 前端不在本仓库
 
 ## 性能对标（Kiri 4 vCPU，同机同压测工具，各 3 轮中位）
 
-| 场景 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs v1.7.0 | 对比 |
+| 场景 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs v1.7.1 | 对比 |
 |---|---|---|---|
 | 100 推 + 100 拉（20 s） | CPU 1001 ticks、RSS 峰值 447 MB、100/100 | CPU **309** ticks、RSS **147 MB**、100/100 | CPU 3.2× 低、RSS 3.0× 低 |
 | 1,000 观众（100 推 30 s + 拉 12 s） | CPU 3797 ticks、RSS 峰值 549 MB、1000/1000 | CPU **861** ticks、RSS **168 MB**、1000/1000 | CPU 4.4× 低、RSS 3.3× 低 |
@@ -198,7 +198,8 @@ publish_key = ""
 | 真实 H.264/AAC E2E | HLS/RTSP 解码、hls.js 320×240 实际播放、WHEP/WHIP/BatchV2/FLV | [REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md) |
 | 浏览器 E2E | WHEP/WHIP/BatchV2/FLV/HLS（含 soak 负载） | [BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md) |
 | 协议/故障/半真实 | SRT/HLS/RTSP、故障注入、GB28181 边界、许可证审计 | [docs/README.md](docs/README.md) |
-| 全量测试 | **373 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
+| v6 WHIP/WHEP 8180 E2E | ffmpeg WHIP 建流成功；Chromium WHEP 连接成功（142,893 B / 256 包） | [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) |
+| 全量测试 | **373 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_7_1.md](docs/DELIVERY_1_7_1.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
 
 ## 已知限制
 
@@ -225,13 +226,13 @@ docs/         现行文档；历史报告归档在 docs/archive/
 
 ## 交付与文档
 
-- 交付清单：[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
+- 交付清单：[DELIVERY_1_7_1.md](docs/DELIVERY_1_7_1.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 - 文档索引：[docs/README.md](docs/README.md)
 - 官方 v6 上手/对标：[MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)
 - 兼容矩阵：[COMPATIBILITY.md](docs/COMPATIBILITY.md)
 - 运维/FAQ/发布：[OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、[FAQ.md](docs/FAQ.md)、[RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)
-- Release Notes：[RELEASE_NOTES_1_7_0.md](docs/RELEASE_NOTES_1_7_0.md)（历史版本见 `docs/archive/`）
+- Release Notes：[RELEASE_NOTES_1_7_1.md](docs/RELEASE_NOTES_1_7_1.md)、[RELEASE_NOTES_1_7_0.md](docs/RELEASE_NOTES_1_7_0.md)（历史版本见 `docs/archive/`）
 
 ## 开发与测试
 
@@ -240,7 +241,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --offline -- -D warnings
 cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.7.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.7.1
 ```
 
 贡献指南见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全策略见 [SECURITY.md](SECURITY.md)。

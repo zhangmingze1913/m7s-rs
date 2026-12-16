@@ -1,0 +1,87 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>m7s-rs v6 WHEP proxy probe</title></head>
+<body>
+<pre id="out">E2E_RESULT {"done":false}</pre>
+<script>
+(async () => {
+  const log = { done: false };
+  const t0 = performance.now();
+  const finish = () => {
+    log.ms = Math.round(performance.now() - t0);
+    log.done = true;
+    document.getElementById('out').textContent = 'E2E_RESULT ' + JSON.stringify(log);
+  };
+  try {
+    const pc = new RTCPeerConnection();
+    pc.addTransceiver('video', { direction: 'recvonly' });
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    log.gather_before = pc.iceGatheringState;
+    // Non-trickle WHEP: wait for our ICE candidates before sending the offer.
+    await new Promise((resolve) => {
+      if (pc.iceGatheringState === 'complete') { resolve(); return; }
+      const timer = setTimeout(resolve, 2500);
+      pc.onicegatheringstatechange = () => {
+        if (pc.iceGatheringState === 'complete') { clearTimeout(timer); resolve(); }
+      };
+    });
+    log.gather_after = pc.iceGatheringState;
+    // Non-trickle WHEP sends the gathered local description (with candidates).
+    const localSdp = pc.localDescription.sdp;
+    log.offer_len = localSdp.length;
+    log.offer_candidates = (localSdp.match(/a=candidate/g) || []).length;
+    log.candidate_sample = ((localSdp.match(/a=candidate:.*/g) || [])[0] || '').slice(0, 120);
+    // Default: Monibuca v6 quickstart form on the HTTP API port (proxied to WHEP 8081).
+    // `?direct=1` hits the WHEP listener directly (A/B isolation).
+    const customWhep = new URLSearchParams(location.search).get('whep');
+    const whepUrl = customWhep || (location.search.includes('direct=1')
+      ? 'http://127.0.0.1:8081/whep/live/src0'
+      : 'http://127.0.0.1:18080/webrtc/whep?app=live&stream=src0');
+    log.whep_url = whepUrl;
+    const res = await fetch(whepUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/sdp' },
+      body: localSdp,
+    });
+    log.whep_status = res.status;
+    const answer = await res.text();
+    if (!res.ok) {
+      log.error = answer.slice(0, 200);
+      finish();
+      return;
+    }
+    await pc.setRemoteDescription({ type: 'answer', sdp: answer });
+    let tracks = 0;
+    pc.ontrack = () => { tracks += 1; log.tracks = tracks; };
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('ice timeout')), 15000);
+      pc.onconnectionstatechange = () => {
+        log.state = pc.connectionState;
+        if (pc.connectionState === 'connected') { clearTimeout(timer); resolve(); }
+        if (pc.connectionState === 'failed') { clearTimeout(timer); reject(new Error('ice failed')); }
+      };
+    });
+    await new Promise((r) => setTimeout(r, 2500));
+    const stats = await pc.getStats();
+    let bytes = 0;
+    let packets = 0;
+    stats.forEach((s) => {
+      if (s.type === 'inbound-rtp') {
+        bytes += s.bytesReceived || 0;
+        packets += s.packetsReceived || 0;
+      }
+    });
+    log.inbound_bytes = bytes;
+    log.inbound_packets = packets;
+    pc.close();
+    finish();
+  } catch (e) {
+    log.error = String(e);
+    finish();
+  }
+})();
+</script>
+</body>
+</html>

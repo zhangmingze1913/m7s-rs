@@ -39,7 +39,7 @@
 | [TLS.md](TLS.md) | TLS/RTMPS/WSS |
 | [CLIENTS.md](CLIENTS.md) | 客户端/推拉流示例 |
 | [RELEASE_PROCESS.md](RELEASE_PROCESS.md) | 发布流程与门禁 |
-| [DELIVERY_1_7_0.md](DELIVERY_1_7_0.md) | v1.7.0 交付清单与验收证据 |
+| [DELIVERY_1_7_1.md](DELIVERY_1_7_1.md)、[DELIVERY_1_7_0.md](DELIVERY_1_7_0.md) | v1.7.1 补丁交付 / v1.7.0 完整交付清单与验收证据 |
 
 ## 4. API 与鉴权
 
@@ -68,7 +68,8 @@
 
 | 文档 | 用途 |
 |---|---|
-| [RELEASE_NOTES_1_7_0.md](RELEASE_NOTES_1_7_0.md) | 当前版本 |
+| [RELEASE_NOTES_1_7_1.md](RELEASE_NOTES_1_7_1.md) | 当前版本（补丁） |
+| [RELEASE_NOTES_1_7_0.md](RELEASE_NOTES_1_7_0.md) | v1.7.0 |
 | [RELEASE_NOTES_1_6_0.md](RELEASE_NOTES_1_6_0.md)、[RELEASE_NOTES_1_5_0.md](RELEASE_NOTES_1_5_0.md) | 近期版本 |
 | [`archive/`](archive/) | 1.0–1.4 Release Notes、旧计划/旧压测/旧验收报告 |
 

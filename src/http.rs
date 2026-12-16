@@ -817,11 +817,14 @@ where
     let head_text = String::from_utf8_lossy(&buf[..header_end]);
     let content_len = head_text
         .lines()
+        .skip(1)
         .find_map(|l| {
-            l.strip_prefix("Content-Length: ")
-                .or_else(|| l.strip_prefix("content-length: "))
+            let (name, value) = l.split_once(':')?;
+            name.trim()
+                .eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())
+                .flatten()
         })
-        .and_then(|v| v.trim().parse::<usize>().ok())
         .unwrap_or(0);
     let need = (header_end + content_len).min(buf.len());
     while used < need && used < buf.len() {

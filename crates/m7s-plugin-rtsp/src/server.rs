@@ -129,15 +129,7 @@ pub async fn run_with_auth(
 
 struct UdpSetup {
     rtp: Arc<UdpSocket>,
-
-    #[allow(dead_code)]
-    rtcp: Arc<UdpSocket>,
-
-    #[allow(dead_code)]
-    client_rtcp: SocketAddr,
-
     _rtcp: Arc<UdpSocket>,
-
     client_rtp: SocketAddr,
 }
 
@@ -321,8 +313,6 @@ async fn handle(
 
                     let setup = UdpSetup {
                         rtp,
-                        rtcp: rtcp.clone(),
-                        client_rtcp: SocketAddr::new(std::net::IpAddr::V4(group), rtcp_port),
                         _rtcp: rtcp,
                         client_rtp: SocketAddr::new(std::net::IpAddr::V4(group), rtp_port),
                     };
@@ -349,13 +339,7 @@ async fn handle(
 
                     let setup = UdpSetup {
                         rtp,
-
-                        rtcp: rtcp.clone(),
-
-                        client_rtcp: SocketAddr::new(peer.ip(), cp2),
-
                         _rtcp: rtcp,
-
                         client_rtp: SocketAddr::new(peer.ip(), cp1),
                     };
 
@@ -1574,7 +1558,6 @@ async fn play_udp(
     }
 }
 
-#[allow(dead_code)]
 async fn send_rtcp_tcp<W: AsyncWrite + Unpin>(
     socket: &mut W,
     channel: u8,

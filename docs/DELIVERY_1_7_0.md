@@ -1,5 +1,8 @@
 # m7s-rs v1.7.0 软件交付说明
 
+> 后续补丁 `v1.7.1` 见 [DELIVERY_1_7_1.md](DELIVERY_1_7_1.md)（Content-Length 健壮性修复与
+> WHIP/WHEP E2E），本文件仍作为完整功能/部署/升级基线。
+
 日期：2026-12-16  
 版本：`1.7.0`  
 仓库：<https://github.com/zhangmingze1913/m7s-rs>  

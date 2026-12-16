@@ -108,8 +108,10 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     }
     let mut content_len = 0usize;
     for line in lines {
-        if let Some(v) = line.strip_prefix("Content-Length:") {
-            content_len = v.trim().parse().unwrap_or(0);
+        if let Some((name, value)) = line.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("content-length") {
+                content_len = value.trim().parse().unwrap_or(0);
+            }
         }
     }
     while body.len() < content_len {
