@@ -2,6 +2,28 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.13.0] - 2026-12-17
+
+### Independent load generator & HLS WaitQueue close-out
+- Added independent load-generator tooling for the Windows host against the Kiri WSL server
+  (	ools/independent_viewers_kiri_server.sh, _status.sh, _sample.sh,
+  independent_viewers_windows.ps1, hybrid_viewers_kiri.sh): WSL target IP aliases
+  172.30.144.59–65, Windows dynamic port range temporarily expanded to 55,000 (restored to
+  49152/16384 afterwards).
+- Independent Windows **50,000/50,000** HTTP-FLV viewers connected and received headers,
+  0 failed/0 read errors, max connect 5.24–6.23 s (v1.12 build 8.4–10.1 s), peak server RSS
+  **1.11 GB** (v1.12 1.09 GB), 0 server errors. Default Windows 16,384 ports only reached
+  15,697/50K; 50K ports reached 48,994/50K; 55K ports after TIME_WAIT drain reached 50K full.
+- Hybrid 100K attempt (Windows 4×12,500 + WSL 2×25,000): ~47K total connections, 2,584 Windows
+  read errors, host's 2-core/4-thread CPU saturated; 100K full requires ≥2 independent load hosts.
+- serve_hls: with wait_timeout > 0, a .m3u8 request for a still-missing stream now returns
+  **404 stream not found** after the wait (was legacy 200 empty playlist); wait_timeout=0
+  behavior unchanged; edirect_hls and .ts unchanged.
+- E2E: FLV 200 + 704,866 B, missing 404 @15.01 s; HLS 200 #EXTM3U @4.76 s, missing 404 @15.02 s.
+- 30K viewers on v1.13: 30,000/30,000, peak RSS 514 MB, max 15.50 s, CPU 4,350 ticks, 0 errors.
+- Docs: docs/OPTIMIZATION_1_13_0_2026-12-17.md, docs/RELEASE_NOTES_1_13_0.md,
+  docs/DELIVERY_1_13_0.md.
+
 ## [1.12.0] - 2026-12-17
 
 ### Performance (serve future 9,336 → 592 B)

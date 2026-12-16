@@ -8292,7 +8292,16 @@ where
             && file.ends_with(".m3u8")
             && state.cluster.redirect_hls(app, name).is_none()
         {
+            let wait_enabled = crate::current_config()
+                .map(|c| c.server.wait_timeout > 0)
+                .unwrap_or(false);
             let _ = crate::http_flv::wait_for_stream(&state, app, name).await;
+            // WaitQueue semantics: when waiting is explicitly enabled and no
+            // publisher appeared, return an error instead of serving the
+            // legacy empty playlist for a nonexistent stream.
+            if wait_enabled && state.streams.get(app, name).is_none() {
+                return respond_text(&mut socket, 404, "text/plain", "stream not found").await;
+            }
         }
     }
     if !crate::plugins::enabled("hls") {
