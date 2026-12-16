@@ -2,6 +2,25 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.7.4] - 2026-12-16
+
+### Performance
+- HTTP-FLV hub late joiners now write the cached config/keyframe backlog straight to the socket
+  (`write_direct`) and only buffer the pending tail; drained slow-client buffers over 64 KB are
+  released. 20K-viewer peak RSS dropped from 1.06 GB to 663 MB (-37.6%) and max connect from
+  14.6 s to 11.8 s.
+
+### Extreme stress (Kiri 4 vCPU, co-located client)
+- Viewers: **30,000/30,000** concurrent HTTP-FLV viewers all connected and received headers
+  (0 failed / 0 read errors, RSS peak 1.22 GB, max connect 16.7 s); 50K requests saturate the
+  shared 4 vCPU host (25,919 connected / 12,762 headers, server alive, no errors).
+- High-bitrate fan-out: 100 push (10 MB/s) + 4,000 viewers delivered **3.12 Gbps** with 0 errors,
+  RSS 146 MB, API 1.6 ms; 1K/2K reached 780 Mbps / 1.60 Gbps.
+- High stream count: 500 and 1,000 streams with 1 viewer each, 0 errors; 1,000 streams at 92 MB
+  RSS, 1,020 fds, 366 CPU ticks.
+- Added `tools/extreme_viewers_kiri.sh`, `tools/extreme_fanout_kiri.sh`,
+  `tools/extreme_streams_kiri.sh` and `docs/EXTREME_1_7_4_2026-12-16.md`.
+
 ## [1.7.3] - 2026-12-16
 
 ### Added / Verified

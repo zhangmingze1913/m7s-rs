@@ -6,6 +6,7 @@
 //! sensitive step instead of restating Rust syntax.
 
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll, Waker};
@@ -488,6 +489,30 @@ fn hub_max_buffer() -> usize {
     })
 }
 
+/// Write `data` directly to a viewer socket, buffering only the unwritten tail
+/// when the socket is not immediately writable.
+///
+/// Returns `true` when the client is dead. Late joiners use this for the cached
+/// config/keyframe burst so a writable socket allocates no per-viewer copy of
+/// the (potentially large) GOP backlog; this keeps 20K+ viewer RSS bounded.
+fn write_direct(w: &mut BoxWriter, data: &[u8], out: &mut Vec<u8>) -> bool {
+    let mut off = 0usize;
+    while off < data.len() {
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        match Pin::new(&mut **w).poll_write(&mut cx, &data[off..]) {
+            Poll::Ready(Ok(0)) => return true,
+            Poll::Ready(Ok(n)) => off += n,
+            Poll::Ready(Err(_)) => return true,
+            Poll::Pending => {
+                out.extend_from_slice(&data[off..]);
+                break;
+            }
+        }
+    }
+    false
+}
+
 /// One task per stream: non-blocking writes to every viewer, with a bounded
 /// per-client buffer. A slow viewer is dropped instead of stalling the stream.
 async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubMsg>) {
@@ -511,27 +536,29 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                 match maybe {
                     Some((w, closed, session, stop, read_task)) => {
                         stream.add_subscriber();
-                        let mut out = Vec::with_capacity(config_batch.len() + key_batch.len());
-                        out.extend_from_slice(&config_batch);
-                        out.extend_from_slice(&key_batch);
-                        clients.push(HubClient { w, out, closed, session, stop, read_task });
+                        clients.push(HubClient {
+                            w,
+                            out: Vec::new(),
+                            closed,
+                            session,
+                            stop,
+                            read_task,
+                        });
                         let i = clients.len() - 1;
-                        let mut dead = false;
-                        {
+                        let dead = {
                             let c = &mut clients[i];
-                            let w = &mut c.w;
-                            let out = &mut c.out;
-                            while !out.is_empty() {
-                                let waker = Waker::noop();
-                                let mut cx = Context::from_waker(waker);
-                                match Pin::new(&mut **w).poll_write(&mut cx, out) {
-                                    Poll::Ready(Ok(0)) => { dead = true; break; }
-                                    Poll::Ready(Ok(n)) => { out.drain(..n); }
-                                    Poll::Ready(Err(_)) => { dead = true; break; }
-                                    Poll::Pending => break,
+                            let mut dead = write_direct(&mut c.w, &config_batch, &mut c.out);
+                            if !dead {
+                                if c.out.is_empty() {
+                                    dead = write_direct(&mut c.w, &key_batch, &mut c.out);
+                                } else {
+                                    // Config write is pending; queue the keyframe
+                                    // backlog behind it to preserve ordering.
+                                    c.out.extend_from_slice(&key_batch);
                                 }
                             }
-                        }
+                            dead
+                        };
                         if dead {
                             let sid = clients[i].session;
                             if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
@@ -629,10 +656,14 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                             match Pin::new(&mut **w).poll_write(&mut cx, out) {
                                 Poll::Ready(Ok(0)) => { dead = true; break; }
                                 Poll::Ready(Ok(n)) => { out.drain(..n); }
-                                Poll::Ready(Err(_)) => { dead = true; break; }
-                                Poll::Pending => break,
-                            }
+                            Poll::Ready(Err(_)) => { dead = true; break; }
+                            Poll::Pending => break,
                         }
+                    }
+                    if out.is_empty() && out.capacity() > 64 * 1024 {
+                        // Release a large slow-client backlog allocation once drained.
+                        *out = Vec::new();
+                    }
                     }
                     if dead {
                         let sid = c.session;
