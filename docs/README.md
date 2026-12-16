@@ -12,6 +12,7 @@
 | [PLUGINS.md](PLUGINS.md) | 插件与 workspace crate |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | Monibuca v5/Apifox 与 v6 REST/config 兼容矩阵 |
 | [MONIBUCA_V6_HANDS_ON_2026-12-15.md](MONIBUCA_V6_HANDS_ON_2026-12-15.md) | 官方 v6 beta 实机上手、同机性能对照 |
+| [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) | 按 v6 官网文档逐项核对实现能力与差异 |
 | [MONIBUCA_SITE_REVIEW_2026-12-15.md](MONIBUCA_SITE_REVIEW_2026-12-15.md) | 官网审阅与优化决策 |
 
 ## 2. 性能与验证

@@ -2613,6 +2613,49 @@ where
         }
         return proxy_webrtc(&mut socket, &path, head, request_body).await;
     }
+    // Monibuca v6 quickstart routes: POST /webrtc/whip?app=live&stream=test
+    // and /webrtc/whep?app=live&stream=test (also path form /webrtc/{whip,whep}/app/name).
+    if method == "POST"
+        && (path == "/webrtc/whip"
+            || path == "/webrtc/whep"
+            || path.starts_with("/webrtc/whip/")
+            || path.starts_with("/webrtc/whep/"))
+    {
+        let push = path.starts_with("/webrtc/whip");
+        let kind = if push { "push" } else { "pull" };
+        let rewritten = if let Some(rest) = path
+            .strip_prefix("/webrtc/whip/")
+            .or_else(|| path.strip_prefix("/webrtc/whep/"))
+        {
+            format!("/webrtc/{kind}/{rest}")
+        } else {
+            let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+            // Non-GET bodies containing `=` are appended to `target` by the
+            // v5 form-body compatibility shim; SDP offers do too, so ignore
+            // anything after a second `?` and trim trailing CR/LF.
+            let q = q.split('?').next().unwrap_or(q).trim();
+            let param = |key: &str| {
+                q.split('&')
+                    .find_map(|kv| kv.strip_prefix(&format!("{key}=")))
+                    .unwrap_or("")
+            };
+            let app = param("app");
+            let mut name = param("stream");
+            if name.is_empty() {
+                name = param("name");
+            }
+            if app.is_empty() || name.is_empty() {
+                return respond_json(
+                    &mut socket,
+                    400,
+                    &json!({"code":400,"message":"app and stream query parameters are required"}),
+                )
+                .await;
+            }
+            format!("/webrtc/{kind}/{app}/{name}")
+        };
+        return proxy_webrtc(&mut socket, &rewritten, head, request_body).await;
+    }
     if path == "/customer-service/ws" {
         if !is_websocket_upgrade(head) {
             return respond_text(&mut socket, 400, "text/plain", "websocket required").await;

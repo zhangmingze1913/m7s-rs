@@ -50,6 +50,16 @@ v6 中未实现的路径会回退到原 `/v6/api` → `/api` 别名；其余走 
 | GET | `/v6/api/system/health` | 健康检查 |
 | GET | `/v6/api/plugins` | 插件数组（name/version/description/disabled/pushAddr/playAddr） |
 
+### v6 快速上手路由
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/webrtc/whip?app=live&stream=test` | 8180 入口，转发到 WHIP 8082 `/whip/live/test` |
+| POST | `/webrtc/whep?app=live&stream=test` | 8180 入口，转发到 WHEP 8081 `/whep/live/test` |
+| POST | `/webrtc/whip/{app}/{name}`、`/webrtc/whep/{app}/{name}` | 路径形式；另保留 `/webrtc/push|pull/{app}/{name}` |
+
+测试：`tests/webrtc_compat.rs`（dummy upstream 验证目标路径与请求转发）。
+
 ## 3. `/config/` 配置框架
 
 | 方法 | 路径 | 说明 |

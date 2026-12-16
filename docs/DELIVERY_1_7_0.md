@@ -26,13 +26,15 @@ Tag / Release：`v1.7.0`（发布提交即 tag `v1.7.0` 指向的 `main` 提交�
    新增 `COMPATIBILITY.md`、`PERFORMANCE_1_7_0_2026-12-16.md`、本交付说明。
 4. **v6 兼容**（累计 v1.5/v1.6）：完整 v6 REST + `/config/` + proxies/tasks/aliases/config page，
    已实机验证；差异见 `docs/COMPATIBILITY.md`。
+5. **v6 快速上手路由**：HTTP 8180 新增 `/webrtc/whip?app=&stream=`、`/webrtc/whep?app=&stream=`
+   及路径形式，转发到 WHIP 8082 / WHEP 8081；`tests/webrtc_compat.rs` 回归。
 
 ## 3. 验证证据
 
 ### 3.1 发布门禁
 
 - `tools/release_check.ps1 -Version 1.7.0` → **READY**；
-- `cargo test --workspace --offline` → **372 passed, 0 failed**；
+- `cargo test --workspace --offline` → **373 passed, 0 failed**；
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过；
 - release 构建（Windows `--offline`）通过；文档链接检查 0 broken。
 
@@ -54,6 +56,8 @@ Tag / Release：`v1.7.0`（发布提交即 tag `v1.7.0` 指向的 `main` 提交�
 | 验证 | 结果 | 证据 |
 |---|---|---|
 | v6 REST/config/proxies/tasks/aliases/config page | Kiri 实机通过（v1.6.0 构建） | `tools/v6_api_e2e_kiri.sh`、`tests/http_v6.rs` |
+| v6 WHIP/WHEP 8180 路由 | 转发到 `/whip/{app}/{name}`、`/whep/{app}/{name}`；缺参 400 | `tests/webrtc_compat.rs` |
+| v6 文档能力核对 | 简介/快速上手/端口/配置/性能/API 逐项核对，差异已记录 | `MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md` |
 | 10K HTTP-FLV | 10000/10000、0 失败、0 读错误 | `tools/concurrency_kiri.sh`、本报告 |
 | 24 h soak（100 推 + 1,000 拉） | 1000/1000、0 失败/0 读错误、RSS 峰值 38 MB | `SOAK24_KIRI_2026-12-13.md` |
 | 真实 H.264/AAC E2E | HLS/RTSP 解码、hls.js 播放、WHEP/WHIP/BatchV2/FLV | `REAL_STREAM_E2E_2026-12-14.md` |
@@ -101,7 +105,7 @@ TLS 与网络访问控制（见 `SECURITY.md`）。
 
 - [x] `cargo fmt --all -- --check` 通过
 - [x] `cargo clippy --workspace --all-targets --offline -- -D warnings` 通过
-- [x] `cargo test --workspace --offline`：372 passed
+- [x] `cargo test --workspace --offline`：373 passed
 - [x] `tools/release_check.ps1 -Version 1.7.0` → READY
 - [x] 与 v6 同机性能对标：100 推+100 拉、1K 观众均优于 v6 默认，0 错误
 - [x] 10K HTTP-FLV 回归通过

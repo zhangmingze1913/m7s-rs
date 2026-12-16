@@ -27,9 +27,18 @@
   - `http_flv.rs`：`LEGACY_POLL_INTERVAL`；
   - `tls.rs`：未使用 DER `boolean`；
   - `m7s-plugin-gb28181`：未使用 `lost` 字段。
-- 全量测试 372 passed；clippy `-D warnings`、fmt 通过。
+- 全量测试 373 passed；clippy `-D warnings`、fmt 通过。
 - 复查 v6 REST/config 实现与官方文档差异：核心 v6 REST、proxies、tasks、aliases、config 读写/
   schema/validate/reset/debug/page 均已覆盖；详见 [COMPATIBILITY.md](COMPATIBILITY.md)。
+
+### v6 文档能力核对与 WHIP/WHEP 兼容
+
+- 按官网简介/快速上手/端口/配置/性能/API 逐项核对，结果见
+  [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md)；
+- 发现并补齐 v6 快速上手的 8180 端口 WebRTC 路由：
+  `POST /webrtc/whip?app=&stream=`、`POST /webrtc/whep?app=&stream=` 及
+  `/webrtc/{whip,whep}/{app}/{name}`，转发到既有 WHIP 8082 / WHEP 8081；
+- 新增 `tests/webrtc_compat.rs`（dummy upstream 验证目标路径、转发与 400 参数校验）。
 
 ## 文档整理
 
@@ -51,7 +60,7 @@
 
 ## 验证
 
-- 全量测试 **372 passed, 0 failed**；
+- 全量测试 **373 passed, 0 failed**（新增 `tests/webrtc_compat.rs`）；
 - `release_check.ps1 -Version 1.7.0` → READY（fmt/clippy/test/release build/版本一致性）；
 - 性能对标与 10K 并发回归通过；
 - Kiri v1.6.0+v6 端点与 v1.7 dispatcher 优化均实机验证。

@@ -14,6 +14,13 @@ All notable changes to m7s-rs. Versions follow semantic versioning.
 - Archived superseded historical reports (18 docs) to `docs/archive/`; rewrote `docs/README.md` and `README.md`.
 - Added delivery files: `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`, `docs/DELIVERY_1_7_0.md`, `docs/COMPATIBILITY.md`.
 
+### Compatibility
+- Added Monibuca v6 quickstart WebRTC routes on HTTP 8180: `POST /webrtc/whip?app=&stream=`,
+  `POST /webrtc/whep?app=&stream=` and `/webrtc/{whip,whep}/{app}/{name}` forwarding to the
+  existing WHIP/WHEP listeners; regression test `tests/webrtc_compat.rs`.
+- Verified documented capabilities against monibuca.com (introduction/quickstart/ports/config/
+  performance/API): `docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md`.
+
 ### Docs
 - Rewrote README with current capabilities, ports, config, API surfaces, verification and limits.
 - Added compatibility matrix for Monibuca v5 (`/api`) and v6 (`/v6/api`, `/config/`).

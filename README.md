@@ -5,7 +5,7 @@
 
 > **版本：v1.7.0（2026-12-16）**
 > 24 h soak（100 推 + 1,000 拉）通过；与 Monibuca v6.0.0 beta 同机对标 CPU/RSS 均显著更低；
-> 372 项全量测试通过；release gate READY。详见 [性能报告](docs/PERFORMANCE_1_7_0_2026-12-16.md)。
+> 373 项全量测试通过；release gate READY。详见 [性能报告](docs/PERFORMANCE_1_7_0_2026-12-16.md)。
 
 ## 与 Monibuca 的关系
 
@@ -99,9 +99,12 @@ ffplay http://127.0.0.1:18080/hls/live/test/index.m3u8
 ffplay rtsp://127.0.0.1:8554/live/test
 ffplay "srt://127.0.0.1:6000?streamid=subscribe:/live/test"
 
-# WebRTC（WHEP 8081 / WHIP 8082）
+# WebRTC（WHEP 8081 / WHIP 8082；也兼容 v6 的 8180 路由）
 curl -X POST http://127.0.0.1:8081/whep/live/test -H 'Content-Type: application/sdp' --data-binary @offer.sdp
 ffmpeg -re -i input.mp4 -c:v libx264 -c:a opus -f whip http://127.0.0.1:8082/whip/live/test
+# v6 快速上手写法（转发到 8082/8081，另有路径形式 /webrtc/{whip,whep}/live/test）
+curl -X POST 'http://127.0.0.1:18080/webrtc/whip?app=live&stream=test' -H 'Content-Type: application/sdp' --data-binary @offer.sdp
+curl -X POST 'http://127.0.0.1:18080/webrtc/whep?app=live&stream=test' -H 'Content-Type: application/sdp' --data-binary @offer.sdp
 ```
 
 本地冒烟（含演示流/压测/内置 API）：
@@ -172,7 +175,8 @@ publish_key = ""
 - **v6 REST**：`/v6/api/streams`（分页/详情/DELETE/subscribers/tracks/secret）、
   `/v6/api/proxies/pull|push`（CRUD + start/stop/enable/disable）、
   `/v6/api/tasks/tree` 与 `tasks/{id}/stop|restart`、`/v6/api/system/info|summary|health`、
-  `/v6/api/plugins`、`/v6/api/aliases`（含 enable/disable）；未覆盖路径回退旧 `/api`；
+  `/v6/api/plugins`、`/v6/api/aliases`（含 enable/disable）、`/webrtc/whip|whep`（8180 兼容）；
+  未覆盖路径回退旧 `/api`；
 - **配置框架**：`GET /config/`、`/config/global`、`/config/{plugin}`、`/config/schema/{plugin}`、
   `PUT /config/{plugin}`、`POST /config/validate`、`POST /config/reset/{plugin}`、
   `GET /config/debug`、`GET /config/page[/{plugin}]`；
@@ -189,11 +193,12 @@ publish_key = ""
 |---|---|---|
 | 24 h soak（100 推 + 1,000 拉） | 1000/1000、0 失败/0 读错误；RSS 峰值 38 MB；fd 1142；38.6 GB | [SOAK24_KIRI_2026-12-13.md](docs/SOAK24_KIRI_2026-12-13.md) |
 | 与 v6 同机对标 | 100 推+100 拉 CPU 309 vs 1001 ticks；1K CPU 861 vs 3797 ticks | [PERFORMANCE_1_7_0_2026-12-16.md](docs/PERFORMANCE_1_7_0_2026-12-16.md) |
+| v6 文档能力核对 | 简介/快速上手/端口/配置/性能/API 逐项核对；补齐 8180 WHIP/WHEP 路由 | [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) |
 | 10K HTTP-FLV | 10000/10000、0 错误、max 834–1045 ms、CPU 960–1207 ticks | 同上 |
 | 真实 H.264/AAC E2E | HLS/RTSP 解码、hls.js 320×240 实际播放、WHEP/WHIP/BatchV2/FLV | [REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md) |
 | 浏览器 E2E | WHEP/WHIP/BatchV2/FLV/HLS（含 soak 负载） | [BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md) |
 | 协议/故障/半真实 | SRT/HLS/RTSP、故障注入、GB28181 边界、许可证审计 | [docs/README.md](docs/README.md) |
-| 全量测试 | **372 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
+| 全量测试 | **373 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
 
 ## 已知限制
 
@@ -210,7 +215,7 @@ publish_key = ""
 src/          引擎、HTTP/v6 API、集群、录制、监控、stress/RTP PS 等
 crates/       31 个协议/插件 crate
 examples/     压测与客户端示例
-tests/        372 项单元/集成测试
+tests/        373 项单元/集成测试
 web/          Admin / 播放器 / Web SDK
 tools/        压测、E2E、探测、soak、对标脚本
 config/       示例配置（server / cluster / 性能）
