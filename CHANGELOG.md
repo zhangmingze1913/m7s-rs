@@ -2,6 +2,35 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.12.0] - 2026-12-17
+
+### Performance (serve future 9,336 → 592 B)
+- Boxed awaited sub-futures in `http_flv::serve` (`ensure_relay`, `wait_for_stream`,
+  `respond_redirect`, `respond_json`, `tx.send`) and added a non-async `boxed_fallback` helper:
+  `http_flv::serve` future **9,336 → 592 B (-93.7%)**; ordinary HTTP-FLV in-flight state
+  ~14.2 → **~5.5 KB** (original ~79.3 KB, -93.1%).
+- 30K viewers peak RSS 535 → **513 MB**; 10K concurrency peak RSS 43.4 MB; all 30K/10K runs
+  0 failed/0 read errors.
+
+### Feature (WaitQueue extended to HLS playlists)
+- `serve_hls`: when `[server] wait_timeout > 0`, `.m3u8` requests wait for a publisher using
+  `http_flv::wait_for_stream`; `redirect_hls` still redirects immediately; `.ts` segments do not wait.
+- E2E `tools/wait_queue_e2e_kiri.sh`: FLV 200 + 699,697 B, missing 404 @15.03 s; HLS `.m3u8`
+  subscribe-before-publish 200 `#EXTM3U` @4.76 s; HLS missing stream waits 15.03 s then falls
+  through to the existing 200 empty playlist (documented).
+- Web SDK adapters clarified: `@monibuca/adapter-agora`/`-zego` are client npm packages over
+  `@monibuca/sdk` WHIP/WHEP/RoomService, not server `/zego/api` routes; server provides the
+  WHIP/WHEP/room baseline, npm adapters are not shipped.
+
+### Full re-benchmark
+- 8-destination ×12,500 100K attempt: 64,270 connected/headers, 0 read/server errors, peak RSS
+  2.29 GB, loadavg 15.4 — same ~65K co-located host ceiling as 4×25K runs (65,434 / 64,374);
+  50K full-success remains v1.9.
+- Fan-out 1K/2K/4K: 811 Mbps / 1.60 Gbps / **3.12 Gbps**; 1,000 streams CPU 330 / RSS 91 MB;
+  100 push+100 pull CPU 295/298 ticks, RSS 146 MB; 1K/5K/10K all successful;
+  v6 medians: 100 push CPU 291 vs 984, RSS 142 vs 444 MB; 1K CPU 802 vs 3724, RSS 143 vs 544 MB;
+  10-minute soak peak RSS 147.0 MB, end 144.5 MB, fd 1120, CPU 27,936 ticks, 0 errors.
+
 ## [1.11.0] - 2026-12-17
 
 ### Performance (connection-storm future footprint)

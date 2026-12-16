@@ -8285,6 +8285,15 @@ where
     }
     if state.streams.get(app, name).is_none() {
         let _ = state.cluster.ensure_relay(app, name).await;
+        // WaitQueue for HLS playlists: subscribe-before-publish waits for the
+        // publisher (same [server] wait_timeout as HTTP-FLV), unless a shard
+        // redirect should be returned immediately.
+        if state.streams.get(app, name).is_none()
+            && file.ends_with(".m3u8")
+            && state.cluster.redirect_hls(app, name).is_none()
+        {
+            let _ = crate::http_flv::wait_for_stream(&state, app, name).await;
+        }
     }
     if !crate::plugins::enabled("hls") {
         return respond_text(&mut socket, 404, "text/plain", "HLS plugin disabled").await;

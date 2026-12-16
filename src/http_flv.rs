@@ -179,7 +179,7 @@ where
 /// Monibuca WaitQueue-style subscribe-before-publish: when `[server]
 /// wait_timeout` > 0, wait for a publisher to create the stream before giving
 /// up (404/redirect). With the default 0 this is a plain lookup.
-async fn wait_for_stream(
+pub(crate) async fn wait_for_stream(
     state: &AppState,
     app: &str,
     name: &str,
@@ -258,7 +258,7 @@ where
     // `ensure_relay` is idempotent; a failed relay leaves the stream absent so
     // the 404/redirect branch below can still run.
     if state.streams.get(app, name).is_none() {
-        let _ = state.cluster.ensure_relay(app, name).await;
+        let _ = Box::pin(state.cluster.ensure_relay(app, name)).await;
     }
 
     // Resolve the local stream after relay attempt. If still absent, prefer a
@@ -266,17 +266,17 @@ where
     let stream = if state.cluster.redirect_flv(app, name).is_some() {
         state.streams.get(app, name)
     } else {
-        wait_for_stream(&state, app, name).await
+        Box::pin(wait_for_stream(&state, app, name)).await
     };
     let Some(stream) = stream else {
         if let Some(location) = state.cluster.redirect_flv(app, name) {
-            return respond_redirect(&mut socket, &location).await;
+            return Box::pin(respond_redirect(&mut socket, &location)).await;
         }
-        return respond_json(
+        return Box::pin(respond_json(
             &mut socket,
             404,
             &json!({"code":404,"message":"stream not found"}),
-        )
+        ))
         .await;
     };
     let speed = speed.or_else(|| {
@@ -321,14 +321,14 @@ Access-Control-Allow-Origin: *\r
         // during its 2 s sweep, cutting 30K viewers from ~60K to ~30K tasks.
         let (read_half, write_half) = tokio::io::split(socket);
         let tx = hub_sender(&key, stream.clone());
-        tx.send(HubJoiner {
+        Box::pin(tx.send(HubJoiner {
             w: Box::new(write_half),
             read: Some(Box::new(read_half)),
             closed: None,
             session: session_id,
             stop: stop.clone(),
             abort: None,
-        })
+        }))
         .await
         .ok();
         return Ok(());
@@ -336,10 +336,25 @@ Access-Control-Allow-Origin: *\r
 
     // Per-viewer fallback (start/speed/non-hub): boxed so the common hub path
     // does not embed the large fallback state in every connection future.
+    boxed_fallback(socket, stream, start, speed, session_id, stop).await
+}
+
+/// Build the fallback future inside a non-async helper so its large state lives
+/// only in the box, not in the future of every hub-path connection.
+fn boxed_fallback<S>(
+    socket: S,
+    stream: Arc<crate::stream::Stream>,
+    start: Option<u32>,
+    speed: Option<f64>,
+    session_id: u64,
+    stop: Arc<AtomicBool>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     Box::pin(serve_fallback(
         socket, stream, start, speed, session_id, stop,
     ))
-    .await
 }
 
 async fn serve_fallback<S>(
