@@ -42,7 +42,7 @@ http_bind = "0.0.0.0:8180"
 rtmp_bind = "0.0.0.0:1935"
 gop_cache = 256        # 约 10 s@25fps；长 GOP 请调大
 idle_timeout = 30      # 无观众且无新帧的流清理秒数，0 关闭
-dispatcher_workers = 0 # 0=按流内联；N=分片 worker 池
+dispatcher_workers = 0 # 0=auto（每 CPU 核 1 个 worker，上限 16）；N=精确 worker 数
 backlog = 32768
 
 [auth]
@@ -52,7 +52,7 @@ publish_key = ""       # 可选推流鉴权
 
 - `gop_cache` 与内存：每流 ring 约 `gop_cache × 帧大小`；
 - `idle_timeout` 不要小于最长 GOP/推流停顿预期；
-- `dispatcher_workers` 修改后需重启生效；0 为按流内联，适合已验证的 4 vCPU 默认部署；
+- `dispatcher_workers` 修改后需重启生效；0 为自动（4 vCPU=4 worker），与 Monibuca v6 语义一致；
 - 生产启用 `api_token` 或 JWT。
 
 ## 3. 观测

@@ -224,11 +224,6 @@ fn utf8(value: &str) -> Vec<u8> {
     der(0x0c, value.as_bytes())
 }
 
-#[allow(dead_code)]
-fn boolean(value: bool) -> Vec<u8> {
-    der(0x01, &[if value { 0xff } else { 0 }])
-}
-
 fn octet_string(bytes: &[u8]) -> Vec<u8> {
     der(0x04, bytes)
 }

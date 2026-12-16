@@ -157,12 +157,29 @@ impl DispatcherPool {
 
 static POOL: std::sync::OnceLock<Option<Arc<DispatcherPool>>> = std::sync::OnceLock::new();
 
+/// Initialize the sharded dispatcher pool.
+///
+/// `workers == 0` means auto: one worker per available CPU core (capped at 16),
+/// matching Monibuca v6's `dispatcher_workers: 0` semantics. A positive value
+/// selects an exact worker count; use `1` for single-threaded fan-out.
 pub fn init_pool(workers: usize) {
-    let _ = POOL.set(if workers == 0 {
-        None
+    let n = if workers == 0 {
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .clamp(1, 16)
     } else {
-        Some(DispatcherPool::new(workers))
-    });
+        workers.min(64)
+    };
+    log::info!(
+        "DispatcherPool: {n} workers{}",
+        if workers == 0 {
+            " (auto CPU cores)"
+        } else {
+            ""
+        }
+    );
+    let _ = POOL.set(Some(DispatcherPool::new(n)));
 }
 
 pub fn pool() -> Option<&'static Arc<DispatcherPool>> {

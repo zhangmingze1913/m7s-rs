@@ -195,7 +195,8 @@ pub struct ServerConfig {
     pub gop_cache: usize,
     /// Remove streams with no subscribers after this many seconds; 0 disables.
     pub idle_timeout: u64,
-    /// Sharded dispatcher workers; 0 runs dispatch inline per stream.
+    /// Sharded dispatcher workers; 0 = auto (one per CPU core, capped at 16),
+    /// N = exact worker count (1 = single-threaded fan-out).
     pub dispatcher_workers: usize,
     pub backlog: u32,
 }

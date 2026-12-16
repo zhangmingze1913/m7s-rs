@@ -5,7 +5,7 @@ rtmps_bind = ""
 gop_cache = 256
 backlog = 32768
 idle_timeout = 30
-dispatcher_workers = 0
+dispatcher_workers = 0   # 0=auto CPU cores; N=worker threads
 
 [tls]
 enabled = false

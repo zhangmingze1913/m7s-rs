@@ -1,29 +1,56 @@
 # Changelog
 
-## Unreleased (v0.1.0, 2026-11)
+All notable changes to m7s-rs. Versions follow semantic versioning.
 
-### Added
-
-- 31-crate Rust workspace: RTMP, HTTP-FLV, HLS/LL-HLS/fMP4, RTSP, SRT,
-  WebTransport, WHEP/WHIP, QUIC cluster, ONVIF, GB28181, gRPC, Room/Live/
-  Meeting, Admin RBAC/audit, WASM, SEI/mix/transcode.
-- HTTP-FLV fan-out via a shared `tokio::sync::broadcast` ring.
-- Performance gate: `scripts/perf_gate.ps1`.
-- Delivery handbook: `docs/DELIVERY.md`.
-- Web SDK ABR for WebRTC/hls.js/FLV.
-- WASM Ed25519 signature/whitelist/fuel.
-- License activation/revocation service with persisted revocation and limits.
+## [1.7.0] - 2026-12-16
 
 ### Performance
+- `server.dispatcher_workers = 0` now means **auto**: one sharded dispatcher worker per CPU core (capped at 16), matching Monibuca v6 semantics; `N` selects an exact worker count.
+- Dispatcher pool startup logs the resolved worker count (`DispatcherPool: N workers (auto CPU cores)`).
+- Head-to-head benchmark against Monibuca v6.0.0 beta on the same Kiri host (100 push + 100 pull, 1K viewers); see `docs/PERFORMANCE_1_7_0_2026-12-16.md`.
 
-- 5K HTTP-FLV: `ok=5000/5000`, ~54% CPU, p99 ~25ms, ~10MB RSS.
-- 10K HTTP-FLV: `ok=10000/10000`, ~45% CPU, p99 ~255ms, ~14MB RSS.
-- 20K: 16.3K/20K with two Node clients; server CPU ~61%, client/OS limited.
+### Cleanup
+- Removed dead legacy code (`stdin_wait`, `require`, `LEGACY_POLL_INTERVAL`, unused TLS DER helper, unused GB session counter).
+- Archived superseded historical reports (18 docs) to `docs/archive/`; rewrote `docs/README.md` and `README.md`.
+- Added delivery files: `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`, `docs/DELIVERY_1_7_0.md`, `docs/COMPATIBILITY.md`.
 
-### Known limitations
+### Docs
+- Rewrote README with current capabilities, ports, config, API surfaces, verification and limits.
+- Added compatibility matrix for Monibuca v5 (`/api`) and v6 (`/v6/api`, `/config/`).
 
-- 100K requires multi-host validation.
-- SVC requires an external encoder; only NAL parsing/layer filtering is present.
-- ONVIF/GB28181/SRT/WebRTC hardware acceptance is not complete.
-- Native H.264/AAC encoding is still delegated to FFmpeg.
-- Production billing/multi-tenant licensing is not implemented.
+## [1.6.0] - 2026-12-15
+- Implemented `/v6/api/proxies/pull|push` CRUD + start/stop/enable/disable.
+- Implemented `/v6/api/tasks/tree` and `tasks/{id}/stop|restart`.
+- Implemented alias enable/disable and `/config/page` HTML view.
+- Extended `tests/http_v6.rs` and `tools/v6_api_e2e_kiri.sh`.
+
+## [1.5.0] - 2026-12-15
+- Implemented Monibuca v6 REST core: streams (pagination/detail/DELETE/subscribers/tracks/secret), system info/summary/health, plugins, aliases.
+- Implemented `/config/` framework: read/write, schema, validate, reset, debug.
+- Executed Monibuca v6 beta hands-on test and same-host performance comparison.
+
+## [1.4.0] - 2026-12-15
+- Implemented built-in `/stress/api/push|pull|stop|count|status`; 501 endpoints reduced to 1 (`tcpdump`).
+- Gap review and performance regression.
+
+## [1.3.0] - 2026-12-15
+- Implemented `/rtp/send/ps` and `/rtp/receive/ps` (+ list/stop).
+- Fixed PS pipeline: PTS/DTS parsing, continuous PES, ADTS prefix/length, ASC, Annex-B splitting, access-unit aggregation.
+- Rewrote PROTOCOL_MATRIX and API_UNSUPPORTED docs.
+
+## [1.2.0] - 2026-12-15
+- Fixed HLS missing SPS/PPS after ring eviction and non-keyframe segment starts; added keyframe-aligned segmentation and regression tests.
+- Archived historical docs, removed tracked build artifacts (`plugins/hello/target`), rewrote stale protocol/license docs.
+
+## [1.1.0] - 2026-12-15
+- Rewrote README from monibuca.com review; fixed SRT/WebRTC UDP 9000 conflict (SRT default 6000).
+- Added `server.dispatcher_workers` to TOML config.
+
+## [1.0.1] - 2026-12-14
+- Real H.264/AAC end-to-end (HLS/RTSP/ffmpeg/browser hls.js playback) and clean 4-vCPU retest.
+
+## [1.0.0] - 2026-12-14
+- First 1.0 release: 24 h soak (100 push + 1,000 pull), 360 tests, release gate, MIT license.
+
+## Earlier
+- 0.1.0–0.8.x development history is summarized in `docs/archive/` (old delivery/parity reports).

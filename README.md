@@ -1,118 +1,118 @@
 # m7s-rs
 
 **Rust 流媒体服务器引擎**：RTMP / RTSP / HTTP-FLV / HLS / WebRTC / SRT / GB28181 / WebTransport，
-内置零拷贝 RingBuffer、Dispatcher 分发、Origin/Edge QUIC 集群、录制、截图、转码、房间与 Web SDK。
+内置零拷贝 RingBuffer、分片 Dispatcher、Origin/Edge QUIC 集群、录制、截图、转码、房间与 Web SDK。
 
-> **状态：v1.6.0（2026-12-15）。**
-> 24 h soak（100 推 + 1,000 拉）通过；10K HTTP-FLV 并发通过；372 全量测试通过；release gate 通过。
+> **版本：v1.7.0（2026-12-16）**
+> 24 h soak（100 推 + 1,000 拉）通过；与 Monibuca v6.0.0 beta 同机对标 CPU/RSS 均显著更低；
+> 372 项全量测试通过；release gate READY。详见 [性能报告](docs/PERFORMANCE_1_7_0_2026-12-16.md)。
 
 ## 与 Monibuca 的关系
 
-本项目是**独立的 MIT 许可 Rust 实现**，参考 [monibuca.com](https://monibuca.com/) 的公开文档、
-API 语义与 v5 接口行为，**不是** Monibuca 官方源码或发行版。Monibuca v6 为闭源商业产品，
-其源码/前端/Admin 大盘不在本仓库中；本仓库不复制其代码。
+本仓库是**独立的 MIT 许可 Rust 实现**，参考 [monibuca.com](https://monibuca.com/) 公开文档与
+v5 接口行为，同时兼容 v6 REST / 配置框架，**不是** Monibuca 官方源码或发行版。
+Monibuca v6 为闭源商业产品，其源码/官方 Admin 前端不在本仓库中。
 
-官网审阅与差异对照见 [MONIBUCA_SITE_REVIEW_2026-12-15.md](docs/MONIBUCA_SITE_REVIEW_2026-12-15.md)。
+已在本机实机运行官方 `monibuca_v6_linux_amd64`（beta `6.0.0`）并做同机对照，见
+[MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)。
+
+## 亮点
+
+- **8+ 协议**：RTMP/RTMPS、RTSP（TCP/UDP/组播/backchannel）、HTTP-FLV/WS-FLV、
+  HLS（TS/fMP4/LL-HLS/AES/ABR/DVR）、WebRTC（WHIP/WHEP/BatchV2）、SRT、GB28181、WebTransport；
+- **高性能数据面**：SPMC RingBuffer + `Arc` 零拷贝 + 每流 hub 批量写 + 分片 Dispatcher
+  （`dispatcher_workers=0` 自动按 CPU 核数分配 worker）；
+- **高并发**：HTTP-FLV 10,000 观众（0 失败/0 读错误）；24 h soak 1,000 观众稳定；
+- **完整 API**：v5/Apifox 125 路由 + v6 REST（streams/proxies/tasks/system/plugins/aliases/secret）
+  + `/config/` 配置框架 + RTP/PS + 内置 stress API；
+- **可运维**：`/metrics`、告警、事件 SSE、RBAC/审计、JWT/API token/签名 URL、
+  TOML+Env 配置与热重载、Docker/K8s、CLI 发布门禁。
+
+## 性能对标（Kiri 4 vCPU，同机同压测工具，各 3 轮中位）
+
+| 场景 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs v1.7.0 | 对比 |
+|---|---|---|---|
+| 100 推 + 100 拉（20 s） | CPU 1001 ticks、RSS 峰值 447 MB、100/100 | CPU **309** ticks、RSS **147 MB**、100/100 | CPU 3.2× 低、RSS 3.0× 低 |
+| 1,000 观众（100 推 30 s + 拉 12 s） | CPU 3797 ticks、RSS 峰值 549 MB、1000/1000 | CPU **861** ticks、RSS **168 MB**、1000/1000 | CPU 4.4× 低、RSS 3.3× 低 |
+| 5K / 10K 观众 | 默认 `max_connections=1000` 限制 | 5000/5000、10000/10000，0 错误 | 默认可承载更高并发 |
+
+说明：v6 为官网 beta 默认配置（30 插件，未调优）；m7s-rs 为仓库默认配置（GB/ONVIF/录制关闭，
+其余协议开启）。这是默认开箱对照，不是引擎极限对比。原始数据、A/B 与复现命令见
+[PERFORMANCE_1_7_0_2026-12-16.md](docs/PERFORMANCE_1_7_0_2026-12-16.md)。
 
 ## 协议支持
 
 | 协议 | 推流 | 拉流 | 说明 |
 |---|---:|---:|---|
-| RTMP | ✅ | ✅ | 握手、chunk、publish/play、鉴权、GOP 缓存 |
-| RTSP | ✅ | ✅ | TCP/UDP、Digest、multicast、backchannel 测试覆盖 |
-| HTTP-FLV | — | ✅ | HTTP / WebSocket-FLV；keyframe 门控起播 |
-| HLS | — | ✅ | TS/fMP4、LL-HLS、AES-128、master 多码率 |
-| WebRTC | ✅ WHIP | ✅ WHEP | 独立端口 8082/8081；BatchV2 WebSocket |
-| SRT | ✅ | ✅ | 推流/转发/加密；默认 UDP 6000 |
-| GB28181 | ✅ | ✅ | SIP 信令、PS 媒体、目录/PTZ/录像/回放/管理接口；真实设备未联调 |
-| WebTransport | ✅ | ✅ | QUIC/HTTP3 数据报与流 |
+| RTMP | ✅ | ✅ | 握手、chunk、AMF0、鉴权、GOP 缓存、RTMPS |
+| RTSP | ✅ | ✅ | TCP/UDP、Digest、multicast、backchannel、H.264/H.265/AAC |
+| HTTP-FLV | — | ✅ | HTTP / WebSocket-FLV；keyframe 门控；10K 并发 |
+| HLS | — | ✅ | TS/fMP4、LL-HLS、AES-128、ABR、DVR/VoD、keyframe 对齐 + config 注入 |
+| WebRTC | ✅ WHIP | ✅ WHEP | 独立 8082/8081；BatchV2、NACK/PLI、ICE UDP、TURN 配置 |
+| SRT | ✅ | ✅ | HSv5、streamid、TS 解复用、egress、AES；默认 6000 |
+| GB28181 | ✅ | ✅ | SIP UDP/TCP、Catalog、INVITE/Playback、RTP/PS、PTZ、级联、管理 API；真机未联调 |
+| WebTransport | ✅ | ✅ | QUIC/HTTP3 datagram/stream 入流 + egress |
+| RTP/PS API | ✅ | ✅ | `/rtp/send/ps`、`/rtp/receive/ps`、`/rtp/ps/list|stop` |
+| ONVIF | — | ✅ | Device/Media2/PTZ/Events、WS-Security、Discovery、客户端、自动拉流 |
 
-其他：ONVIF、HomeKit、V4L2、ALSA、MP4 录制与点播、截图、SEI、混流、转码、加密、
-房间/Live/Meeting/客服、WASM 插件、动态插件、gRPC、Web SDK 与播放器。
-
-## 核心架构
+## 架构
 
 ```text
 Publisher → 协议解析 → Stream
                          ├─ RingBuffer (SPMC, Arc 零拷贝, 固定容量)
-                         ├─ Dispatcher (单读广播, 可选分片 worker 池)
-                         └─ 配置/keyframe 缓存
+                         ├─ Dispatcher (单读广播; 分片 worker 池, 默认 auto)
+                         └─ GOP/config 缓存
 Subscriber ← 协议编码 ← HTTP-FLV / HLS / RTMP / RTSP / WebRTC / SRT / GB28181
 ```
 
-- **RingBuffer**：SPMC、原子写位置、`ArcSwap` 交换帧引用，读不阻塞写；默认 `gop_cache=256`。
-- **Dispatcher**：从 ring 读一次后广播；`server.dispatcher_workers=0` 时按流内联，
-  `N>0` 时分片到 worker 池。
-- **Keyframe 启动**：无关键帧时 HTTP-FLV 等待下一个 keyframe，避免发送不可解码视频；
-  长 GOP 且缓存无关键帧时回退逐观众路径。
-- **流生命周期**：`server.idle_timeout`（默认 30 s）清理无观众且无新帧的流，保护 paused 流与活跃观众。
-- **插件化**：31 个 workspace crate，协议/工具/设备/房间分层；支持 WASM 与动态插件。
+- **RingBuffer**：`ArcSwap` 交换帧引用，写入不阻塞读取；`gop_cache` 默认 256 tag；
+- **Dispatcher**：`server.dispatcher_workers=0` 自动 = CPU 核数（上限 16）；`N` = 指定 worker 数；
+  每流预计算分片索引；队列满回退内联广播；
+- **HTTP-FLV hub**：每流一个 hub，单次读取 + 批量 `poll_write` 直写各观众；慢客户端丢帧不阻塞；
+- **Keyframe 启动**：HTTP-FLV/HLS 等待关键帧；HLS 分片从关键帧开始并注入 SPS/PPS/config；
+- **流生命周期**：`idle_timeout=30 s` 清理无观众且无新帧的流，保护 paused 流；
+- **插件化**：31 个 workspace crate；动态/WASM 插件。
 
 ## 快速开始
 
-### 构建
-
 ```bash
+# 构建（Rust 1.94 / edition 2024）
 cargo build --release -p m7s-rs --bin m7s-rs
 ./target/release/m7s-rs --config config/server.toml
+
+# Docker
+docker build -t m7s-rs:1.7 .
+docker compose up -d
 ```
 
-需要 Rust 2024 工具链（本仓库在 1.94 上验证）。Windows：
-`rustup run 1.94-x86_64-pc-windows-msvc cargo build --release --offline`。
-
-### Docker
+推拉流示例：
 
 ```bash
-docker build -t m7s-rs:1.1 .
-docker run --rm \
-  -p 8180:8180 -p 1935:1935 -p 8554:8554 \
-  -p 6000:6000/udp -p 9000-9100:9000-9100/udp \
-  -p 8081:8081 -p 8082:8082 -p 4443:4443 -p 50051:50051 \
-  -v $PWD/config:/app/config m7s-rs:1.1
-```
+# RTMP 推真实 H.264 + AAC
+ffmpeg -re -f lavfi -i testsrc=size=640x360:rate=25 -f lavfi -i sine=frequency=440 \
+  -c:v libx264 -preset ultrafast -tune zerolatency -c:a aac \
+  -f flv rtmp://127.0.0.1:1935/live/test
 
-或参考 `docker-compose.yml`、`deploy/k8s/m7s-rs.yaml`。
-
-### 推流 / 播放
-
-```bash
-# RTMP 推流
-ffmpeg -re -f lavfi -i testsrc=size=640x360:rate=25 \
-  -f lavfi -i sine=frequency=440 -c:v libx264 -preset ultrafast \
-  -c:a aac -f flv rtmp://127.0.0.1:1935/live/test
-
-# HTTP-FLV
-ffplay http://127.0.0.1:8180/flv/live/test.flv
-
-# HLS
-ffplay http://127.0.0.1:8180/hls/live/test/index.m3u8
-
-# WebRTC WHEP（8081）
-curl -X POST http://127.0.0.1:8081/whep/live/test -H 'Content-Type: application/sdp' --data-binary @offer.sdp
-
-# WebRTC WHIP 推流（8082）
-ffmpeg -re -i input.mp4 -c:v libx264 -c:a opus \
-  -f whip http://127.0.0.1:8082/whip/live/test
-
-# RTSP
+# 播放
+ffplay http://127.0.0.1:18080/flv/live/test.flv
+ffplay http://127.0.0.1:18080/hls/live/test/index.m3u8
 ffplay rtsp://127.0.0.1:8554/live/test
-
-# SRT
 ffplay "srt://127.0.0.1:6000?streamid=subscribe:/live/test"
 
-# GB28181 已启用时：/gb28181/api/list 等（默认关闭）
+# WebRTC（WHEP 8081 / WHIP 8082）
+curl -X POST http://127.0.0.1:8081/whep/live/test -H 'Content-Type: application/sdp' --data-binary @offer.sdp
+ffmpeg -re -i input.mp4 -c:v libx264 -c:a opus -f whip http://127.0.0.1:8082/whip/live/test
 ```
 
-本地压测/演示：
+本地冒烟（含演示流/压测/内置 API）：
 
 ```bash
-# 内置演示流（推 live/test）
 ./target/release/m7s-rs --config config/server.toml --demo --duration 60
-
-# 压测工具（examples）
 cargo build --release --example rtmp_push_load --example flv_pull_load
-./target/release/examples/rtmp_push_load 'rtmp://127.0.0.1:1935/live/chain%d' 100 60 4000 40
-./target/release/examples/flv_pull_load 'http://127.0.0.1:8180/flv/live/chain0.flv' 1000 60
+./target/release/examples/rtmp_push_load 'rtmp://127.0.0.1:1935/live/chain%d' 100 20 4000 40
+./target/release/examples/flv_pull_load 'http://127.0.0.1:18080/flv/live/chain0.flv' 1000 12
+curl 'http://127.0.0.1:18080/stress/api/push/rtmp/3?prefix=live/st_'
+curl 'http://127.0.0.1:18080/stress/api/pull/flv/10?stream=live/st_0'
 ```
 
 ## 端口
@@ -120,23 +120,21 @@ cargo build --release --example rtmp_push_load --example flv_pull_load
 | 端口 | 协议 | 配置 |
 |---|---|---|
 | 8180 | HTTP / API / FLV / HLS / Admin | `server.http_bind` |
-| 1935 | RTMP | `server.rtmp_bind` |
+| 1935 | RTMP / RTMPS | `server.rtmp_bind` / `rtmps_bind` |
 | 8554 | RTSP | `rtsp.bind` |
-| 6000/udp | SRT | `srt.listen` |
+| 6000/udp | SRT | `srt.listen`（与 WebRTC 错开） |
 | 9000–9100/udp | WebRTC ICE 媒体 | `webrtc.port_range` |
 | 8081 / 8082 | WHEP / WHIP | `webrtc.whep_bind` / `whip_bind` |
 | 4443 | WebTransport | `webtransport.listen` |
 | 50051 | gRPC | `global tcp` |
-| 9443/udp | QUIC 集群 | `cluster` / QUIC |
+| 9443/udp | QUIC 集群 | `cluster` |
 | 8083 | ONVIF | ONVIF 插件 |
 | 10000–20000/udp | RTSP UDP RTP | `rtsp.udp_port_min/max` |
 
-公网部署请按实际配置放行入站；WebRTC NAT 需设置 `webrtc.public_ip` 或 TURN。
-
 ## 配置
 
-配置文件为 **TOML**（`config/server.toml`），不同于 Monibuca 官方 YAML；支持 `M7S_*` 环境变量覆盖。
-优先级：环境变量 > 配置文件 > 默认值；`POST /api/config/file/update` 可校验 TOML 并热重载。
+TOML（`config/server.toml`）+ `M7S_*` 环境变量覆盖；`POST /api/config/file/update` 与
+`PUT /config/{plugin}` 可校验并热重载（写回启动配置文件）。
 
 ```toml
 [server]
@@ -144,11 +142,10 @@ http_bind = "0.0.0.0:8180"
 rtmp_bind = "0.0.0.0:1935"
 gop_cache = 256            # 约 10 s@25fps；长 GOP 请调大
 idle_timeout = 30          # 无观众且无新帧的流清理秒数；0 关闭
-dispatcher_workers = 0     # 0=按流内联；N=分片 worker 池
+dispatcher_workers = 0     # 0=auto CPU cores；N=worker 线程数（1=单线程分发）
 backlog = 32768
 
 [srt]
-enabled = true
 listen = "0.0.0.0:6000"    # 与 WebRTC 9000-9100 错开
 
 [webrtc]
@@ -158,140 +155,78 @@ port_range = "udp:9000-9100"
 
 [auth]
 api_token = ""             # 生产必须设置
-publish_key = ""           # 推流鉴权
+publish_key = ""
 ```
 
-常用环境变量：`M7S_HTTP_BIND`、`M7S_RTMP_BIND`、`M7S_IDLE_TIMEOUT`、
-`M7S_DISPATCHER_WORKERS`、`M7S_GOP_CACHE`、`M7S_RECORD_ENABLED`、`M7S_RECORD_DIR`、
-`M7S_RTSP_ENABLED`、`M7S_SRT_ENABLED`、`M7S_HLS_ENABLED`、`M7S_CLUSTER_ENABLED` 等。
+常用 env：`M7S_HTTP_BIND`、`M7S_RTMP_BIND`、`M7S_IDLE_TIMEOUT`、`M7S_DISPATCHER_WORKERS`、
+`M7S_GOP_CACHE`、`M7S_RECORD_ENABLED`、`M7S_RECORD_DIR`、`M7S_SRT_LISTEN`、
+`M7S_MAX_CONNECTIONS` 等。运维与调优见 [OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、
+[FAQ.md](docs/FAQ.md)。
 
-完整配置与调优见 [OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、[FAQ.md](docs/FAQ.md)。
+## API 与兼容性
 
-## API 与鉴权
+完整对照见 [COMPATIBILITY.md](docs/COMPATIBILITY.md)。
 
-- 管理/业务 API：`/api/*`；v6 兼容别名：`/v6/api/*`（映射到 `/api/*`）；
-- 集群 API：`/cluster/api/*`；gRPC：50051；
-- Apifox 125 个 API 路由覆盖，评测见 [APIFOX_API_EVALUATION_2026-12-13.md](docs/APIFOX_API_EVALUATION_2026-12-13.md)；
-- 常用：
-  - `GET /api/summary`：流/订阅/字节汇总
-  - `GET /api/streams`、`GET /api/stream/info/<app>/<name>`
-  - `GET /api/sysinfo`、`GET /metrics`
-  - `POST /api/record/start?stream=...&type=mp4`
-  - `GET /api/alarm/list`、`GET /api/events/stream`
-  - `GET /api/plugins`、`POST /api/plugins/toggle?name=...&enabled=1`
-- 鉴权：
-  - `auth.api_token`：`Authorization: Bearer <token>` 或 `?token=`；
-  - JWT：`M7S_JWT_SECRET`，`POST /api/auth/login`；
-  - 推流：`auth.publish_key`、签名 URL（`secret`/`expire`）；
-  - 管理写操作按角色限制。
+- **v5/Apifox 125 路由**：`/api/*`（`{code,message,data}` 信封），评测见
+  [APIFOX_API_EVALUATION_2026-12-13.md](docs/APIFOX_API_EVALUATION_2026-12-13.md)；
+- **v6 REST**：`/v6/api/streams`（分页/详情/DELETE/subscribers/tracks/secret）、
+  `/v6/api/proxies/pull|push`（CRUD + start/stop/enable/disable）、
+  `/v6/api/tasks/tree` 与 `tasks/{id}/stop|restart`、`/v6/api/system/info|summary|health`、
+  `/v6/api/plugins`、`/v6/api/aliases`（含 enable/disable）；未覆盖路径回退旧 `/api`；
+- **配置框架**：`GET /config/`、`/config/global`、`/config/{plugin}`、`/config/schema/{plugin}`、
+  `PUT /config/{plugin}`、`POST /config/validate`、`POST /config/reset/{plugin}`、
+  `GET /config/debug`、`GET /config/page[/{plugin}]`；
+- **RTP/PS**：`/rtp/send/ps`、`/rtp/receive/ps`、`/rtp/ps/list|stop`；
+- **内置 stress**：`/stress/api/push|pull|stop|count|status`（上限 2000；大规模请用外部 examples）；
+- **鉴权**：`Authorization: Bearer <api_token>` / `?token=`、JWT（`M7S_JWT_SECRET`）、
+  `publish_key`、签名 URL（`secret`/`expire`）、admin 角色限制；
+- **501**：仅 `/debug/api/tcpdump`（需主机抓包权限），见
+  [API_UNSUPPORTED_2026-12-13.md](docs/API_UNSUPPORTED_2026-12-13.md)。
 
-RTP/PS API：`GET /rtp/send/ps?stream=live/src&target=udp://127.0.0.1:5000`、
-`GET /rtp/receive/ps?stream=live/dst&port=5000`、`GET /rtp/ps/list`、`GET /rtp/ps/stop?id=N`。
-
-内置压测 API：`GET /stress/api/push/rtmp/2`、`GET /stress/api/pull/flv/10?stream=live/stress_0`、
-`GET /stress/api/stop/push|pull`、`GET /stress/api/count|status`。
-
-v6 REST 兼容：`GET /v6/api/streams?page=1&per_page=20`、`GET/DELETE /v6/api/streams/{streamPath}`、
-`/v6/api/streams/{path}/subscribers|tracks/video|audio`、`/v6/api/system/info|summary|health`、
-`/v6/api/plugins`、`/v6/api/aliases`、`/v6/api/streams/secret`（未覆盖路径回退旧 `/api`）。
-另含 `/v6/api/proxies/pull|push` CRUD 与 `start|stop|enable|disable`、`/v6/api/tasks/tree` 与
-`tasks/{id}/stop|restart`、别名 `enable|disable`。
-
-配置框架：`GET /config/`、`/config/global`、`/config/{plugin}`、`/config/schema/{plugin}`、
-`PUT /config/{plugin}`（增量合并+校验+保存+热重载）、`POST /config/validate`、
-`POST /config/reset/{plugin}`、`GET /config/debug`、`GET /config/page[/{plugin}]`（只读 HTML）。
-
-明确不支持（HTTP 501）：仅 `/debug/api/tcpdump`（需主机抓包权限）；
-详见 [API_UNSUPPORTED_2026-12-13.md](docs/API_UNSUPPORTED_2026-12-13.md)。
-
-## 集群
-
-Origin-Edge，节点间 QUIC relay：
-
-```bash
-./target/release/m7s-rs --config config/cluster-origin.toml
-./target/release/m7s-rs --config config/cluster-edge.toml
-```
-
-观测：
-
-```bash
-curl http://127.0.0.1:8180/cluster/api/status/local
-curl http://127.0.0.1:8180/cluster/api/servers
-curl http://127.0.0.1:8180/cluster/api/sessions
-curl http://127.0.0.1:8180/cluster/api/relay/sessions
-```
-
-## 监控 / Admin / Web SDK
-
-- `/metrics`（Prometheus 文本）、`/api/sysinfo`、`/api/streams`、`/api/alarm/*`、`/api/events/stream`；
-- `/admin`（内置）+ `web/admin` 前端资源；`/admin-react`；
-- `web/player.html`、`web/sdk.js`、`web/sdk_test.cjs`；
-- 房间/直播/会议/客服：`/room/*`、`/api/live/*`、`/api/meeting/*`、`/api/customer-service/*`（按插件/配置）。
-- 与 Monibuca V6 的“三级上报 + 三大运营大盘”相比，本仓库提供基础监控/告警/管理能力，
-  不包含完整 V6 运营大盘。
-
-## 插件与仓库结构
-
-31 个 workspace crate：
-
-- **核心**：`m7s-codec`、`m7s-sdk`、`m7s-config`、`m7s-pool`、`m7s-task`；
-- **协议**：`m7s-plugin-rtmp`、`-rtsp`、`-flv`、`-hls`、`-webrtc`、`-srt`、`-gb28181`、`-webtransport`；
-- **工具**：`-mp4`、`-snap`、`-transcode`、`-mix`、`-sei`、`-crypto`、`-debug`、`-logrotate`、`-report`、`-crontab`、`-test`；
-- **设备/房间**：`-onvif`、`-homekit`、`-v4l2`、`-alsa`、`-live`、`-meeting`、`-cluster`。
-
-```text
-src/          引擎与 HTTP/集群/房间/录制/监控
-crates/       协议与插件 crate
-examples/     压测与客户端示例
-tests/        集成测试（360 项）
-web/          Admin / 播放器 / Web SDK
-tools/        压测、E2E、探测、soak 脚本
-docs/         架构、API、性能、运维、发布文档
-config/       示例配置（server / cluster / 性能）
-deploy/       K8s / Caddy
-```
-
-## 验证与性能
+## 验证与稳定性
 
 | 项目 | 结果 | 文档 |
 |---|---|---|
-| 24 h soak（100 推 + 1,000 拉） | 1000/1000 连接、0 失败、0 读错误；RSS 峰值 38 MB；fd 峰值 1142；38.6 GB | [SOAK24_KIRI_2026-12-13.md](docs/SOAK24_KIRI_2026-12-13.md) |
-| 60 min soak v1.2（100 推 + 1,000 拉） | 100 流保持、fd 1122 稳定、RSS 峰值 31 MB、无退出/ERROR | [CHAIN_STRESS_2026-12-15.md](docs/CHAIN_STRESS_2026-12-15.md) |
-| 30 min soak v1.3（100 推 + 1,000 拉） | 100 流保持、fd 1122 稳定、RSS 峰值 31 MB、无退出/ERROR | [FULLCHAIN_1_3_0_2026-12-15.md](docs/FULLCHAIN_1_3_0_2026-12-15.md) |
-| 内置 stress API v1.4 | push 3 合成流 → pull 10 HTTP-FLV 客户端收到媒体；stop 后 count=0、streams=0；tcpdump 仍 501 | [FULLCHAIN_1_4_0_2026-12-15.md](docs/FULLCHAIN_1_4_0_2026-12-15.md) |
-| 100 推 + 100 拉 v1.4 | CPU 309–328 ticks、RSS 150 MB、100/100、0 错误 | 同上 |
-| RTP/PS API 真实流环回 | 551–610 RTP 包；H.264/AAC 解码 42 帧、无错误；send/receive 字节一致 | 同上 |
-| 无 k3s 4 vCPU 全链路 | 100 推 + 100 拉：CPU 264–308 ticks，RSS 149–150 MB | [PURE_4VCPU_2026-12-14.md](docs/PURE_4VCPU_2026-12-14.md) |
-| 10K HTTP-FLV | 10000/10000、0 错误、最大建连 1038 ms、CPU 1191 ticks | 同上 |
-| 真实 H.264/AAC | HLS/RTSP ffmpeg 各解码 60 帧；浏览器 hls.js 320×240 实际播放；WHEP/WHIP/BatchV2/FLV 通过 | [REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md) |
-| 浏览器 E2E | WHEP/WHIP/BatchV2/FLV/HLS 通过（含 soak 负载下） | [BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md) |
-| 故障注入 | HTTP 畸形、kill publisher、活跃观众、非法录像目录、上游拉流失败 | [FAULT_INJECTION_2026-12-13.md](docs/FAULT_INJECTION_2026-12-13.md) |
-| 全量测试 | 372 passed；fmt/clippy 通过 | [RELEASE_GATE_2026-12-14.md](docs/RELEASE_GATE_2026-12-14.md) |
-| 许可证审计 | 417 crates.io 依赖，0 缺失，无 copyleft-only | [LICENSE_AUDIT_2026-12-13.md](docs/LICENSE_AUDIT_2026-12-13.md) |
-
-性能说明：Kiri 环境自带 k3s，带后台负载时数据有波动；上表 4 vCPU 数据为冻结 k3s 后复测。
+| 24 h soak（100 推 + 1,000 拉） | 1000/1000、0 失败/0 读错误；RSS 峰值 38 MB；fd 1142；38.6 GB | [SOAK24_KIRI_2026-12-13.md](docs/SOAK24_KIRI_2026-12-13.md) |
+| 与 v6 同机对标 | 100 推+100 拉 CPU 309 vs 1001 ticks；1K CPU 861 vs 3797 ticks | [PERFORMANCE_1_7_0_2026-12-16.md](docs/PERFORMANCE_1_7_0_2026-12-16.md) |
+| 10K HTTP-FLV | 10000/10000、0 错误、max 834–1045 ms、CPU 960–1207 ticks | 同上 |
+| 真实 H.264/AAC E2E | HLS/RTSP 解码、hls.js 320×240 实际播放、WHEP/WHIP/BatchV2/FLV | [REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md) |
+| 浏览器 E2E | WHEP/WHIP/BatchV2/FLV/HLS（含 soak 负载） | [BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md) |
+| 协议/故障/半真实 | SRT/HLS/RTSP、故障注入、GB28181 边界、许可证审计 | [docs/README.md](docs/README.md) |
+| 全量测试 | **372 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
 
 ## 已知限制
 
-- GB28181 真实设备/上级平台端到端未验证（无设备）；
-- 1 个 501 接口（tcpdump，需主机抓包权限）；
-- 无 ZEGO 兼容层、无 V6 级三级上报与运营大盘；
-- 未实现 JT1078、官方 Admin/三级上报大盘与 ZEGO/Agora 适配层；v6 代理元数据（name/on_start/enabled）为运行时注册表，重启后按既有 DB 恢复；
-- 真实磁盘满/网络分区物理故障注入未做；
-- HLS/RTSP 已用 ffmpeg/hls.js 验证，未覆盖 VLC/Safari 等全部客户端；
-- 配置格式为 TOML，与 Monibuca 官方 YAML 不通用。
+- `tcpdump` 为唯一 501 接口；
+- 未实现 JT1078、官方 Admin/三级上报运营大盘、ZEGO/Agora 适配层；
+- v6 代理元数据（name/on_start/enabled）为运行时注册表，重启按既有 DB restore；
+- 配置为 TOML + Env + reload，不提供 Monibuca 的 YAML + DB 多层配置；
+- GB28181/ONVIF 未真机联调；未覆盖 VLC/Safari；未做物理磁盘满/网络分区注入；
+- 未与官方 v6 做同配置（裁剪插件）极限对比；本报告为默认配置同机对照。
 
-## 文档索引
+## 仓库结构
 
-完整分类与归档见 [docs/README.md](docs/README.md)（现行文档 / 历史归档）；与 Monibuca 的差异复盘见 [MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)、[MONIBUCA_GAP_REVIEW_2026-12-15.md](docs/MONIBUCA_GAP_REVIEW_2026-12-15.md)。
+```text
+src/          引擎、HTTP/v6 API、集群、录制、监控、stress/RTP PS 等
+crates/       31 个协议/插件 crate
+examples/     压测与客户端示例
+tests/        372 项单元/集成测试
+web/          Admin / 播放器 / Web SDK
+tools/        压测、E2E、探测、soak、对标脚本
+config/       示例配置（server / cluster / 性能）
+deploy/       K8s / Caddy / compose
+docs/         现行文档；历史报告归档在 docs/archive/
+```
 
-- 架构与规划：[ROADMAP_1_0.md](docs/ROADMAP_1_0.md)、[ARCHITECTURE.md](docs/ARCHITECTURE.md)、[MONIBUCA_SITE_REVIEW_2026-12-15.md](docs/MONIBUCA_SITE_REVIEW_2026-12-15.md)
-- API：[APIFOX_API_EVALUATION_2026-12-13.md](docs/APIFOX_API_EVALUATION_2026-12-13.md)、[API_UNSUPPORTED_2026-12-13.md](docs/API_UNSUPPORTED_2026-12-13.md)
-- 性能/稳定性：[PERF_FULLCHAIN_KIRI_2026-12-13.md](docs/PERF_FULLCHAIN_KIRI_2026-12-13.md)、[CONCURRENCY_KIRI_2026-12-13.md](docs/CONCURRENCY_KIRI_2026-12-13.md)、[PURE_4VCPU_2026-12-14.md](docs/PURE_4VCPU_2026-12-14.md)、[SOAK24_KIRI_2026-12-13.md](docs/SOAK24_KIRI_2026-12-13.md)
-- 验证：[REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md)、[BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md)、[HLS_RTSP_SRT_2026-12-13.md](docs/HLS_RTSP_SRT_2026-12-13.md)、[FAULT_INJECTION_2026-12-13.md](docs/FAULT_INJECTION_2026-12-13.md)
-- 运维/发布：[OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、[FAQ.md](docs/FAQ.md)、[RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)、[V0_9_RC_CHECKLIST.md](docs/V0_9_RC_CHECKLIST.md)
-- Release Notes：[RELEASE_NOTES_1_6_0.md](docs/RELEASE_NOTES_1_6_0.md)、[RELEASE_NOTES_1_5_0.md](docs/RELEASE_NOTES_1_5_0.md)、[RELEASE_NOTES_1_4_0.md](docs/RELEASE_NOTES_1_4_0.md)、[RELEASE_NOTES_1_3_0.md](docs/RELEASE_NOTES_1_3_0.md)、[RELEASE_NOTES_1_2_0.md](docs/RELEASE_NOTES_1_2_0.md)、[RELEASE_NOTES_1_1_0.md](docs/RELEASE_NOTES_1_1_0.md)、[RELEASE_NOTES_1_0_1.md](docs/RELEASE_NOTES_1_0_1.md)、[RELEASE_NOTES_1_0.md](docs/RELEASE_NOTES_1_0.md)
+## 交付与文档
+
+- 交付清单：[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
+- 变更记录：[CHANGELOG.md](CHANGELOG.md)
+- 文档索引：[docs/README.md](docs/README.md)
+- 官方 v6 上手/对标：[MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)
+- 兼容矩阵：[COMPATIBILITY.md](docs/COMPATIBILITY.md)
+- 运维/FAQ/发布：[OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、[FAQ.md](docs/FAQ.md)、[RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)
+- Release Notes：[RELEASE_NOTES_1_7_0.md](docs/RELEASE_NOTES_1_7_0.md)（历史版本见 `docs/archive/`）
 
 ## 开发与测试
 
@@ -300,10 +235,10 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --offline -- -D warnings
 cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
-
-# 发布门禁
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.5.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.7.0
 ```
+
+贡献指南见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全策略见 [SECURITY.md](SECURITY.md)。
 
 ## 许可
 

@@ -1,10 +1,11 @@
 #![allow(clippy::collapsible_if)]
 #![allow(clippy::items_after_test_module)]
-//! GB28181 SIP registrar (first step).
+//! GB28181 SIP/PS implementation.
 //!
-//! Implements REGISTER and MESSAGE keepalive over UDP. Catalog/INVITE and
-//! RTP/PS media are not implemented yet; this is a real SIP registrar, not a
-//! stub, but it is not full GB28181.
+//! Provides REGISTER/MESSAGE keepalive, Catalog, INVITE/Playback dialogs,
+//! RTP/PS media receive (`run_media`), platform/cascade helpers and PS→FLV
+//! conversion. Real-device interop is validated only at the boundary level;
+//! see `docs/GB28181_VALIDATION_2026-12-13.md`.
 
 pub mod platform;
 mod port_bitmap;
@@ -48,8 +49,6 @@ struct GbSession {
     asc: Vec<u8>,
     audio_ts: u32,
     last_seq: Option<u16>,
-    #[allow(dead_code)]
-    lost: u64,
     pending: BTreeMap<u16, Vec<u8>>,
 }
 

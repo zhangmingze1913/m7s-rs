@@ -32,7 +32,7 @@
 | 配置 | YAML 多层配置（Runtime/DB/Env/File/Default） | TOML + `M7S_*` 环境变量子集；运行时可改 config 文件并 reload |
 | API 表面 | `/api`、`/v6/api`、`/zego/api` 等 | `/api`、`/v6/api` 别名、`/cluster/api`、gRPC；无 ZEGO 兼容层 |
 | RingBuffer | SPMC + ArcSwap + IDR 列表 | SPMC + ArcSwap + 序号校验；GOP/keyframe 启动门控在 Stream/HTTP-FLV 层 |
-| Dispatcher | 单读广播 + 固定池 | 单读广播；`server.dispatcher_workers` 可选分片池（默认 0=按流内联） |
+| Dispatcher | 单读广播 + 固定池 | 单读广播；`server.dispatcher_workers` 可选分片池（v1.7.0 起默认 0=auto CPU 核数） |
 | 协议 | 8 协议 | 8 协议；实现细节/端口略有差异（如 WHEP/WHIP 独立端口 8081/8082） |
 | 插件 | 26 官方插件 + Room；动态/WASM | 31 个 workspace crate（含 core/sdk/config/pool/task）；动态/WASM 能力 |
 | 压测 | 独立 `stress` 程序 | `examples/rtmp_push_load`、`flv_pull_load`；服务内 stress API 明确 501 |
@@ -51,7 +51,7 @@
    - 官网以配置项控制分发线程数；
    - 原实现只能通过 `M7S_DISPATCHER_WORKERS` 设置；
    - 现支持 `[server] dispatcher_workers` 与 `M7S_DISPATCHER_WORKERS` 覆盖；
-   - 保持默认 0 = 按流内联（与实测 4 vCPU 性能一致），N = 分片 worker 池；文档明确语义。
+- （v1.7.0 更新：对标 v6 后改为 0 = auto CPU 核数，N = 精确 worker 数；见 `PERFORMANCE_1_7_0_2026-12-16.md`。）
 3. **README 全面重写**
    - 旧 README 混杂历史版本、验收矩阵和大量失效链接/过时声明；
    - 新 README 按官网信息架构重组：定位、协议、架构、快速开始、端口、配置、API、鉴权、集群、监控、插件、性能证据、已知限制、文档索引；

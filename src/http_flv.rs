@@ -409,11 +409,6 @@ Access-Control-Allow-Origin: *\r
     Ok(())
 }
 
-/// Keep a named import so this module documents the original timeout constant
-/// used by older polling code and by callers that re-export it.
-#[allow(dead_code)]
-const LEGACY_POLL_INTERVAL: Duration = Duration::from_millis(20);
-
 fn batch_ms() -> u64 {
     static BATCH: OnceLock<u64> = OnceLock::new();
     *BATCH.get_or_init(|| {

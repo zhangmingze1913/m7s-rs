@@ -1,40 +1,58 @@
-# Contributing
+# Contributing to m7s-rs
 
-## Build
+Thanks for your interest. m7s-rs is an independent MIT-licensed Rust media server;
+contributions should keep the public v5/v6 API behavior stable and the hot paths fast.
 
-```powershell
-cargo build --release --workspace
+## Development setup
+
+- Rust 1.94 (edition 2024); tested on Windows and Linux (Kiri/Alpine).
+- Optional media tool: `ffmpeg` (system or `node_modules/ffmpeg-static/ffmpeg.exe`) for E2E tests.
+- Build:
+
+```bash
+cargo build --release -p m7s-rs --bin m7s-rs
+./target/release/m7s-rs --config config/server.toml
 ```
 
-## Required checks
+## Before opening a PR
 
-```powershell
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-node web/sdk_test.cjs
-node web/admin/test.cjs
+Run the same checks as the release gate:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --offline -- -D warnings
+cargo test --workspace --offline
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version <version>
 ```
 
-Performance-sensitive changes should also run:
+Guidelines:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\perf_gate.ps1 -Viewers 5000
-```
+- Keep changes focused; do not mix refactors with behavior changes in one PR.
+- Preserve compatibility:
+  - v5/Apifox routes under `/api/*` keep the `{code,message,data}` envelope;
+  - v6 routes under `/v6/api/*` and `/config/*` follow the shapes in `docs/COMPATIBILITY.md`.
+- Hot-path changes (`src/http_flv.rs`, `src/stream.rs`, `src/dispatcher.rs`,
+  `src/ring.rs`) require before/after benchmark evidence (see `tools/fullchain_kiri.sh`,
+  `tools/concurrency_kiri.sh`, `tools/head_to_head_v6_kiri.sh`).
+- Do not hard-code recorded values in ports or tests; add regression tests for fixes.
+- No new `unsafe` without a `SAFETY` comment and a clear justification.
+- Update docs (`README.md`, `docs/README.md`, `CHANGELOG.md`, Release Notes) in the same PR.
 
-## Scope and style
+## Commit style
 
-- Keep protocol/plugin code inside its crate; root crate is the engine and HTTP
-  control plane.
-- Hot paths (HTTP-FLV, dispatcher, tag serialization) must avoid per-frame
-  allocations and per-connection polling.
-- Add a regression test for behavior changes; performance changes need before/
-  after numbers in the PR.
-- Update `docs/ACCEPTANCE_MATRIX.md` and `docs/V6_DIFF_2026-11-18.md` when a
-  capability or known limitation changes.
-- Do not commit production certificates, private keys, `data/`, `target/`, or
-  bundled Chrome/VLC binaries.
+Use imperative summaries, e.g. `fix(hls): ...`, `feat(v6): ...`, `docs: ...`.
+Reference the affected protocol/API in the body when useful.
 
-## Test fixtures
+## Reporting bugs
 
-`tests/fixtures/*-key.pem` and `ca.pem` are ephemeral test material. They are
-not production credentials.
+Include:
+
+- m7s-rs version / commit, OS, CPU/memory;
+- minimal config (redact secrets), steps to reproduce;
+- relevant logs and `GET /api/summary`, `/api/streams`, `/metrics`;
+- whether it reproduces against the latest `main`.
+
+## Security
+
+See [SECURITY.md](SECURITY.md). Do not open public issues for auth bypass, path traversal,
+or remote crash reports before coordinating.

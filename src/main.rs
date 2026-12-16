@@ -1,4 +1,3 @@
-use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -555,7 +554,6 @@ async fn run(path: PathBuf, duration: Option<u64>, demo: bool) -> Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 fn bind_listener(addr: &str, backlog: u32) -> Result<TcpListener> {
     let sa: std::net::SocketAddr = addr.parse()?;
     let socket = Socket::new(Domain::for_address(sa), Type::STREAM, Some(Protocol::TCP))?;
@@ -564,11 +562,6 @@ fn bind_listener(addr: &str, backlog: u32) -> Result<TcpListener> {
     socket.listen(backlog.min(i32::MAX as u32) as i32)?;
     socket.set_nonblocking(true)?;
     Ok(TcpListener::from_std(socket.into())?)
-}
-#[allow(dead_code)]
-fn stdin_wait() {
-    let mut buf = [0u8; 1];
-    let _ = std::io::stdin().read(&mut buf);
 }
 
 async fn demo_source(streams: Arc<StreamManager>) {
@@ -594,9 +587,4 @@ async fn demo_source(streams: Arc<StreamManager>) {
         frame = frame.wrapping_add(1);
         tokio::time::sleep(Duration::from_millis(40)).await;
     }
-}
-
-#[allow(dead_code)]
-fn require<T>(value: Option<T>, message: &str) -> Result<T> {
-    value.context(message.to_string())
 }
