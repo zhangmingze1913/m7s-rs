@@ -25,6 +25,7 @@ fn rtmp_play_returns_cached_tag() {
                     rtmps_bind: String::new(),
                     gop_cache: 10,
                     idle_timeout: 30,
+                    wait_timeout: 0,
                     dispatcher_workers: 0,
                     backlog: 128,
                 },

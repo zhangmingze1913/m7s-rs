@@ -5,6 +5,7 @@ rtmps_bind = ""
 gop_cache = 256
 backlog = 32768
 idle_timeout = 30
+wait_timeout = 0          # >0: subscribe-before-publish wait (Monibuca WaitQueue), seconds
 dispatcher_workers = 0   # 0=auto CPU cores; N=worker threads
 
 [tls]

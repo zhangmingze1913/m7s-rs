@@ -8,6 +8,7 @@ PUSH=/root/m7s-target/release/examples/rtmp_push_load
 LOAD=/root/m7s-target/release/examples/flv_pull_load
 PER=${EXTREME_PER:-25000}
 SECS=${EXTREME_SECS:-90}
+NUM=${EXTREME_DESTS:-2}
 ulimit -n 300000 2>/dev/null || true
 pkill -f 'm7s-target/release/m7s-rs' 2>/dev/null || true
 pkill -f rtmp_push_load 2>/dev/null || true
@@ -24,24 +25,23 @@ sleep 6
 RB=$(awk '/VmRSS/{print $2}' "/proc/$PID/status")
 ( max=$RB; while kill -0 "$PID" 2>/dev/null; do r=$(awk '/VmRSS/{print $2}' "/proc/$PID/status" 2>/dev/null || echo 0); [ "$r" -gt "$max" ] 2>/dev/null && max=$r; echo "$max" >/root/ext_multi_maxrss.txt; sleep 0.5; done ) &
 SAMPLER=$!
-"$LOAD" 'http://127.0.0.1:18080/flv/live/chain%d.flv' "$PER" "$SECS" >/root/ext_multi_a.log 2>&1 &
-A=$!
-"$LOAD" 'http://127.0.0.2:18080/flv/live/chain%d.flv' "$PER" "$SECS" >/root/ext_multi_b.log 2>&1 &
-B=$!
-wait "$A" 2>/dev/null || true
-wait "$B" 2>/dev/null || true
+LOADPIDS=()
+for i in $(seq 0 $((NUM - 1))); do
+  ip="127.0.0.$((i + 1))"
+  "$LOAD" "http://$ip:18080/flv/live/chain%d.flv" "$PER" "$SECS" >"/root/ext_multi_$i.log" 2>&1 &
+  LOADPIDS+=("$!")
+done
+for p in "${LOADPIDS[@]}"; do wait "$p" 2>/dev/null || true; done
 sleep 5
 RA=$(awk '/VmRSS/{print $2}' "/proc/$PID/status" 2>/dev/null || echo 0)
 FDS=$(ls /proc/$PID/fd 2>/dev/null | wc -l)
 API=$(curl -s -o /dev/null -w '%{time_total}' --max-time 5 http://127.0.0.1:18080/api/streams 2>/dev/null || echo 0)
-OUTA=$(tail -1 /root/ext_multi_a.log 2>/dev/null)
-OUTB=$(tail -1 /root/ext_multi_b.log 2>/dev/null)
-SUM=$(printf '%s\n%s\n' "$OUTA" "$OUTB" | awk '
+cat /root/ext_multi_*.log > /root/ext_multi_all.log 2>/dev/null || true
+SUM=$(awk '
   { for (i=1;i<=NF;i++) { split($i,kv,"="); if (kv[1]=="connected") c+=kv[2]; if (kv[1]=="failed") f+=kv[2]; if (kv[1]=="headers") h+=kv[2]; if (kv[1]=="bytes") b+=kv[2]; if (kv[1]=="read_errors") e+=kv[2]; if (kv[1]=="viewers") v+=kv[2]; } }
-  END { printf "viewers=%d connected=%d failed=%d headers=%d bytes=%.0f read_errors=%d", v, c, f, h, b, e }')
-echo "=== total=$(($PER * 2)) viewers (2 destinations x $PER) ==="
-echo "a=[$OUTA]"
-echo "b=[$OUTB]"
+  END { printf "viewers=%d connected=%d failed=%d headers=%d bytes=%.0f read_errors=%d", v, c, f, h, b, e }' /root/ext_multi_all.log)
+echo "=== total=$(($PER * NUM)) viewers ($NUM destinations x $PER) ==="
+for i in $(seq 0 $((NUM - 1))); do echo "dest$i=[$(tail -1 "/root/ext_multi_$i.log" 2>/dev/null)]"; done
 echo "sum=[$SUM]"
 echo "server_rss_kb=$RB->$RA peak_rss_kb=$(cat /root/ext_multi_maxrss.txt 2>/dev/null || echo 0) fds=$FDS api_s=$API load=$(cut -d' ' -f1 /proc/loadavg)"
 echo "server_log_errors=$(grep -acE 'ERROR|WARN|panic' /root/ext_multi_server.log || true)"

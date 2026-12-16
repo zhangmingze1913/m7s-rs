@@ -2,6 +2,28 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.10.0] - 2026-12-17
+
+### Feature (difference implementation from Monibuca stream management)
+- Added **WaitQueue**-style subscribe-before-publish: `[server] wait_timeout` (seconds, default 0;
+  `M7S_WAIT_TIMEOUT` override) makes HTTP-FLV / WS-FLV requests wait for a publisher before
+  307/404; exposed in config schema and `config/server.toml`; test `tests/flv_wait_queue.rs`
+  (suite 373 → **374**) and Kiri E2E `tools/wait_queue_e2e_kiri.sh` (200 + FLV + 610,983 B;
+  missing stream 404 after 15 s).
+- Documented architecture / stream-management comparison: Zego `/zego/api`, auto Opus→AAC,
+  independent IDR list, global object pool remain unimplemented; reconnect-continue exists via
+  stream retention; WaitQueue covers FLV/WS only.
+
+### Extreme scaling & full re-benchmark
+- Multi-destination viewer tests: 80K (4×20K) reached 63,629 connected/headers; 100K (4×25K)
+  reached 65,434 connected/headers; 5 s client connect timeout + shared 4 vCPU saturation caused
+  the rest to fail; server stayed alive with 0 errors (peak RSS 1.80/1.86 GB, loadavg 22/34).
+  50K (2×25K) remains the verified full-success milestone from v1.9.
+- Re-ran all scenarios on v1.10: 4,000-viewer fan-out 3.13 Gbps; 1,000 streams at 346 CPU ticks /
+  91 MB; 100 push+100 pull 289/283 ticks, RSS 145.7 MB; 1K/5K/10K all successful (max 88/397/769 ms);
+  v6 medians: 100 push CPU 303 vs 968, RSS 143 vs 445 MB; 1K CPU 805 vs 3757, RSS 143 vs 545 MB;
+  10-minute soak peak RSS 147.7 MB, fd 1120, 0 errors.
+
 ## [1.9.0] - 2026-12-16
 
 ### Performance (executing v1.8 recommendations, Monibuca tuning guide)

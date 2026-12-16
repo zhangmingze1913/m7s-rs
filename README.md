@@ -3,7 +3,7 @@
 **Rust 流媒体服务器引擎**：RTMP / RTSP / HTTP-FLV / HLS / WebRTC / SRT / GB28181 / WebTransport，
 内置零拷贝 RingBuffer、分片 Dispatcher、Origin/Edge QUIC 集群、录制、截图、转码、房间与 Web SDK。
 
-> **版本：v1.9.0（2026-12-16）**
+> **版本：v1.10.0（2026-12-17）**
 > 24 h soak（100 推 + 1,000 拉）通过；与 Monibuca v6.0.0 beta 同机对标 CPU/RSS 均显著更低；
 > 373 项全量测试通过；release gate READY。详见 [性能报告](docs/PERFORMANCE_1_7_0_2026-12-16.md)。
 
@@ -23,9 +23,10 @@ Monibuca v6 为闭源商业产品，其源码/官方 Admin 前端不在本仓库
 - **高性能数据面**：SPMC RingBuffer + `Arc` 零拷贝 + 每流 hub 批量写 + 共享 backlog 快照
   （借鉴 Monibuca RingBuffer/Dispatcher 零拷贝原则）+ 无每观众读任务（hub `poll_read` 检测断连）
   + 256 KB 背压 + 分片 Dispatcher（`dispatcher_workers=0` 自动）；
-- **高并发**：HTTP-FLV **30,000 观众全量成功**、**50,000 观众（双目标地址）全量成功**（4 vCPU 共置）；
-  4,000 观众高码率扇出 **3.15 Gbps**；1,000 流 + 1,000 观众；10,000 观众 max 576 ms、
-  峰值 RSS **85 MB**、0 失败/0 读错误；24 h soak 1,000 观众稳定；
+- **高并发**：HTTP-FLV **30,000 观众全量成功**、**50,000 观众（双目标）全量成功**；
+  80K/100K 多目标尝试分别达到 **63,629 / 65,434 连接**（共置 4 vCPU 饱和、服务端 0 错误）；
+  4,000 观众高码率扇出 **3.13 Gbps**；1,000 流 + 1,000 观众；24 h soak 1,000 观众稳定；
+- **WaitQueue**：`[server] wait_timeout` 支持订阅先于发布（HTTP-FLV/WS-FLV，默认 0 保持旧行为）；
 - **完整 API**：v5/Apifox 125 路由 + v6 REST（streams/proxies/tasks/system/plugins/aliases/secret）
   + `/config/` 配置框架 + RTP/PS + 内置 stress API；
 - **可运维**：`/metrics`、告警、事件 SSE、RBAC/审计、JWT/API token/签名 URL、
@@ -33,16 +34,16 @@ Monibuca v6 为闭源商业产品，其源码/官方 Admin 前端不在本仓库
 
 ## 性能对标（Kiri 4 vCPU，同机同压测工具，各 3 轮中位）
 
-| 场景 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs v1.9.0 | 对比 |
+| 场景 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs v1.10.0 | 对比 |
 |---|---|---|---|
-| 100 推 + 100 拉（20 s） | CPU 862 ticks、RSS 峰值 446 MB、100/100 | CPU **283** ticks、RSS **143 MB**、100/100 | CPU 3.05× 低、RSS 3.13× 低 |
-| 1,000 观众（100 推 30 s + 拉 12 s） | CPU 3309 ticks、RSS 峰值 547 MB、1000/1000 | CPU **717** ticks、RSS **144 MB**、1000/1000 | CPU 4.61× 低、RSS 3.81× 低 |
+| 100 推 + 100 拉（20 s） | CPU 968 ticks、RSS 峰值 445 MB、100/100 | CPU **303** ticks、RSS **143 MB**、100/100 | CPU 3.19× 低、RSS 3.12× 低 |
+| 1,000 观众（100 推 30 s + 拉 12 s） | CPU 3757 ticks、RSS 峰值 545 MB、1000/1000 | CPU **805** ticks、RSS **143 MB**、1000/1000 | CPU 4.67× 低、RSS 3.81× 低 |
 | 5K / 10K 观众 | 默认 `max_connections=1000` 限制 | 5000/5000、10000/10000，0 错误 | 默认可承载更高并发 |
 
 说明：v6 为官网 beta 默认配置（30 插件，未调优）；m7s-rs 为仓库默认配置（GB/ONVIF/录制关闭，
 其余协议开启）。这是默认开箱对照，不是引擎极限对比。最新优化评估/全场景复测见
-[OPTIMIZATION_1_9_0_2026-12-16.md](docs/OPTIMIZATION_1_9_0_2026-12-16.md)（上轮
-[OPTIMIZATION_1_8_0_2026-12-16.md](docs/OPTIMIZATION_1_8_0_2026-12-16.md)）；
+[OPTIMIZATION_1_10_0_2026-12-16.md](docs/OPTIMIZATION_1_10_0_2026-12-16.md)、
+[OPTIMIZATION_1_9_0_2026-12-16.md](docs/OPTIMIZATION_1_9_0_2026-12-16.md)；
 极限测试见 [EXTREME_1_7_4_2026-12-16.md](docs/EXTREME_1_7_4_2026-12-16.md)；
 全链路见 [FULLCHAIN_1_7_3_2026-12-16.md](docs/FULLCHAIN_1_7_3_2026-12-16.md)。
 
@@ -153,6 +154,7 @@ http_bind = "0.0.0.0:8180"
 rtmp_bind = "0.0.0.0:1935"
 gop_cache = 256            # 约 10 s@25fps；长 GOP 请调大
 idle_timeout = 30          # 无观众且无新帧的流清理秒数；0 关闭
+wait_timeout = 0           # >0: 订阅先于发布时等待推流的秒数（WaitQueue）；0 关闭
 dispatcher_workers = 0     # 0=auto CPU cores；N=worker 线程数（1=单线程分发）
 backlog = 32768
 
@@ -171,7 +173,7 @@ publish_key = ""
 
 常用 env：`M7S_HTTP_BIND`、`M7S_RTMP_BIND`、`M7S_IDLE_TIMEOUT`、`M7S_DISPATCHER_WORKERS`、
 `M7S_GOP_CACHE`、`M7S_RECORD_ENABLED`、`M7S_RECORD_DIR`、`M7S_SRT_LISTEN`、
-`M7S_GB28181_ENABLED`、`M7S_ONVIF_ENABLED`、`M7S_QUIC_BIND`、`M7S_MAX_CONNECTIONS`、
+`M7S_WAIT_TIMEOUT`、`M7S_GB28181_ENABLED`、`M7S_ONVIF_ENABLED`、`M7S_QUIC_BIND`、`M7S_MAX_CONNECTIONS`、
 `M7S_PLUGINS_DISABLED` 等。运维与调优见 [OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、
 [FAQ.md](docs/FAQ.md)。
 
@@ -201,25 +203,30 @@ publish_key = ""
 | 项目 | 结果 | 文档 |
 |---|---|---|
 | 24 h soak（100 推 + 1,000 拉） | 1000/1000、0 失败/0 读错误；RSS 峰值 38 MB；fd 1142；38.6 GB | [SOAK24_KIRI_2026-12-13.md](docs/SOAK24_KIRI_2026-12-13.md) |
-| 全链路 100 推 + 100 拉（v1.9.0） | 100/100、0 失败、0 读错误；CPU 255–272 ticks、RSS 峰值 146 MB、max 22–28 ms | [OPTIMIZATION_1_9_0_2026-12-16.md](docs/OPTIMIZATION_1_9_0_2026-12-16.md) |
-| 与 v6 同机对标（3 轮中位） | 100 推+100 拉 CPU 283 vs 862 ticks、RSS 143 vs 446 MB；1K CPU 717 vs 3309 ticks、RSS 144 vs 547 MB | [OPTIMIZATION_1_9_0_2026-12-16.md](docs/OPTIMIZATION_1_9_0_2026-12-16.md) |
+| 全链路 100 推 + 100 拉（v1.10.0） | 100/100、0 失败、0 读错误；CPU 289/283 ticks、RSS 峰值 145.7 MB、max 18/13 ms | [OPTIMIZATION_1_10_0_2026-12-16.md](docs/OPTIMIZATION_1_10_0_2026-12-16.md) |
+| 与 v6 同机对标（3 轮中位） | 100 推+100 拉 CPU 303 vs 968 ticks、RSS 143 vs 445 MB；1K CPU 805 vs 3757 ticks、RSS 143 vs 545 MB | [OPTIMIZATION_1_10_0_2026-12-16.md](docs/OPTIMIZATION_1_10_0_2026-12-16.md) |
 | v6 文档能力核对 | 简介/快速上手/端口/配置/性能/API 逐项核对；补齐 8180 WHIP/WHEP 路由 | [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) |
-| 并发阶梯（1K/5K/10K） | 1000/5000/10000 全部成功、0 失败/0 读错误；10K max **576 ms**、CPU 985 ticks、峰值 RSS **85 MB** | [OPTIMIZATION_1_9_0_2026-12-16.md](docs/OPTIMIZATION_1_9_0_2026-12-16.md) |
+| 并发阶梯（1K/5K/10K） | 1000/5000/10000 全部成功、0 失败/0 读错误；max 88/397/769 ms、CPU 133/566/1158 ticks | [OPTIMIZATION_1_10_0_2026-12-16.md](docs/OPTIMIZATION_1_10_0_2026-12-16.md) |
 | 15 分钟全链路 soak（v1.7.3） | 100 推（4 KB/40 ms）+ 1,000 拉；0 失败；RSS 峰值 186.7 MB、fd 1120 | [FULLCHAIN_1_7_3_2026-12-16.md](docs/FULLCHAIN_1_7_3_2026-12-16.md) |
 | 10 分钟全链路 soak（v1.9.0） | 100 推 + 1,000 拉；20 次采样全部 ok；RSS 峰值 **146.1 MB**、fd 1120、CPU 26,814 ticks | [OPTIMIZATION_1_9_0_2026-12-16.md](docs/OPTIMIZATION_1_9_0_2026-12-16.md) |
-| 极限观众（v1.9.0） | 20,000/20,000（RSS 351 MB、max **1.45 s**）；**30,000/30,000**（RSS 1,061 MB、max 17.3 s）；**50,000/50,000（双目标地址）**、峰值 RSS 1.86 GB、max 4.4 s、0 错误 | [OPTIMIZATION_1_9_0_2026-12-16.md](docs/OPTIMIZATION_1_9_0_2026-12-16.md) |
-| 极限扇出/流数 | 100 推 + 4,000 观众：**3.15 Gbps**、0 错误、RSS 147 MB、CPU 2771 ticks；1,000 流 + 1,000 观众：0 错误、RSS 91 MB、fd 1,020 | [OPTIMIZATION_1_9_0_2026-12-16.md](docs/OPTIMIZATION_1_9_0_2026-12-16.md) |
+| 10 分钟全链路 soak（v1.10.0） | 20 次采样全部 ok；RSS 峰值 **147.7 MB**、结束 145.0 MB、fd 1120、CPU 27,694 ticks、0 错误 | [OPTIMIZATION_1_10_0_2026-12-16.md](docs/OPTIMIZATION_1_10_0_2026-12-16.md) |
+| 极限观众（v1.10.0） | 20,000/20,000（RSS 351 MB、max 1.45 s）；**30,000/30,000**（RSS 1,061 MB）；**50,000/50,000（双目标）**；**80K 尝试 63,629 连接、100K 尝试 65,434 连接**（共置主机饱和、客户端 5 s 超时；服务端 0 错误） | [OPTIMIZATION_1_10_0_2026-12-16.md](docs/OPTIMIZATION_1_10_0_2026-12-16.md) |
+| 极限扇出/流数 | 100 推 + 4,000 观众：**3.13 Gbps**、0 错误、RSS 148 MB；1,000 流 + 1,000 观众：0 错误、RSS 91 MB、fd 1,020 | [OPTIMIZATION_1_10_0_2026-12-16.md](docs/OPTIMIZATION_1_10_0_2026-12-16.md) |
+| WaitQueue 订阅先于发布 | 单测：等待 300 ms 后推流→200、无发布者 2 s→404；E2E：200+FLV+610,983 B/20 s、缺失流 404@15 s | [OPTIMIZATION_1_10_0_2026-12-16.md](docs/OPTIMIZATION_1_10_0_2026-12-16.md) |
 | FLV late-joiner 解码 | 真实 H.264/AAC 推流后加入：`frame=150` / `frame=125`；服务端 0 错误 | `tools/flv_latejoin_check_kiri.sh` |
 | 真实 H.264/AAC E2E | HLS/RTSP 解码、hls.js 320×240 实际播放、WHEP/WHIP/BatchV2/FLV | [REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md) |
 | 浏览器 E2E | WHEP/WHIP/BatchV2/FLV/HLS（含 soak 负载） | [BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md) |
 | 协议/故障/半真实 | SRT/HLS/RTSP、故障注入、GB28181 边界、许可证审计 | [docs/README.md](docs/README.md) |
 | v6 WHIP/WHEP 8180 E2E | ffmpeg WHIP 建流成功；Chromium WHEP 连接成功（142,893 B / 256 包） | [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) |
-| 全量测试 | **373 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_9_0.md](docs/DELIVERY_1_9_0.md)、[DELIVERY_1_8_0.md](docs/DELIVERY_1_8_0.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
+| 全量测试 | **374 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_10_0.md](docs/DELIVERY_1_10_0.md)、[DELIVERY_1_9_0.md](docs/DELIVERY_1_9_0.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
 
 ## 已知限制
 
 - `tcpdump` 为唯一 501 接口；
 - 未实现 JT1078、官方 Admin/三级上报运营大盘、ZEGO/Agora 适配层；
+- WaitQueue 仅覆盖 HTTP-FLV/WS-FLV（HLS/RTMP 仍即时返回）；自动 Opus→AAC、独立 IDR 列表、
+  全局对象池未实现；`wait_timeout` 默认 0（显式开启后生效）；
+- 80K/100K 观众为共置 4 vCPU 主机尝试（63.6K/65.4K 连接成功）；100K 全量需独立压测机/多机；
 - v6 代理元数据（name/on_start/enabled）为运行时注册表，重启按既有 DB restore；
 - 配置为 TOML + Env + reload，不提供 Monibuca 的 YAML + DB 多层配置；
 - GB28181/ONVIF 未真机联调；未覆盖 VLC/Safari；未做物理磁盘满/网络分区注入；
@@ -231,7 +238,7 @@ publish_key = ""
 src/          引擎、HTTP/v6 API、集群、录制、监控、stress/RTP PS 等
 crates/       31 个协议/插件 crate
 examples/     压测与客户端示例
-tests/        373 项单元/集成测试
+tests/        374 项单元/集成测试
 web/          Admin / 播放器 / Web SDK
 tools/        压测、E2E、探测、soak、对标脚本
 config/       示例配置（server / cluster / 性能）
@@ -241,13 +248,13 @@ docs/         现行文档；历史报告归档在 docs/archive/
 
 ## 交付与文档
 
-- 交付清单：[DELIVERY_1_9_0.md](docs/DELIVERY_1_9_0.md)、[DELIVERY_1_8_0.md](docs/DELIVERY_1_8_0.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
+- 交付清单：[DELIVERY_1_10_0.md](docs/DELIVERY_1_10_0.md)、[DELIVERY_1_9_0.md](docs/DELIVERY_1_9_0.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
-- 文档索引：[docs/README.md](docs/README.md)；优化评估：[OPTIMIZATION_1_9_0_2026-12-16.md](docs/OPTIMIZATION_1_9_0_2026-12-16.md)、[OPTIMIZATION_1_8_0_2026-12-16.md](docs/OPTIMIZATION_1_8_0_2026-12-16.md)；极限压测：[EXTREME_1_7_4_2026-12-16.md](docs/EXTREME_1_7_4_2026-12-16.md)
+- 文档索引：[docs/README.md](docs/README.md)；优化评估：[OPTIMIZATION_1_10_0_2026-12-16.md](docs/OPTIMIZATION_1_10_0_2026-12-16.md)、[OPTIMIZATION_1_9_0_2026-12-16.md](docs/OPTIMIZATION_1_9_0_2026-12-16.md)；极限压测：[EXTREME_1_7_4_2026-12-16.md](docs/EXTREME_1_7_4_2026-12-16.md)
 - 官方 v6 上手/对标：[MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)
 - 兼容矩阵：[COMPATIBILITY.md](docs/COMPATIBILITY.md)
 - 运维/FAQ/发布：[OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、[FAQ.md](docs/FAQ.md)、[RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)
-- Release Notes：[RELEASE_NOTES_1_9_0.md](docs/RELEASE_NOTES_1_9_0.md)、[RELEASE_NOTES_1_8_0.md](docs/RELEASE_NOTES_1_8_0.md)、[RELEASE_NOTES_1_7_4.md](docs/RELEASE_NOTES_1_7_4.md)（历史版本见 `docs/archive/`）
+- Release Notes：[RELEASE_NOTES_1_10_0.md](docs/RELEASE_NOTES_1_10_0.md)、[RELEASE_NOTES_1_9_0.md](docs/RELEASE_NOTES_1_9_0.md)、[RELEASE_NOTES_1_8_0.md](docs/RELEASE_NOTES_1_8_0.md)（历史版本见 `docs/archive/`）
 
 ## 开发与测试
 
@@ -256,7 +263,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --offline -- -D warnings
 cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.9.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.10.0
 ```
 
 贡献指南见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全策略见 [SECURITY.md](SECURITY.md)。

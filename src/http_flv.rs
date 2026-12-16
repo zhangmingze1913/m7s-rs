@@ -131,7 +131,7 @@ where
         .await?;
     socket.flush().await?;
 
-    let Some(stream) = state.streams.get(app, name) else {
+    let Some(stream) = wait_for_stream(state, app, name).await else {
         return Ok(());
     };
     let (session_id, stop) = stream.register_session();
@@ -174,6 +174,32 @@ where
     // The writer task ends when the hub drops its sender.
     drop(writer_task);
     Ok(())
+}
+
+/// Monibuca WaitQueue-style subscribe-before-publish: when `[server]
+/// wait_timeout` > 0, wait for a publisher to create the stream before giving
+/// up (404/redirect). With the default 0 this is a plain lookup.
+async fn wait_for_stream(
+    state: &AppState,
+    app: &str,
+    name: &str,
+) -> Option<Arc<crate::stream::Stream>> {
+    let wait_secs = crate::current_config()
+        .map(|c| c.server.wait_timeout)
+        .unwrap_or(0);
+    if wait_secs == 0 {
+        return state.streams.get(app, name);
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(wait_secs.min(600));
+    loop {
+        if let Some(stream) = state.streams.get(app, name) {
+            return Some(stream);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return None;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 /// A viewer may only start video at a keyframe (or a video config tag).
@@ -237,7 +263,12 @@ where
 
     // Resolve the local stream after relay attempt. If still absent, prefer a
     // deterministic 307 shard redirect over a misleading 404.
-    let Some(stream) = state.streams.get(app, name) else {
+    let stream = if state.cluster.redirect_flv(app, name).is_some() {
+        state.streams.get(app, name)
+    } else {
+        wait_for_stream(&state, app, name).await
+    };
+    let Some(stream) = stream else {
         if let Some(location) = state.cluster.redirect_flv(app, name) {
             return respond_redirect(&mut socket, &location).await;
         }

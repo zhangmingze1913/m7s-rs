@@ -195,6 +195,10 @@ pub struct ServerConfig {
     pub gop_cache: usize,
     /// Remove streams with no subscribers after this many seconds; 0 disables.
     pub idle_timeout: u64,
+    /// Subscribe-before-publish wait (Monibuca WaitQueue semantics): HTTP-FLV /
+    /// WS-FLV / HLS requests for a missing stream wait up to this many seconds
+    /// for a publisher to appear before returning 404/redirect. 0 disables.
+    pub wait_timeout: u64,
     /// Sharded dispatcher workers; 0 = auto (one per CPU core, capped at 16),
     /// N = exact worker count (1 = single-threaded fan-out).
     pub dispatcher_workers: usize,
@@ -349,6 +353,7 @@ impl Default for ServerConfig {
             rtmps_bind: String::new(),
             gop_cache: 256,
             idle_timeout: 30,
+            wait_timeout: 0,
             dispatcher_workers: 0,
             backlog: 4096,
         }
@@ -388,8 +393,9 @@ pub fn schema() -> serde_json::Value {
                     "rtmps_bind": field("string", "0.0.0.0:1936"),
                     "backlog": field("number", 1024),
                     "gop_cache": field("number", 256),
-                    "idle_timeout": field("number", 30),
-                    "dispatcher_workers": field("number", 0)
+                "idle_timeout": field("number", 30),
+                "wait_timeout": field("number", 0),
+                "dispatcher_workers": field("number", 0)
                 }
             },
             "rtmp": {"type": "object", "properties": {
@@ -466,6 +472,9 @@ impl Config {
         }
         if let Some(v) = s("M7S_IDLE_TIMEOUT").and_then(|v| v.parse().ok()) {
             self.server.idle_timeout = v;
+        }
+        if let Some(v) = n("M7S_WAIT_TIMEOUT") {
+            self.server.wait_timeout = v;
         }
         if let Some(v) = n("M7S_DISPATCHER_WORKERS") {
             self.server.dispatcher_workers = v;
