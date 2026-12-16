@@ -272,6 +272,31 @@ where
     Ok(())
 }
 
+/// Upstream WHIP/WHEP address derived from `[webrtc] whip_bind` / `whep_bind`.
+/// Wildcard binds are reached over loopback; a missing config falls back to the
+/// documented defaults (8082/8081).
+pub(crate) fn webrtc_upstream(push: bool) -> (String, u16) {
+    let default_port = if push { 8082 } else { 8081 };
+    let cfg = crate::config_value();
+    let key = if push {
+        "/webrtc/whip_bind"
+    } else {
+        "/webrtc/whep_bind"
+    };
+    let bind = cfg.pointer(key).and_then(|v| v.as_str()).unwrap_or("");
+    let Some((host, port)) = bind.rsplit_once(':') else {
+        return ("127.0.0.1".to_string(), default_port);
+    };
+    let port = port.trim().parse::<u16>().unwrap_or(default_port);
+    let host = host.trim().trim_start_matches('[').trim_end_matches(']');
+    let host = if host.is_empty() || host == "0.0.0.0" || host == "::" {
+        "127.0.0.1"
+    } else {
+        host
+    };
+    (host.to_string(), port)
+}
+
 async fn proxy_webrtc<S>(socket: &mut S, path: &str, head: &str, body: &str) -> Result<()>
 where
     S: AsyncWrite + Unpin,
@@ -280,13 +305,13 @@ where
         Some(rest) => (true, rest),
         None => (false, path.strip_prefix("/webrtc/pull/").unwrap_or("")),
     };
-    let port = if push { 8082 } else { 8081 };
+    let (host, port) = webrtc_upstream(push);
     let target_path = if push {
         format!("/whip/{rest}")
     } else {
         format!("/whep/{rest}")
     };
-    let mut stream = match tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
+    let mut stream = match tokio::net::TcpStream::connect((host.as_str(), port)).await {
         Ok(s) => s,
         Err(e) => {
             return respond_text(

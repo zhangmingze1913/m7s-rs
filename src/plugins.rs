@@ -85,6 +85,15 @@ fn save_disabled(path: &std::path::Path, list: &[String]) -> std::io::Result<()>
 }
 
 pub fn enabled(name: &str) -> bool {
+    // ONVIF has no TOML section; allow the environment to switch its listener
+    // off for minimal deployments and benchmark runs.
+    if name.eq_ignore_ascii_case("onvif") {
+        if let Ok(v) = std::env::var("M7S_ONVIF_ENABLED") {
+            if v == "0" || v.eq_ignore_ascii_case("false") {
+                return false;
+            }
+        }
+    }
     let disabled = std::env::var("M7S_PLUGINS_DISABLED").unwrap_or_default();
     if load_disabled(&config_path())
         .iter()

@@ -64,7 +64,12 @@ async fn post_split_lowercase(port: u16, path: &str, body: &str) -> (u16, String
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn v6_whip_whep_http_routes() {
-    m7s_rs::set_config(Config::default());
+    // Custom bind ports prove the proxy resolves `[webrtc] whip_bind/whep_bind`
+    // instead of hard-coding 8082/8081.
+    let mut cfg = Config::default();
+    cfg.webrtc.whip_bind = "127.0.0.1:18082".to_string();
+    cfg.webrtc.whep_bind = "127.0.0.1:18081".to_string();
+    m7s_rs::set_config(cfg);
     let streams = StreamManager::new(32);
     let state = AppState {
         streams: streams.clone(),
@@ -84,14 +89,14 @@ async fn v6_whip_whep_http_routes() {
     tokio::spawn(http_run(listener, state));
 
     // v6 quickstart form: POST /webrtc/whip?app=live&stream=test -> upstream /whip/live/test.
-    let whip = dummy_webrtc(8082).await;
+    let whip = dummy_webrtc(18082).await;
     let (st, resp) = post(port, "/webrtc/whip?app=live&stream=test", "v=0\r\n").await;
     assert_eq!(st, 201, "{resp}");
     let req = whip.await.unwrap();
     assert!(req.starts_with("POST /whip/live/test HTTP/1.1"), "{req}");
 
     // Path form for WHEP: /webrtc/whep/live/test -> upstream /whep/live/test.
-    let whep = dummy_webrtc(8081).await;
+    let whep = dummy_webrtc(18081).await;
     let (st, resp) = post(port, "/webrtc/whep/live/test", "v=0\r\n").await;
     assert_eq!(st, 201, "{resp}");
     let req = whep.await.unwrap();
@@ -103,7 +108,7 @@ async fn v6_whip_whep_http_routes() {
 
     // Browser-style lowercase content-length + split writes: the full SDP
     // (including trailing candidates) must reach the WHIP upstream intact.
-    let whip2 = dummy_webrtc(8082).await;
+    let whip2 = dummy_webrtc(18082).await;
     let sdp = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=recvonly\r\na=candidate:1 1 udp 2122260223 172.30.144.59 50000 typ host\r\na=end-of-candidates\r\n";
     let (st, resp) = post_split_lowercase(port, "/webrtc/whip?app=live&stream=test", sdp).await;
     assert_eq!(st, 201, "{resp}");

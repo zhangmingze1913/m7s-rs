@@ -3,7 +3,7 @@
 **Rust 流媒体服务器引擎**：RTMP / RTSP / HTTP-FLV / HLS / WebRTC / SRT / GB28181 / WebTransport，
 内置零拷贝 RingBuffer、分片 Dispatcher、Origin/Edge QUIC 集群、录制、截图、转码、房间与 Web SDK。
 
-> **版本：v1.7.1（2026-12-16）**
+> **版本：v1.7.2（2026-12-16）**
 > 24 h soak（100 推 + 1,000 拉）通过；与 Monibuca v6.0.0 beta 同机对标 CPU/RSS 均显著更低；
 > 373 项全量测试通过；release gate READY。详见 [性能报告](docs/PERFORMANCE_1_7_0_2026-12-16.md)。
 
@@ -30,7 +30,7 @@ Monibuca v6 为闭源商业产品，其源码/官方 Admin 前端不在本仓库
 
 ## 性能对标（Kiri 4 vCPU，同机同压测工具，各 3 轮中位）
 
-| 场景 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs v1.7.1 | 对比 |
+| 场景 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs v1.7.2 | 对比 |
 |---|---|---|---|
 | 100 推 + 100 拉（20 s） | CPU 1001 ticks、RSS 峰值 447 MB、100/100 | CPU **309** ticks、RSS **147 MB**、100/100 | CPU 3.2× 低、RSS 3.0× 低 |
 | 1,000 观众（100 推 30 s + 拉 12 s） | CPU 3797 ticks、RSS 峰值 549 MB、1000/1000 | CPU **861** ticks、RSS **168 MB**、1000/1000 | CPU 4.4× 低、RSS 3.3× 低 |
@@ -102,7 +102,7 @@ ffplay "srt://127.0.0.1:6000?streamid=subscribe:/live/test"
 # WebRTC（WHEP 8081 / WHIP 8082；也兼容 v6 的 8180 路由）
 curl -X POST http://127.0.0.1:8081/whep/live/test -H 'Content-Type: application/sdp' --data-binary @offer.sdp
 ffmpeg -re -i input.mp4 -c:v libx264 -c:a opus -f whip http://127.0.0.1:8082/whip/live/test
-# v6 快速上手写法（转发到 8082/8081，另有路径形式 /webrtc/{whip,whep}/live/test）
+# v6 快速上手写法（按 [webrtc] whip_bind/whep_bind 转发，默认 8082/8081；另有路径形式 /webrtc/{whip,whep}/live/test）
 curl -X POST 'http://127.0.0.1:18080/webrtc/whip?app=live&stream=test' -H 'Content-Type: application/sdp' --data-binary @offer.sdp
 curl -X POST 'http://127.0.0.1:18080/webrtc/whep?app=live&stream=test' -H 'Content-Type: application/sdp' --data-binary @offer.sdp
 ```
@@ -129,9 +129,11 @@ curl 'http://127.0.0.1:18080/stress/api/pull/flv/10?stream=live/st_0'
 | 9000–9100/udp | WebRTC ICE 媒体 | `webrtc.port_range` |
 | 8081 / 8082 | WHEP / WHIP | `webrtc.whep_bind` / `whip_bind` |
 | 4443 | WebTransport | `webtransport.listen` |
-| 50051 | gRPC | `global tcp` |
-| 9443/udp | QUIC 集群 | `cluster` |
-| 8083 | ONVIF | ONVIF 插件 |
+| 50051 | gRPC | 固定 `0.0.0.0:50051`（gRPC 插件启用时；TLS 见 `tls.grpc`） |
+| 9443/udp | QUIC 集群 | `M7S_QUIC_BIND`（默认 `0.0.0.0:9443`） |
+| 8083 | ONVIF | 固定 `0.0.0.0:8083`（`M7S_ONVIF_ENABLED=0` 可关闭） |
+| 5060/udp | GB28181 SIP | `gb28181.bind`（示例配置关闭；`M7S_GB28181_ENABLED` 可覆盖） |
+| 30000/udp | GB28181 媒体端口 | `gb28181.media_port`（可配 `media_port_range`） |
 | 10000–20000/udp | RTSP UDP RTP | `rtsp.udp_port_min/max` |
 
 ## 配置
@@ -163,7 +165,8 @@ publish_key = ""
 
 常用 env：`M7S_HTTP_BIND`、`M7S_RTMP_BIND`、`M7S_IDLE_TIMEOUT`、`M7S_DISPATCHER_WORKERS`、
 `M7S_GOP_CACHE`、`M7S_RECORD_ENABLED`、`M7S_RECORD_DIR`、`M7S_SRT_LISTEN`、
-`M7S_MAX_CONNECTIONS` 等。运维与调优见 [OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、
+`M7S_GB28181_ENABLED`、`M7S_ONVIF_ENABLED`、`M7S_QUIC_BIND`、`M7S_MAX_CONNECTIONS`、
+`M7S_PLUGINS_DISABLED` 等。运维与调优见 [OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、
 [FAQ.md](docs/FAQ.md)。
 
 ## API 与兼容性
@@ -194,12 +197,12 @@ publish_key = ""
 | 24 h soak（100 推 + 1,000 拉） | 1000/1000、0 失败/0 读错误；RSS 峰值 38 MB；fd 1142；38.6 GB | [SOAK24_KIRI_2026-12-13.md](docs/SOAK24_KIRI_2026-12-13.md) |
 | 与 v6 同机对标 | 100 推+100 拉 CPU 309 vs 1001 ticks；1K CPU 861 vs 3797 ticks | [PERFORMANCE_1_7_0_2026-12-16.md](docs/PERFORMANCE_1_7_0_2026-12-16.md) |
 | v6 文档能力核对 | 简介/快速上手/端口/配置/性能/API 逐项核对；补齐 8180 WHIP/WHEP 路由 | [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) |
-| 10K HTTP-FLV | 10000/10000、0 错误、max 834–1045 ms、CPU 960–1207 ticks | 同上 |
+| 10K HTTP-FLV | 10000/10000、0 错误、max 834–1045 ms、CPU 960–1329 ticks、峰值 RSS 71–231 MB（宿主负载波动） | 同上 |
 | 真实 H.264/AAC E2E | HLS/RTSP 解码、hls.js 320×240 实际播放、WHEP/WHIP/BatchV2/FLV | [REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md) |
 | 浏览器 E2E | WHEP/WHIP/BatchV2/FLV/HLS（含 soak 负载） | [BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md) |
 | 协议/故障/半真实 | SRT/HLS/RTSP、故障注入、GB28181 边界、许可证审计 | [docs/README.md](docs/README.md) |
 | v6 WHIP/WHEP 8180 E2E | ffmpeg WHIP 建流成功；Chromium WHEP 连接成功（142,893 B / 256 包） | [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) |
-| 全量测试 | **373 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_7_1.md](docs/DELIVERY_1_7_1.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
+| 全量测试 | **373 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_7_2.md](docs/DELIVERY_1_7_2.md)、[DELIVERY_1_7_1.md](docs/DELIVERY_1_7_1.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
 
 ## 已知限制
 
@@ -226,13 +229,13 @@ docs/         现行文档；历史报告归档在 docs/archive/
 
 ## 交付与文档
 
-- 交付清单：[DELIVERY_1_7_1.md](docs/DELIVERY_1_7_1.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
+- 交付清单：[DELIVERY_1_7_2.md](docs/DELIVERY_1_7_2.md)、[DELIVERY_1_7_1.md](docs/DELIVERY_1_7_1.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 - 文档索引：[docs/README.md](docs/README.md)
 - 官方 v6 上手/对标：[MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)
 - 兼容矩阵：[COMPATIBILITY.md](docs/COMPATIBILITY.md)
 - 运维/FAQ/发布：[OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、[FAQ.md](docs/FAQ.md)、[RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)
-- Release Notes：[RELEASE_NOTES_1_7_1.md](docs/RELEASE_NOTES_1_7_1.md)、[RELEASE_NOTES_1_7_0.md](docs/RELEASE_NOTES_1_7_0.md)（历史版本见 `docs/archive/`）
+- Release Notes：[RELEASE_NOTES_1_7_2.md](docs/RELEASE_NOTES_1_7_2.md)、[RELEASE_NOTES_1_7_1.md](docs/RELEASE_NOTES_1_7_1.md)、[RELEASE_NOTES_1_7_0.md](docs/RELEASE_NOTES_1_7_0.md)（历史版本见 `docs/archive/`）
 
 ## 开发与测试
 
@@ -241,7 +244,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --offline -- -D warnings
 cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.7.1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.7.2
 ```
 
 贡献指南见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全策略见 [SECURITY.md](SECURITY.md)。

@@ -479,6 +479,9 @@ impl Config {
         if let Some(v) = s("M7S_GB_MEDIA_PORTS") {
             self.gb28181.media_port_range = v;
         }
+        if let Some(v) = b("M7S_GB28181_ENABLED") {
+            self.gb28181.enabled = v;
+        }
         if let Some(v) = n("M7S_GOP_CACHE") {
             self.server.gop_cache = v;
         }

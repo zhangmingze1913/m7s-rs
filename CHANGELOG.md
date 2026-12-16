@@ -2,6 +2,17 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.7.2] - 2026-12-16
+
+### Fixed / Changed
+- README audited against code and multi-round test results: corrected gRPC/QUIC/ONVIF/GB28181
+  port rows, env var list, and 10K concurrency ranges (CPU 960–1329 ticks, peak RSS 71–231 MB).
+- `M7S_GB28181_ENABLED` now overrides `[gb28181] enabled`; `M7S_ONVIF_ENABLED=0|false` disables
+  the ONVIF listener.
+- The v6 `/webrtc/whip` / `/webrtc/whep` proxy resolves the upstream host/port from
+  `[webrtc] whip_bind` / `whep_bind` instead of hard-coding 8081/8082; wildcard binds use loopback.
+- `tests/webrtc_compat.rs` uses custom ports 18081/18082 to prove config-driven forwarding.
+
 ## [1.7.1] - 2026-12-16
 
 ### Fixed
