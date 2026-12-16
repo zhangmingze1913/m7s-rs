@@ -2,6 +2,26 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.9.0] - 2026-12-16
+
+### Performance (executing v1.8 recommendations, Monibuca tuning guide)
+- HTTP-FLV hub now owns the read half and detects disconnects via `poll_read` during its 2 s
+  sweep; removed the per-viewer read task (30K viewers: 30K fewer tokio tasks).
+- Slow-viewer bound lowered from 1 MB to **256 KB** (`M7S_FLV_HUB_MAX_BUFFER` overridable);
+  drained per-client `out` buffers over 8 KB are released.
+- Extreme tests tuned per Monibuca's performance guide (somaxconn/tcp_max_syn_backlog/
+  tcp_tw_reuse/tcp_fin_timeout/ip_local_port_range) and restored defaults afterwards.
+- New `tools/extreme_viewers_multi_kiri.sh` (two destination IPs, independent ephemeral pools):
+  **50,000/50,000** HTTP-FLV viewers connected and received headers, 0 failed/0 read errors,
+  peak RSS 1.86 GB, max connect 4.4/4.3 s, API 34 ms.
+- 30K viewers peak RSS 1,173 MB → **1,061 MB** (-9.5%); 20K max connect 2.06 s → **1.45 s**;
+  4,000-viewer fan-out **3.15 Gbps** (-16% CPU); 10K max connect 1011 → **576 ms**, RSS 85.3 MB;
+  10-minute full-chain soak peak RSS 148.0 → **146.1 MB** (fd 1120, 0 errors).
+  v6 head-to-head medians: 100 push CPU 283 vs 862, RSS 143 vs 446 MB; 1K CPU 717 vs 3309,
+  RSS 144 vs 547 MB.
+- Re-read Monibuca performance tuning / stream management pages; documented IDR list, WaitQueue,
+  reconnect-continue and Opus→AAC differences in `docs/OPTIMIZATION_1_9_0_2026-12-16.md`.
+
 ## [1.8.0] - 2026-12-16
 
 ### Performance (Monibuca ring/dispatcher-inspired zero-copy)

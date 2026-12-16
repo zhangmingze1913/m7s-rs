@@ -15,7 +15,7 @@ use std::time::Duration;
 use anyhow::Result;
 use base64::Engine;
 use serde_json::json;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::{mpsc, watch};
 
 use crate::http::{AppState, respond_json, respond_redirect};
@@ -161,13 +161,14 @@ where
     let key = format!("{app}/{name}#{}", stream.hub_id());
     let sender = hub_sender(&key, stream.clone());
     sender
-        .send((
-            Box::new(WsWriter { tx }),
-            closed_rx,
-            session_id,
-            stop.clone(),
-            read_task.abort_handle(),
-        ))
+        .send(HubJoiner {
+            w: Box::new(WsWriter { tx }),
+            read: None,
+            closed: Some(closed_rx),
+            session: session_id,
+            stop: stop.clone(),
+            abort: Some(read_task.abort_handle()),
+        })
         .await
         .ok();
     // The writer task ends when the hub drops its sender.
@@ -285,28 +286,18 @@ Access-Control-Allow-Origin: *\r
         && (!cached_has_video || cached_has_keyframe)
     {
         let key = format!("{app}/{name}#{}", stream.hub_id());
-        let (closed_tx, closed_rx) = watch::channel(false);
-        let (mut read_half, write_half) = tokio::io::split(socket);
-        let read_task = tokio::spawn(async move {
-            let mut buf = [0u8; 64];
-            loop {
-                match read_half.read(&mut buf).await {
-                    Ok(0) | Err(_) => {
-                        let _ = closed_tx.send(true);
-                        break;
-                    }
-                    Ok(_) => {}
-                }
-            }
-        });
+        // No per-viewer read task: the hub owns the read half and polls it
+        // during its 2 s sweep, cutting 30K viewers from ~60K to ~30K tasks.
+        let (read_half, write_half) = tokio::io::split(socket);
         let tx = hub_sender(&key, stream.clone());
-        tx.send((
-            Box::new(write_half),
-            closed_rx,
-            session_id,
-            stop.clone(),
-            read_task.abort_handle(),
-        ))
+        tx.send(HubJoiner {
+            w: Box::new(write_half),
+            read: Some(Box::new(read_half)),
+            closed: None,
+            session: session_id,
+            stop: stop.clone(),
+            abort: None,
+        })
         .await
         .ok();
         return Ok(());
@@ -422,13 +413,22 @@ fn batch_ms() -> u64 {
 static FLV_HEADER: OnceLock<Vec<u8>> = OnceLock::new();
 
 type BoxWriter = Box<dyn AsyncWrite + Unpin + Send>;
-type HubMsg = (
-    BoxWriter,
-    watch::Receiver<bool>,
-    u64,
-    Arc<AtomicBool>,
-    tokio::task::AbortHandle,
-);
+type BoxReader = Box<dyn AsyncRead + Unpin + Send>;
+
+/// One viewer joining a stream hub. HTTP-FLV hands the read half to the hub so
+/// the hub detects disconnects via `poll_read` during its 2 s sweep (no
+/// per-viewer read task); WS-FLV keeps its lightweight read task and passes a
+/// `closed` watch plus its abort handle.
+struct HubJoiner {
+    w: BoxWriter,
+    read: Option<BoxReader>,
+    closed: Option<watch::Receiver<bool>>,
+    session: u64,
+    stop: Arc<AtomicBool>,
+    abort: Option<tokio::task::AbortHandle>,
+}
+
+type HubMsg = HubJoiner;
 static FLV_HUBS: OnceLock<Mutex<HashMap<String, mpsc::Sender<HubMsg>>>> = OnceLock::new();
 
 fn hub_batch_us() -> u64 {
@@ -474,10 +474,11 @@ struct HubClient {
     /// `Arc<Vec<u8>>` lets all late joiners reference one serialized backlog
     /// instead of each copying it (zero-copy COW, like the ring buffer).
     pending: Vec<PendingChunk>,
-    closed: watch::Receiver<bool>,
+    read: Option<BoxReader>,
+    closed: Option<watch::Receiver<bool>>,
     session: u64,
     stop: Arc<AtomicBool>,
-    read_task: tokio::task::AbortHandle,
+    abort: Option<tokio::task::AbortHandle>,
 }
 
 struct PendingChunk {
@@ -485,13 +486,28 @@ struct PendingChunk {
     off: usize,
 }
 
+/// Remove viewer `i` from a hub: abort its optional read task, drop both
+/// socket halves and release its subscriber/session registration.
+fn remove_hub_client(clients: &mut Vec<HubClient>, i: usize, stream: &crate::stream::Stream) {
+    if let Some(c) = clients.get_mut(i) {
+        if let Some(abort) = c.abort.take() {
+            abort.abort();
+        }
+    }
+    let c = clients.swap_remove(i);
+    stream.leave();
+    stream.unregister_session(c.session);
+}
+
 fn hub_max_buffer() -> usize {
     static MAX: OnceLock<usize> = OnceLock::new();
     *MAX.get_or_init(|| {
+        // 256 KiB bounds slow-viewer memory; Monibuca-style bounded queues
+        // prefer dropping a stalled viewer over unbounded buffering.
         std::env::var("M7S_FLV_HUB_MAX_BUFFER")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(1 << 20)
+            .unwrap_or(256 * 1024)
             .max(16 * 1024)
     })
 }
@@ -541,16 +557,18 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
         tokio::select! {
             maybe = rx.recv() => {
                 match maybe {
-                    Some((w, closed, session, stop, read_task)) => {
+                    Some(join) => {
+                        let HubJoiner { w, read, closed, session, stop, abort } = join;
                         stream.add_subscriber();
                         clients.push(HubClient {
                             w,
                             out: Vec::new(),
                             pending: Vec::new(),
+                            read,
                             closed,
                             session,
                             stop,
-                            read_task,
+                            abort,
                         });
                         let i = clients.len() - 1;
                         let (mut dead, n0) = {
@@ -590,11 +608,7 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                             }
                         }
                         if dead {
-                            let sid = clients[i].session;
-                            if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
-                            clients.remove(i);
-                            stream.leave();
-                            stream.unregister_session(sid);
+                            remove_hub_client(&mut clients, i, &stream);
                         }
                     }
                     None => break,
@@ -722,17 +736,13 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                                 }
                             }
                         }
-                        if out.is_empty() && out.capacity() > 64 * 1024 {
+                        if out.is_empty() && out.capacity() > 8 * 1024 {
                             // Release a large slow-client backlog allocation once drained.
                             *out = Vec::new();
                         }
                     }
                     if dead {
-                        let sid = c.session;
-                        if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
-                        clients.swap_remove(i);
-                        stream.leave();
-                        stream.unregister_session(sid);
+                        remove_hub_client(&mut clients, i, &stream);
                     } else {
                         i += 1;
                     }
@@ -741,32 +751,50 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
             _ = sweeper.tick() => {
                 let mut i = 0;
                 while i < clients.len() {
-                    if *clients[i].closed.borrow() || clients[i].stop.load(std::sync::atomic::Ordering::Relaxed) {
-                        let sid = clients[i].session;
-                        if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
-                        clients.swap_remove(i);
-                        stream.leave();
-                        stream.unregister_session(sid);
-                        continue;
-                    }
-                    let waker = Waker::noop();
-                    let mut cx = Context::from_waker(waker);
-                    match Pin::new(&mut *clients[i].w).poll_flush(&mut cx) {
-                        Poll::Ready(Err(_)) => {
-                            let sid = clients[i].session;
-                            if let Some(c) = clients.get_mut(i) { c.read_task.abort(); }
-                            clients.swap_remove(i);
-                            stream.leave();
-                            stream.unregister_session(sid);
+                    let mut dead = clients[i].stop.load(std::sync::atomic::Ordering::Relaxed)
+                        || clients[i].closed.as_ref().is_some_and(|c| *c.borrow());
+                    if !dead {
+                        // HTTP-FLV clients are detected here: poll the read half
+                        // for EOF/error. A closed viewer is removed within one
+                        // sweep (2 s) without a dedicated read task.
+                        if let Some(r) = clients[i].read.as_mut() {
+                            let mut buf = [0u8; 64];
+                            let mut rb = ReadBuf::new(&mut buf);
+                            let waker = Waker::noop();
+                            let mut cx = Context::from_waker(waker);
+                            match Pin::new(&mut **r).poll_read(&mut cx, &mut rb) {
+                                Poll::Ready(Ok(())) => {
+                                    if rb.filled().is_empty() {
+                                        dead = true;
+                                    }
+                                }
+                                Poll::Ready(Err(_)) => dead = true,
+                                Poll::Pending => {}
+                            }
                         }
-                        _ => i += 1,
+                    }
+                    if !dead {
+                        let waker = Waker::noop();
+                        let mut cx = Context::from_waker(waker);
+                        if let Poll::Ready(Err(_)) =
+                            Pin::new(&mut *clients[i].w).poll_flush(&mut cx)
+                        {
+                            dead = true;
+                        }
+                    }
+                    if dead {
+                        remove_hub_client(&mut clients, i, &stream);
+                    } else {
+                        i += 1;
                     }
                 }
             }
         }
     }
     for c in clients.drain(..) {
-        c.read_task.abort();
+        if let Some(abort) = c.abort {
+            abort.abort();
+        }
         stream.leave();
         stream.unregister_session(c.session);
     }
