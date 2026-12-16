@@ -20,6 +20,7 @@
 | 文档 | 用途 |
 |---|---|
 | [PERFORMANCE_1_7_0_2026-12-16.md](PERFORMANCE_1_7_0_2026-12-16.md) | v1.7.0 与 v6 同机对标、dispatcher 自动分片 A/B |
+| [FULLCHAIN_1_7_3_2026-12-16.md](FULLCHAIN_1_7_3_2026-12-16.md) | v1.7.3 全链路压测（100 推+100 拉、1K/5K/10K、15 min soak）与 v6 复测对标 |
 | [SOAK24_KIRI_2026-12-13.md](SOAK24_KIRI_2026-12-13.md) | 24 h soak 最终报告 |
 | [REAL_STREAM_E2E_2026-12-14.md](REAL_STREAM_E2E_2026-12-14.md) | 真实 H.264/AAC HLS/RTSP/浏览器 E2E |
 | [BROWSER_E2E_2026-12-13.md](BROWSER_E2E_2026-12-13.md) | WHEP/WHIP/BatchV2/FLV/HLS 浏览器回归 |
@@ -39,7 +40,7 @@
 | [TLS.md](TLS.md) | TLS/RTMPS/WSS |
 | [CLIENTS.md](CLIENTS.md) | 客户端/推拉流示例 |
 | [RELEASE_PROCESS.md](RELEASE_PROCESS.md) | 发布流程与门禁 |
-| [DELIVERY_1_7_2.md](DELIVERY_1_7_2.md)、[DELIVERY_1_7_1.md](DELIVERY_1_7_1.md)、[DELIVERY_1_7_0.md](DELIVERY_1_7_0.md) | v1.7.2 / v1.7.1 补丁交付、v1.7.0 完整交付清单与验收证据 |
+| [DELIVERY_1_7_3.md](DELIVERY_1_7_3.md)、[DELIVERY_1_7_2.md](DELIVERY_1_7_2.md)、[DELIVERY_1_7_1.md](DELIVERY_1_7_1.md)、[DELIVERY_1_7_0.md](DELIVERY_1_7_0.md) | v1.7.3 全链路压测交付、v1.7.2/v1.7.1 补丁、v1.7.0 完整交付基线 |
 
 ## 4. API 与鉴权
 
@@ -68,7 +69,8 @@
 
 | 文档 | 用途 |
 |---|---|
-| [RELEASE_NOTES_1_7_2.md](RELEASE_NOTES_1_7_2.md) | 当前版本（补丁） |
+| [RELEASE_NOTES_1_7_3.md](RELEASE_NOTES_1_7_3.md) | 当前版本（全链路压测） |
+| [RELEASE_NOTES_1_7_2.md](RELEASE_NOTES_1_7_2.md) | v1.7.2（补丁） |
 | [RELEASE_NOTES_1_7_1.md](RELEASE_NOTES_1_7_1.md) | v1.7.1（补丁） |
 | [RELEASE_NOTES_1_7_0.md](RELEASE_NOTES_1_7_0.md) | v1.7.0 |
 | [RELEASE_NOTES_1_6_0.md](RELEASE_NOTES_1_6_0.md)、[RELEASE_NOTES_1_5_0.md](RELEASE_NOTES_1_5_0.md) | 近期版本 |

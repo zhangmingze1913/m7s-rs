@@ -3,7 +3,7 @@
 **Rust 流媒体服务器引擎**：RTMP / RTSP / HTTP-FLV / HLS / WebRTC / SRT / GB28181 / WebTransport，
 内置零拷贝 RingBuffer、分片 Dispatcher、Origin/Edge QUIC 集群、录制、截图、转码、房间与 Web SDK。
 
-> **版本：v1.7.2（2026-12-16）**
+> **版本：v1.7.3（2026-12-16）**
 > 24 h soak（100 推 + 1,000 拉）通过；与 Monibuca v6.0.0 beta 同机对标 CPU/RSS 均显著更低；
 > 373 项全量测试通过；release gate READY。详见 [性能报告](docs/PERFORMANCE_1_7_0_2026-12-16.md)。
 
@@ -30,15 +30,16 @@ Monibuca v6 为闭源商业产品，其源码/官方 Admin 前端不在本仓库
 
 ## 性能对标（Kiri 4 vCPU，同机同压测工具，各 3 轮中位）
 
-| 场景 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs v1.7.2 | 对比 |
+| 场景 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs v1.7.3 | 对比 |
 |---|---|---|---|
-| 100 推 + 100 拉（20 s） | CPU 1001 ticks、RSS 峰值 447 MB、100/100 | CPU **309** ticks、RSS **147 MB**、100/100 | CPU 3.2× 低、RSS 3.0× 低 |
-| 1,000 观众（100 推 30 s + 拉 12 s） | CPU 3797 ticks、RSS 峰值 549 MB、1000/1000 | CPU **861** ticks、RSS **168 MB**、1000/1000 | CPU 4.4× 低、RSS 3.3× 低 |
+| 100 推 + 100 拉（20 s） | CPU 987 ticks、RSS 峰值 445 MB、100/100 | CPU **272** ticks、RSS **146 MB**、100/100 | CPU 3.6× 低、RSS 3.0× 低 |
+| 1,000 观众（100 推 30 s + 拉 12 s） | CPU 3759 ticks、RSS 峰值 547 MB、1000/1000 | CPU **806** ticks、RSS **175 MB**、1000/1000 | CPU 4.7× 低、RSS 3.1× 低 |
 | 5K / 10K 观众 | 默认 `max_connections=1000` 限制 | 5000/5000、10000/10000，0 错误 | 默认可承载更高并发 |
 
 说明：v6 为官网 beta 默认配置（30 插件，未调优）；m7s-rs 为仓库默认配置（GB/ONVIF/录制关闭，
-其余协议开启）。这是默认开箱对照，不是引擎极限对比。原始数据、A/B 与复现命令见
-[PERFORMANCE_1_7_0_2026-12-16.md](docs/PERFORMANCE_1_7_0_2026-12-16.md)。
+其余协议开启）。这是默认开箱对照，不是引擎极限对比。最新全链路压测/对标原始数据与复现命令见
+[FULLCHAIN_1_7_3_2026-12-16.md](docs/FULLCHAIN_1_7_3_2026-12-16.md)；
+历史 A/B 与 v1.7.0 数据见 [PERFORMANCE_1_7_0_2026-12-16.md](docs/PERFORMANCE_1_7_0_2026-12-16.md)。
 
 ## 协议支持
 
@@ -195,14 +196,16 @@ publish_key = ""
 | 项目 | 结果 | 文档 |
 |---|---|---|
 | 24 h soak（100 推 + 1,000 拉） | 1000/1000、0 失败/0 读错误；RSS 峰值 38 MB；fd 1142；38.6 GB | [SOAK24_KIRI_2026-12-13.md](docs/SOAK24_KIRI_2026-12-13.md) |
-| 与 v6 同机对标 | 100 推+100 拉 CPU 309 vs 1001 ticks；1K CPU 861 vs 3797 ticks | [PERFORMANCE_1_7_0_2026-12-16.md](docs/PERFORMANCE_1_7_0_2026-12-16.md) |
+| 全链路 100 推 + 100 拉（v1.7.2 构建） | 100/100、0 失败、0 读错误；CPU 329–333 ticks、RSS 峰值 150 MB、max 14–19 ms | [FULLCHAIN_1_7_3_2026-12-16.md](docs/FULLCHAIN_1_7_3_2026-12-16.md) |
+| 与 v6 同机对标（3 轮中位） | 100 推+100 拉 CPU 272 vs 987 ticks、RSS 146 vs 445 MB；1K CPU 806 vs 3759 ticks、RSS 175 vs 547 MB | [FULLCHAIN_1_7_3_2026-12-16.md](docs/FULLCHAIN_1_7_3_2026-12-16.md) |
 | v6 文档能力核对 | 简介/快速上手/端口/配置/性能/API 逐项核对；补齐 8180 WHIP/WHEP 路由 | [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) |
-| 10K HTTP-FLV | 10000/10000、0 错误、max 834–1045 ms、CPU 960–1329 ticks、峰值 RSS 71–231 MB（宿主负载波动） | 同上 |
+| 并发阶梯（1K/5K/10K） | 1000/5000/10000 全部成功、0 失败/0 读错误；10K max 810 ms、CPU 1158 ticks、峰值 RSS 124 MB | [FULLCHAIN_1_7_3_2026-12-16.md](docs/FULLCHAIN_1_7_3_2026-12-16.md) |
+| 15 分钟全链路 soak | 100 推（4 KB/40 ms）+ 1,000 拉；0 失败；RSS/fd 无泄漏（详见报告） | [FULLCHAIN_1_7_3_2026-12-16.md](docs/FULLCHAIN_1_7_3_2026-12-16.md) |
 | 真实 H.264/AAC E2E | HLS/RTSP 解码、hls.js 320×240 实际播放、WHEP/WHIP/BatchV2/FLV | [REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md) |
 | 浏览器 E2E | WHEP/WHIP/BatchV2/FLV/HLS（含 soak 负载） | [BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md) |
 | 协议/故障/半真实 | SRT/HLS/RTSP、故障注入、GB28181 边界、许可证审计 | [docs/README.md](docs/README.md) |
 | v6 WHIP/WHEP 8180 E2E | ffmpeg WHIP 建流成功；Chromium WHEP 连接成功（142,893 B / 256 包） | [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) |
-| 全量测试 | **373 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_7_2.md](docs/DELIVERY_1_7_2.md)、[DELIVERY_1_7_1.md](docs/DELIVERY_1_7_1.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
+| 全量测试 | **373 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_7_3.md](docs/DELIVERY_1_7_3.md)、[DELIVERY_1_7_2.md](docs/DELIVERY_1_7_2.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
 
 ## 已知限制
 
@@ -229,13 +232,13 @@ docs/         现行文档；历史报告归档在 docs/archive/
 
 ## 交付与文档
 
-- 交付清单：[DELIVERY_1_7_2.md](docs/DELIVERY_1_7_2.md)、[DELIVERY_1_7_1.md](docs/DELIVERY_1_7_1.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
+- 交付清单：[DELIVERY_1_7_3.md](docs/DELIVERY_1_7_3.md)、[DELIVERY_1_7_2.md](docs/DELIVERY_1_7_2.md)、[DELIVERY_1_7_1.md](docs/DELIVERY_1_7_1.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 - 文档索引：[docs/README.md](docs/README.md)
 - 官方 v6 上手/对标：[MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)
 - 兼容矩阵：[COMPATIBILITY.md](docs/COMPATIBILITY.md)
 - 运维/FAQ/发布：[OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、[FAQ.md](docs/FAQ.md)、[RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)
-- Release Notes：[RELEASE_NOTES_1_7_2.md](docs/RELEASE_NOTES_1_7_2.md)、[RELEASE_NOTES_1_7_1.md](docs/RELEASE_NOTES_1_7_1.md)、[RELEASE_NOTES_1_7_0.md](docs/RELEASE_NOTES_1_7_0.md)（历史版本见 `docs/archive/`）
+- Release Notes：[RELEASE_NOTES_1_7_3.md](docs/RELEASE_NOTES_1_7_3.md)、[RELEASE_NOTES_1_7_2.md](docs/RELEASE_NOTES_1_7_2.md)、[RELEASE_NOTES_1_7_1.md](docs/RELEASE_NOTES_1_7_1.md)（历史版本见 `docs/archive/`）
 
 ## 开发与测试
 
@@ -244,7 +247,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --offline -- -D warnings
 cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.7.2
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.7.3
 ```
 
 贡献指南见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全策略见 [SECURITY.md](SECURITY.md)。

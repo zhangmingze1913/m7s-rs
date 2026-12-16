@@ -2,6 +2,18 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.7.3] - 2026-12-16
+
+### Added / Verified
+- Full-chain stress on a clean Kiri environment: 100 RTMP push + 100 HTTP-FLV pull (2 rounds),
+  1K/5K/10K viewers, and a 15-minute 100-push/1,000-viewer soak; all 0 failed / 0 read errors,
+  no `ERROR`/`WARN`/`panic` in server logs.
+- Re-ran head-to-head against Monibuca v6.0.0 beta (3 alternating rounds):
+  100 push+pull CPU 272 vs 987 ticks (3.6× lower), RSS 146 vs 445 MB;
+  1,000 viewers CPU 806 vs 3759 ticks (4.7× lower), RSS 175 vs 547 MB.
+- Added `tools/fullchain_soak_kiri.sh` and `docs/FULLCHAIN_1_7_3_2026-12-16.md`;
+  README performance/verification tables refreshed.
+
 ## [1.7.2] - 2026-12-16
 
 ### Fixed / Changed
