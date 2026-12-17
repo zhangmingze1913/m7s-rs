@@ -6620,6 +6620,30 @@ where
     if path == "/sdk.js" {
         return respond_text(&mut socket, 200, "application/javascript", SDK_JS).await;
     }
+    if path == "/adapters/adapter_common.js" {
+        return respond_text(
+            &mut socket,
+            200,
+            "application/javascript",
+            ADAPTER_COMMON_JS,
+        )
+        .await;
+    }
+    if path == "/adapters/zego.js" {
+        return respond_text(&mut socket, 200, "application/javascript", ADAPTER_ZEGO_JS).await;
+    }
+    if path == "/adapters/agora.js" {
+        return respond_text(&mut socket, 200, "application/javascript", ADAPTER_AGORA_JS).await;
+    }
+    if path == "/adapters/e2e.html" {
+        return respond_text(
+            &mut socket,
+            200,
+            "text/html; charset=utf-8",
+            ADAPTER_E2E_HTML,
+        )
+        .await;
+    }
     if path == "/player" || path == "/player/" {
         return respond_text(&mut socket, 200, "text/html; charset=utf-8", PLAYER_HTML).await;
     }
@@ -8568,6 +8592,10 @@ document.getElementById('token').value=tok(); load(); loadPlugins(); setInterval
 </script></body></html>"#;
 
 const SDK_JS: &str = include_str!("../web/sdk.js");
+const ADAPTER_COMMON_JS: &str = include_str!("../web/adapters/adapter_common.js");
+const ADAPTER_ZEGO_JS: &str = include_str!("../web/adapters/zego/index.js");
+const ADAPTER_AGORA_JS: &str = include_str!("../web/adapters/agora/index.js");
+const ADAPTER_E2E_HTML: &str = include_str!("../tools/adapter_e2e.html");
 const ADMIN_REACT_JS: &str = include_str!("../web/admin.js");
 const ADMIN_REACT_HTML: &str = "<!doctype html><html><body><div id=\"root\"></div><script src=\"/admin.js\"></script></body></html>";
 const PLAYER_HTML: &str = include_str!("../web/player.html");

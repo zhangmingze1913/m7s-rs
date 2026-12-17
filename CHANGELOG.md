@@ -2,6 +2,30 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.17.0] - 2026-12-17
+
+### Agora/Zego adapters: real-browser E2E + embedded same-origin assets
+- Embedded adapter assets in src/http.rs: /adapters/adapter_common.js, /adapters/zego.js,
+  /adapters/agora.js, /adapters/e2e.html (same-origin, no CORS preflight).
+- Real-browser E2E (	ools/adapter_browser_e2e_kiri.sh): ffmpeg real H264/AAC live/e2e push +
+  Chromium headless (fake camera/mic, mDNS local-IP hiding disabled) — **errors:[]**:
+  Zego facade logged in, WHEP playback decoded **320×240** (audio+video), fake-camera WHIP
+  publish zego-browser-pub succeeded; Agora facade joined (CONNECTING→CONNECTED→DISCONNECTED),
+  subscribed/played **320×240**, local audio+video tracks, cameras=1.
+- Root-caused first-run AbortError: server WHEP first answer took **15.0 s** on this multi-interface
+  host (raw WHEP status 201, 3239 B, 15006 ms); adapter WHEP/WHIP signaling timeout raised
+  **10→30 s**, waitConnected **8→15 s**. Chromium needs
+  --disable-features=WebRtcHideLocalIpsWithMdns (mDNS candidates otherwise fail).
+- Documented initial-stream event semantics (pre-existing streams are not re-emitted by
+  oomStreamUpdate/user-published); quality telemetry / fine-grained codes / Web Audio gain
+  remain gaps (docs/ADAPTERS.md).
+- Allocator evaluation: Kiri binary is musl, no libjemalloc / offline jemalloc crate; current
+  30K 410 MB / independent 50K 789 MB are within targets; switching to jemalloc deferred.
+- Remaining items recorded: 100K requires ≥2 independent load hosts; auto Opus→AAC not implemented;
+  independent IDR list not introduced. Rust suite **376 passed**; adapter Node tests 38 assertions.
+- Docs: docs/OPTIMIZATION_1_17_0_2026-12-17.md, docs/DELIVERY_1_17_0.md,
+  docs/ADAPTERS.md; README/CHANGELOG/docs index updated.
+
 ## [1.16.0] - 2026-12-17
 
 ### Adaptive slow-viewer bound + out buffer pool (30K root cause)

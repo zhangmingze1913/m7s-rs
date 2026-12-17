@@ -100,9 +100,27 @@ node web/adapters/test/adapters.test.cjs
 - 本地流开关、track 的 `play/setEnabled/setVolume`、设备枚举与切换；
 - Agora 本地/远端 Track 方法、`user-published`、`subscribe/unsubscribe`、`publish/unpublish`、`leave`。
 
-**未在真实浏览器/摄像头环境执行 E2E**（当前环境无可用摄像头/麦克风与浏览器自动化）；
-媒体面协议路径与服务器已验证的 WHIP/WHEP（ffmpeg/Chromium 历史 E2E）一致，但真实设备采集、
-自动播放策略与跨浏览器兼容需在目标浏览器验证。
+### 真实浏览器 E2E（`tools/adapter_browser_e2e_kiri.sh`，v1.17）
+
+- 服务端内嵌同源资源 `/adapters/adapter_common.js`、`/adapters/zego.js`、`/adapters/agora.js`、
+  `/adapters/e2e.html`；页面 `http://127.0.0.1:18080/adapters/e2e.html` 同源加载（无跨域预检）；
+- ffmpeg 真实 H.264/AAC 推流 `live/e2e`；Chromium headless（fake camera/mic，
+  `--disable-features=WebRtcHideLocalIpsWithMdns`）运行页面，CDP 采集结果：
+  - **Zego**：`loginRoom` errorCode=0；`startPlayingStream("e2e")`（WHEP）→ `<video>` 解码
+    **320×240**（`decodedFrames:true`，tracks audio+video）；`createZegoStream`（fake camera/mic）→
+    `startPublishingStream("zego-browser-pub")` → **发布成功**（H264 编码器可用，tracks audio+video）；
+    `stopPublishingStream/stopPlayingStream/logoutRoom/destroyEngine` 正常；
+  - **Agora**：`join` uid=`agora-browser`（CONNECTING→CONNECTED→DISCONNECTED）；
+    `subscribe({uid:"e2e"},"video")` → `track.play(video)` 解码 **320×240**（`decodedFrames:true`，
+    kind video）；`createMicrophoneAndCameraTracks` audio+video、`getCameras`=1；`unsubscribe/leave` 正常；
+- **WHEP 首答延迟**：本机 raw WHEP 实测 `status=201`、3239 B、**15.0 s** 才返回
+  （webrtc-rs 在多接口主机上 IPv6 link-local 绑定重试）；因此适配层 WHEP/WHIP 信令超时调为
+  **30 s**、`waitConnected` 默认 **15 s**。生产环境建议单栈 IPv4/配置 `public_ip`、`port_range`；
+- Chromium 必须加 `--disable-features=WebRtcHideLocalIpsWithMdns`（与 `docs/WEBRTC.md` 一致），
+  否则 mDNS `.local` 候选会导致 WHEP 失败；
+- 说明：`roomStreamUpdate`/`user-published` 对**登录前已存在**的流不补发初始事件（当前 `known`
+  集合初始化即视为已知）；新出现的流才会触发 ADD/`user-published`。E2E 中 `e2e` 先于页面登录推送，
+  因此事件数组为空，但拉流/解码/发布均成功。
 
 ## 与官网完整 SDK 的差异
 

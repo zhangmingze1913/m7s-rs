@@ -1,0 +1,102 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>m7s adapter E2E</title>
+<style>body{font-family:monospace;background:#111;color:#eee}video{width:160px;height:120px;background:#000;margin:4px}#out{white-space:pre-wrap;font-size:12px}</style></head>
+<body>
+<h3>m7s-rs Agora/Zego adapter browser E2E</h3>
+<video id="zego-video" muted playsinline></video>
+<video id="agora-video" muted playsinline></video>
+<pre id="out">running...</pre>
+<script src="/adapters/adapter_common.js"></script>
+<script src="/adapters/zego.js"></script>
+<script src="/adapters/agora.js"></script>
+<script>
+(async () => {
+  const result = { done: false, zego: {}, agora: {}, errors: [] };
+  const out = document.getElementById('out');
+  const render = () => { out.textContent = 'E2E_RESULT ' + JSON.stringify(result); };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function waitFor(fn, timeout = 8000, interval = 100) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      try { const v = await fn(); if (v) return v; } catch (_) {}
+      await sleep(interval);
+    }
+    throw new Error('waitFor timeout');
+  }
+  const wsBase = location.origin.replace(/^http/, 'ws');
+  try {
+    // ---------- Zego facade ----------
+    const zg = new ZegoExpressEngine(0, wsBase);
+    const zstreams = [];
+    zg.on('roomStreamUpdate', (room, type, list) => zstreams.push({ room, type, ids: list.map((s) => s.streamID) }));
+    const login = await zg.loginRoom('adapter-e2e-z', '', { userID: 'zego-browser', userName: 'Zego' });
+    result.zego.login = login;
+    const zmedia = await zg.startPlayingStream('e2e');
+    const zv = document.getElementById('zego-video');
+    zv.srcObject = zmedia;
+    try { await zv.play(); } catch (_) {}
+    let zframes = true;
+    try { await waitFor(() => zv.videoWidth > 0, 9000); } catch (_) { zframes = false; }
+    result.zego.play = {
+      width: zv.videoWidth, height: zv.videoHeight,
+      decodedFrames: zframes,
+      tracks: zmedia.getTracks().map((t) => t.kind),
+      streamEvents: zstreams,
+    };
+    // Try publishing with fake camera/mic when the browser has an H264 encoder.
+    try {
+      const caps = window.RTCRtpSender && RTCRtpSender.getCapabilities
+        ? RTCRtpSender.getCapabilities('video') : null;
+      const hasH264 = !!(caps && caps.codecs && caps.codecs.some((c) => /h264/i.test(c.mimeType || '')));
+      if (hasH264) {
+        const local = await zg.createZegoStream({ camera: { audio: true, video: true } });
+        const pub = await zg.startPublishingStream('zego-browser-pub', local);
+        await waitFor(async () => {
+          const r = await fetch('/api/streams'); const j = await r.json();
+          return JSON.stringify(j).includes('zego-browser-pub');
+        }, 7000);
+        result.zego.publish = { ok: true, tracks: local.stream.getTracks().map((t) => t.kind) };
+        await zg.stopPublishingStream('zego-browser-pub');
+        local.destroy();
+      } else {
+        result.zego.publish = { skipped: 'no H264 encoder in this Chromium' };
+      }
+    } catch (e) { result.zego.publish = { error: String(e) }; }
+    await zg.stopPlayingStream('e2e');
+    await zg.logoutRoom();
+    await zg.destroyEngine();
+  } catch (e) { result.errors.push('zego: ' + String(e)); }
+
+  try {
+    // ---------- Agora facade ----------
+    const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'h264' });
+    const aevents = { states: [], published: [] };
+    client.on('connection-state-change', (s) => aevents.states.push(s));
+    client.on('user-published', (u, t) => aevents.published.push([u.uid, t]));
+    const uid = await client.join(wsBase, 'adapter-e2e-a', null, 'agora-browser');
+    result.agora.uid = uid;
+    const user = { uid: 'e2e' };
+    const track = await client.subscribe(user, 'video');
+    const av = document.getElementById('agora-video');
+    await track.play(av);
+    try { await av.play(); } catch (_) {}
+    let aframes = true;
+    try { await waitFor(() => av.videoWidth > 0, 9000); } catch (_) { aframes = false; }
+    const [a, v] = await AgoraRTC.createMicrophoneAndCameraTracks();
+    result.agora.play = {
+      width: av.videoWidth, height: av.videoHeight, kind: track.kind,
+      decodedFrames: aframes,
+      states: aevents.states, published: aevents.published,
+      localTracks: [a.kind, v.kind],
+      cameras: (await AgoraRTC.getCameras()).length,
+    };
+    a.close(); v.close();
+    await client.unsubscribe(user);
+    await client.leave();
+  } catch (e) { result.errors.push('agora: ' + String(e)); }
+
+  result.done = true;
+  render();
+})();
+</script>
+</body></html>

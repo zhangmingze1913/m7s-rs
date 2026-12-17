@@ -106,14 +106,16 @@
     await pc.setLocalDescription(offer);
     await waitIce(pc, options.iceTimeoutMs || 3000);
     const url = `${srv.httpBase}/webrtc/whep?app=${encodeURIComponent(app)}&stream=${encodeURIComponent(streamID)}`;
+    // Server-side ICE gather can take ~15 s on multi-interface hosts (IPv6
+    // link-local bind retries), so WHEP needs a longer signaling timeout.
     const { res, text } = await request(url, {
       method: "POST",
       headers: { "Content-Type": "application/sdp" },
       body: pc.localDescription.sdp,
-    });
+    }, options.signalingTimeoutMs || 30000);
     await pc.setRemoteDescription({ type: "answer", sdp: text });
     const location = res.headers && res.headers.get ? res.headers.get("Location") || res.headers.get("location") : null;
-    await waitConnected(pc, options.connectTimeoutMs || 8000);
+    await waitConnected(pc, options.connectTimeoutMs || 15000);
     return {
       pc,
       media,
@@ -149,10 +151,10 @@
       method: "POST",
       headers: { "Content-Type": "application/sdp" },
       body: pc.localDescription.sdp,
-    });
+    }, options.signalingTimeoutMs || 30000);
     await pc.setRemoteDescription({ type: "answer", sdp: text });
     const location = res.headers && res.headers.get ? res.headers.get("Location") || res.headers.get("location") : null;
-    await waitConnected(pc, options.connectTimeoutMs || 8000);
+    await waitConnected(pc, options.connectTimeoutMs || 15000);
     return {
       pc,
       stream,
