@@ -16,6 +16,8 @@
   `could not listen udp ... invalid port number` 告警（WARN 42→16）；
 - **未达成**：WHEP 首答仍 ~15 s——日志显示 `checking→connected` 本身耗时 15 s（Pion ICE 连通/重试），
   不是 gather 阻塞；适配层继续用 30 s 信令超时；后续需分析 ICE 候选对/接口策略。
+  进一步时间线：同一 E2E 中第一个 WHEP（Zego）15.004 s、紧随其后的第二个（Agora）仅 **7 ms**、
+  空闲后第三个（raw）~15 s → 属**冷启动/首个连接**问题；下一步做 WHEP 预热与首个候选对/端口分析。
 
 ### 1.2 适配层流事件修复（`web/adapters/adapter_common.js`）
 

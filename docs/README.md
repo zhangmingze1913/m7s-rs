@@ -53,7 +53,7 @@
 | [TLS.md](TLS.md) | TLS/RTMPS/WSS |
 | [CLIENTS.md](CLIENTS.md) | 客户端/推拉流示例 |
 | [RELEASE_PROCESS.md](RELEASE_PROCESS.md) | 发布流程与门禁 |
-| [DELIVERY_1_18_0.md](DELIVERY_1_18_0.md)、[DELIVERY_1_17_0.md](DELIVERY_1_17_0.md)、[DELIVERY_1_16_0.md](DELIVERY_1_16_0.md)、[DELIVERY_1_7_0.md](DELIVERY_1_7_0.md) | v1.18.0 ICE 过滤/适配层事件质量、v1.17.0 浏览器 E2E、v1.16.0 自适应上限与完整基线 |
+| [DELIVERY_1_18_1.md](DELIVERY_1_18_1.md)、[DELIVERY_1_18_0.md](DELIVERY_1_18_0.md)、[DELIVERY_1_17_0.md](DELIVERY_1_17_0.md)、[DELIVERY_1_7_0.md](DELIVERY_1_7_0.md) | v1.18.1 WHEP 冷启动定位、v1.18.0 ICE 过滤/事件质量、v1.17.0 浏览器 E2E 与完整基线 |
 
 ## 4. API 与鉴权
 
@@ -82,7 +82,7 @@
 
 | 文档 | 用途 |
 |---|---|
-| [RELEASE_NOTES_1_18_0.md](RELEASE_NOTES_1_18_0.md) | 当前版本（ICE link-local 过滤、适配层流事件修复、Zego 质量事件） |
+| [RELEASE_NOTES_1_18_1.md](RELEASE_NOTES_1_18_1.md) | 当前版本（WHEP 冷启动 15 s 定位补丁、诊断脚本） |\n| [RELEASE_NOTES_1_18_0.md](RELEASE_NOTES_1_18_0.md) | v1.18.0（ICE link-local 过滤、适配层流事件修复、Zego 质量事件） |
 | [RELEASE_NOTES_1_17_0.md](RELEASE_NOTES_1_17_0.md) | v1.17.0（Agora/Zego 适配层真实浏览器 E2E、内嵌同源资源、WHEP 超时修正） |
 | [RELEASE_NOTES_1_16_0.md](RELEASE_NOTES_1_16_0.md) | v1.16.0（自适应 out 上限、对象池、30K 410 MB、独立 50K 789 MB、Agora/Zego 适配层） |
 | [RELEASE_NOTES_1_15_0.md](RELEASE_NOTES_1_15_0.md) | v1.15.0（handle 1,728 B、FLV 在途 ~2.3 KB、30K 514 MB、独立 50K 1.01 GB） |

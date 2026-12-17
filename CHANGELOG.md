@@ -2,6 +2,21 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.18.1] - 2026-12-17
+
+### Docs/diagnostics patch: WHEP 15 s cold-start timeline
+- Debug timeline (RUST_LOG=info,webrtc_ice=debug): first WHEP after idle takes 15.004 s
+  (offer 18.984 → Checking 18.995 → Connected 33.988), the immediately following overlapping
+  second WHEP takes **7 ms**, and a third after ~10 s idle takes ~15 s again. This pinpoints the
+  15 s as a cold-start/first-connection ICE issue (not gather and not all connections); link-local
+  filtering in v1.18.0 only removed the fe80 warnings.
+- Next step: WHEP warm-up connection / first candidate-pair & port selection analysis; adapters
+  keep the 30 s signaling timeout (E2E errors:[]).
+- Tools: dapter_browser_e2e_kiri.sh sets M7S_WEBRTC_PUBLIC_IP to the WSL eth0 IPv4 and accepts
+  M7S_E2E_RUST_LOG; cdp_adapter_e2e.mjs prints raw WHEP nswerCandidates.
+- No Rust code change; suite 376 passed; Node adapters 40 assertions; docs updated
+  (RELEASE_NOTES_1_18_1.md, DELIVERY_1_18_1.md, OPTIMIZATION_1_18_0, ADAPTERS.md, WEBRTC.md).
+
 ## [1.18.0] - 2026-12-17
 
 ### WebRTC ICE link-local filter + adapter events/quality

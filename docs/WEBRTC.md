@@ -350,3 +350,7 @@ WHEP/WHIP skip IPv4/IPv6 link-local interfaces during ICE gathering to avoid web
 "could not listen udp fe80:: ... invalid port number" warnings; set `M7S_WEBRTC_IPV6=1` to keep every address.
 On a multi-interface WSL host the first WHEP answer still takes ~15 s because Pion ICE
 `checking -> connected` retries; adapters use a 30 s signaling timeout.
+
+Debug timeline (v1.18): the first WHEP per cold/idle period takes ~15 s while an
+overlapping second connection completes in ~7 ms, so it is a cold-start/first-connection
+issue; a WHEP warm-up connection or first-candidate-pair analysis is the next step.

@@ -118,6 +118,8 @@ node web/adapters/test/adapters.test.cjs
   但 **15 s 仍未下降**——日志显示 `checking → connected` 本身耗时 15 s（ICE 连通/重试），
   不是 gather 阻塞；适配层 WHEP/WHIP 信令超时保持 **30 s**、`waitConnected` 默认 **15 s**；
   生产环境建议单栈 IPv4/配置 `public_ip`、`port_range`，并继续分析 Pion ICE check 候选对；
+  调试时间线发现：同一页面第一个 WHEP 15.0 s、紧接的第二个仅 **7 ms**、空闲后第三个再 15 s——
+  属冷启动首个连接；可考虑服务端 WHEP 预热；
 - Chromium 必须加 `--disable-features=WebRtcHideLocalIpsWithMdns`（与 `docs/WEBRTC.md` 一致），
   否则 mDNS `.local` 候选会导致 WHEP 失败；
 - v1.18 修复 `listStreams` 解析：真实 `/api/streams` 响应是 `{code:0,data:{streams:[...]}}`，
