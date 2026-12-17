@@ -2,6 +2,25 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.15.0] - 2026-12-17
+
+### Connection future shrink (handle 4,872 → 1,728 B)
+- http::handle: request-head scratch buffer [0u8; 4096] → [0u8; 1024] and prefix Vec
+  capacity 4096 → 512; head loop/replay/auth fast path unchanged. Measured http::handle future
+  **4,872 → 1,728 B (-64.5%)**; ordinary HTTP-FLV in-flight state handle + boxed serve
+  ~5.5 → **~2.3 KB** (original ~79.3 KB, -97.1%); http_flv::serve stays 592 B,
+  serve_ws 680 B.
+- Re-tested v1.15: 30K viewers 30,000/30,000, peak RSS **514 MB** (v1.14 517 MB), max 15.58 s,
+  CPU 4,351 ticks, 0 errors — connection futures are no longer the dominant 30K peak source;
+  independent Windows 50K **50,000/50,000**, 0 errors, peak RSS **1.01 GB**
+  (v1.14 1.06 GB, v1.13 1.09 GB), max 11.5–13.4 s.
+- Documented Windows dynamic-port-range activation delay (~30–60 s): an immediate first run after
+  restoring 55,000 ports behaved like the old 16K pool (17,267 connections); after ~2 min the
+  retry reached 50K full.
+- Full suite 376 passed; WaitQueue/auth/tenant/WS tests remain green; v1.12–v1.14 data-plane
+  benchmarks remain applicable. Docs: docs/OPTIMIZATION_1_15_0_2026-12-17.md,
+  docs/RELEASE_NOTES_1_15_0.md, docs/DELIVERY_1_15_0.md.
+
 ## [1.14.0] - 2026-12-17
 
 ### Auth/WS-FLV fast path + RTMP WaitQueue audit

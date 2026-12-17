@@ -950,8 +950,11 @@ async fn handle<S>(mut socket: S, state: AppState) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let mut prefix: Vec<u8> = Vec::with_capacity(4096);
-    let mut chunk = [0u8; 4096];
+    // Request heads are typically <1 KB: keep both the heap buffer and the
+    // stack scratch small so the connection future stays compact (4 KB scratch
+    // previously contributed ~4 KB to every in-flight handler future).
+    let mut prefix: Vec<u8> = Vec::with_capacity(512);
+    let mut chunk = [0u8; 1024];
     while prefix.len() < 16 * 1024 {
         let n = socket.read(&mut chunk).await?;
         if n == 0 {
