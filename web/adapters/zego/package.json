@@ -1,0 +1,10 @@
+{
+  "name": "@monibuca/adapter-zego",
+  "version": "1.15.0",
+  "description": "ZegoExpressEngine-compatible browser facade over Monibuca WHIP/WHEP + room WebSocket",
+  "main": "index.js",
+  "license": "MIT",
+  "peerDependencies": {
+    "@monibuca/sdk": ">=1.1.0"
+  }
+}

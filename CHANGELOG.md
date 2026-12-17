@@ -2,6 +2,34 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.16.0] - 2026-12-17
+
+### Adaptive slow-viewer bound + out buffer pool (30K root cause)
+- Fixed-cap experiments on v1.15: 256 KB → 514 MB peak, 32 KB → 506 MB, 16 KB → **360–371 MB**
+  (30K full, 0 read errors, mid-run ~28.9K subscribers) but 16 KB degraded high-bitrate 4,000-viewer
+  fan-out from 7.85 GB to 1.39 GB. Root cause of the 30K peak is the per-viewer live out queue
+  (16–32 KB during the 15 s connection storm), not connection futures or pending backlog.
+- src/http_flv.rs: per-hub bitrate EMA (batch bytes/dt, α=0.5) → cap = clamp(rate*3, 16 KiB, 256 KiB);
+  M7S_FLV_HUB_MAX_BUFFER still overrides with a fixed cap. Added hub-local ree_out object pool
+  (≤8 Vec buffers, capacity ≤64 KB) reused by later joiners.
+- Results: 30K viewers peak RSS 514 → **410 MB (-20.3%)**, 30,000/30,000, 0 errors;
+  independent Windows 50K peak RSS 1.01 GB → **789 MB (-22.3%)**, 50,000/50,000, 0 errors;
+  4,000-viewer fan-out held **3.14 Gbps** (RSS 144 MB); 1K/2K fan-out 781 Mbps / 1.61 Gbps.
+- Windows dynamic port-range activation took ~1–2 min (a 90 s run reached 30,828/50K; retry full 50K).
+
+### Agora / Zego browser adapters + difference assessment
+- Added web/adapters/: dapter_common.js (WHEP/WHIP signaling, ICE, /api/streams polling),
+  zego/ (@monibuca/adapter-zego, ZegoExpressEngine facade) and gora/ (@monibuca/adapter-agora,
+  AgoraRTC facade), with room WebSocket events, local/remote tracks, devices, broadcast, destroy/leave.
+  
+ode web/adapters/test/adapters.test.cjs → **38 assertions passed** (mock WebRTC/WebSocket/fetch).
+  Real browser/camera E2E not run; quality telemetry/error-code granularity/Web Audio volume are
+  documented gaps (docs/ADAPTERS.md).
+- Independent IDR list evaluated and not added (allocation-free 256-slot scan already sufficient);
+  automatic Opus→AAC not implemented (needs Opus/AAC codec deps and a transcoding pipeline) — documented.
+- Full suite 376 passed; docs: OPTIMIZATION_1_16_0_2026-12-17.md, ADAPTERS.md,
+  RELEASE_NOTES_1_16_0.md, DELIVERY_1_16_0.md; README/CHANGELOG/docs index updated.
+
 ## [1.15.0] - 2026-12-17
 
 ### Connection future shrink (handle 4,872 → 1,728 B)

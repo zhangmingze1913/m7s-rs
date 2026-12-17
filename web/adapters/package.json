@@ -1,0 +1,10 @@
+{
+  "name": "@monibuca/web-adapters",
+  "version": "1.15.0",
+  "private": true,
+  "description": "Monibuca-compatible Agora/Zego browser adapters for m7s-rs",
+  "scripts": {
+    "test": "node test/adapters.test.cjs"
+  },
+  "license": "MIT"
+}

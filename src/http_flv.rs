@@ -553,28 +553,46 @@ struct PendingChunk {
 
 /// Remove viewer `i` from a hub: abort its optional read task, drop both
 /// socket halves and release its subscriber/session registration.
-fn remove_hub_client(clients: &mut Vec<HubClient>, i: usize, stream: &crate::stream::Stream) {
+fn remove_hub_client(
+    clients: &mut Vec<HubClient>,
+    i: usize,
+    stream: &crate::stream::Stream,
+    free_out: &mut Vec<Vec<u8>>,
+) {
     if let Some(c) = clients.get_mut(i) {
         if let Some(abort) = c.abort.take() {
             abort.abort();
         }
     }
-    let c = clients.swap_remove(i);
+    let mut c = clients.swap_remove(i);
+    // Object pool: keep a small number of drained slow-client buffers for reuse
+    // by later joiners (bounded size/count so the pool cannot retain large RAM).
+    if c.out.capacity() > 0 && c.out.capacity() <= 64 * 1024 && free_out.len() < 8 {
+        c.out.clear();
+        free_out.push(std::mem::take(&mut c.out));
+    }
     stream.leave();
     stream.unregister_session(c.session);
 }
 
-fn hub_max_buffer() -> usize {
-    static MAX: OnceLock<usize> = OnceLock::new();
+/// Optional fixed cap via `M7S_FLV_HUB_MAX_BUFFER` (tests/tuning). When unset,
+/// each hub adapts its bound to the measured stream bitrate.
+fn hub_max_buffer_override() -> Option<usize> {
+    static MAX: OnceLock<Option<usize>> = OnceLock::new();
     *MAX.get_or_init(|| {
-        // 256 KiB bounds slow-viewer memory; Monibuca-style bounded queues
-        // prefer dropping a stalled viewer over unbounded buffering.
         std::env::var("M7S_FLV_HUB_MAX_BUFFER")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(256 * 1024)
-            .max(16 * 1024)
+            .map(|v: usize| v.max(16 * 1024))
     })
+}
+
+/// Adaptive slow-viewer bound: ~3 s of measured stream bitrate, clamped to
+/// [16 KiB, 256 KiB]. Low-bitrate 30K-viewer storms get a 16 KiB queue instead
+/// of 256 KiB (which let per-client Vecs grow to 32 KiB each), while
+/// high-bitrate fan-out keeps up to 256 KiB for jitter absorption.
+fn adaptive_hub_max_buffer(rate_bps: f64) -> usize {
+    ((rate_bps * 3.0) as usize).clamp(16 * 1024, 256 * 1024)
 }
 
 /// Write as much of `data` as the socket accepts without waiting.
@@ -599,7 +617,10 @@ fn write_some(w: &mut BoxWriter, data: &[u8]) -> (bool, usize) {
 /// One task per stream: non-blocking writes to every viewer, with a bounded
 /// per-client buffer. A slow viewer is dropped instead of stalling the stream.
 async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubMsg>) {
-    let max_buffer = hub_max_buffer();
+    let max_buffer_override = hub_max_buffer_override();
+    let mut rate_bps = 0.0f64;
+    let mut last_batch_at = tokio::time::Instant::now();
+    let mut free_out: Vec<Vec<u8>> = Vec::new();
     let mut reader = stream.dispatch_reader_uncounted();
     let mut clients: Vec<HubClient> = Vec::new();
     let mut batch: Vec<u8> = Vec::with_capacity(64 * 1024);
@@ -627,7 +648,13 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                         stream.add_subscriber();
                         clients.push(HubClient {
                             w,
-                            out: Vec::new(),
+                            out: free_out
+                                .pop()
+                                .map(|mut v| {
+                                    v.clear();
+                                    v
+                                })
+                                .unwrap_or_default(),
                             pending: Vec::new(),
                             read,
                             closed,
@@ -673,7 +700,7 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                             }
                         }
                         if dead {
-                            remove_hub_client(&mut clients, i, &stream);
+                            remove_hub_client(&mut clients, i, &stream, &mut free_out);
                         }
                     }
                     None => break,
@@ -725,6 +752,22 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                 if batch.is_empty() {
                     continue;
                 }
+                // Estimate stream bitrate from this wakeup batch; adapt the
+                // per-viewer slow-client bound to ~3 s of measured bitrate.
+                let now = tokio::time::Instant::now();
+                let dt = now
+                    .duration_since(last_batch_at)
+                    .as_secs_f64()
+                    .clamp(0.005, 5.0);
+                last_batch_at = now;
+                let inst = batch.len() as f64 / dt;
+                rate_bps = if rate_bps == 0.0 {
+                    inst
+                } else {
+                    rate_bps * 0.5 + inst * 0.5
+                };
+                let max_buffer = max_buffer_override
+                    .unwrap_or_else(|| adaptive_hub_max_buffer(rate_bps));
                 // New backlog content: drop cached snapshots; pending viewers
                 // already hold their own Arc references.
                 key_snap = None;
@@ -807,7 +850,7 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                         }
                     }
                     if dead {
-                        remove_hub_client(&mut clients, i, &stream);
+                        remove_hub_client(&mut clients, i, &stream, &mut free_out);
                     } else {
                         i += 1;
                     }
@@ -848,7 +891,7 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                         }
                     }
                     if dead {
-                        remove_hub_client(&mut clients, i, &stream);
+                        remove_hub_client(&mut clients, i, &stream, &mut free_out);
                     } else {
                         i += 1;
                     }

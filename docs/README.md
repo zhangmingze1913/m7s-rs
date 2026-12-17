@@ -30,6 +30,8 @@
 | [OPTIMIZATION_1_13_0_2026-12-17.md](OPTIMIZATION_1_13_0_2026-12-17.md) | 独立 Windows 压测机 50K 全量、混合 100K 尝试、HLS WaitQueue 超时 404 收口 |
 | [OPTIMIZATION_1_14_0_2026-12-17.md](OPTIMIZATION_1_14_0_2026-12-17.md) | 认证/WS-FLV 快速路径、RTMP WaitQueue 核对、376 项测试与复测 |
 | [OPTIMIZATION_1_15_0_2026-12-17.md](OPTIMIZATION_1_15_0_2026-12-17.md) | 连接 future 再瘦身（handle 4,872→1,728 B、FLV 在途 ~2.3 KB）、30K 514 MB、独立 50K 1.01 GB |
+| [OPTIMIZATION_1_16_0_2026-12-17.md](OPTIMIZATION_1_16_0_2026-12-17.md) | 30K 峰值根因（live out 队列）、自适应慢观众上限 16–256 KB、out 对象池、Agora/Zego 客户端适配层 |
+| [ADAPTERS.md](ADAPTERS.md) | Agora/Zego 浏览器适配包（`web/adapters/`）API、协议映射、测试与边界 |
 | [SOAK24_KIRI_2026-12-13.md](SOAK24_KIRI_2026-12-13.md) | 24 h soak 最终报告 |
 | [REAL_STREAM_E2E_2026-12-14.md](REAL_STREAM_E2E_2026-12-14.md) | 真实 H.264/AAC HLS/RTSP/浏览器 E2E |
 | [BROWSER_E2E_2026-12-13.md](BROWSER_E2E_2026-12-13.md) | WHEP/WHIP/BatchV2/FLV/HLS 浏览器回归 |
@@ -49,7 +51,7 @@
 | [TLS.md](TLS.md) | TLS/RTMPS/WSS |
 | [CLIENTS.md](CLIENTS.md) | 客户端/推拉流示例 |
 | [RELEASE_PROCESS.md](RELEASE_PROCESS.md) | 发布流程与门禁 |
-| [DELIVERY_1_15_0.md](DELIVERY_1_15_0.md)、[DELIVERY_1_14_0.md](DELIVERY_1_14_0.md)、[DELIVERY_1_13_0.md](DELIVERY_1_13_0.md)、[DELIVERY_1_7_0.md](DELIVERY_1_7_0.md) | v1.15.0 连接 future 再瘦身、v1.14.0 认证/WS 快速路径、v1.13.0 独立 50K 与完整基线 |
+| [DELIVERY_1_16_0.md](DELIVERY_1_16_0.md)、[DELIVERY_1_15_0.md](DELIVERY_1_15_0.md)、[DELIVERY_1_14_0.md](DELIVERY_1_14_0.md)、[DELIVERY_1_7_0.md](DELIVERY_1_7_0.md) | v1.16.0 自适应上限/out 对象池/适配层、v1.15.0 future 瘦身、v1.14.0 认证快速路径与完整基线 |
 
 ## 4. API 与鉴权
 
@@ -78,7 +80,8 @@
 
 | 文档 | 用途 |
 |---|---|
-| [RELEASE_NOTES_1_15_0.md](RELEASE_NOTES_1_15_0.md) | 当前版本（handle 1,728 B、FLV 在途 ~2.3 KB、30K 514 MB、独立 50K 1.01 GB） |
+| [RELEASE_NOTES_1_16_0.md](RELEASE_NOTES_1_16_0.md) | 当前版本（自适应 out 上限、对象池、30K 410 MB、独立 50K 789 MB、Agora/Zego 适配层） |
+| [RELEASE_NOTES_1_15_0.md](RELEASE_NOTES_1_15_0.md) | v1.15.0（handle 1,728 B、FLV 在途 ~2.3 KB、30K 514 MB、独立 50K 1.01 GB） |
 | [RELEASE_NOTES_1_14_0.md](RELEASE_NOTES_1_14_0.md) | v1.14.0（认证/WS-FLV 快速路径、RTMP WaitQueue 核对、376 测试） |
 | [RELEASE_NOTES_1_13_0.md](RELEASE_NOTES_1_13_0.md) | v1.13.0（独立 Windows 50K 全量、混合 100K、HLS 404 收口） |
 | [RELEASE_NOTES_1_12_0.md](RELEASE_NOTES_1_12_0.md) | v1.12.0（serve future 592 B、HLS WaitQueue、8 目标 100K 验证） |

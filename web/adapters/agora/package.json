@@ -1,0 +1,10 @@
+{
+  "name": "@monibuca/adapter-agora",
+  "version": "1.15.0",
+  "description": "AgoraRTC-compatible browser facade over Monibuca WHIP/WHEP + room WebSocket",
+  "main": "index.js",
+  "license": "MIT",
+  "peerDependencies": {
+    "@monibuca/sdk": ">=1.1.0"
+  }
+}

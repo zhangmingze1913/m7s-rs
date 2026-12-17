@@ -3,9 +3,9 @@
 **Rust 流媒体服务器引擎**：RTMP / RTSP / HTTP-FLV / HLS / WebRTC / SRT / GB28181 / WebTransport，
 内置零拷贝 RingBuffer、分片 Dispatcher、Origin/Edge QUIC 集群、录制、截图、转码、房间与 Web SDK。
 
-> **版本：v1.15.0（2026-12-17）**
+> **版本：v1.16.0（2026-12-17）**
 > 24 h soak（100 推 + 1,000 拉）通过；与 Monibuca v6.0.0 beta 同机对标 CPU/RSS 均显著更低；
-> 376 项全量测试通过；release gate READY。详见 [最新优化与复测](docs/OPTIMIZATION_1_15_0_2026-12-17.md)。
+> 376 项全量测试通过；release gate READY。详见 [最新优化与复测](docs/OPTIMIZATION_1_16_0_2026-12-17.md)。
 
 ## 与 Monibuca 的关系
 
@@ -20,15 +20,16 @@ Monibuca v6 为闭源商业产品，其源码/官方 Admin 前端不在本仓库
 
 - **8+ 协议**：RTMP/RTMPS、RTSP（TCP/UDP/组播/backchannel）、HTTP-FLV/WS-FLV、
   HLS（TS/fMP4/LL-HLS/AES/ABR/DVR）、WebRTC（WHIP/WHEP/BatchV2）、SRT、GB28181、WebTransport；
-- **高性能数据面**：HTTP-FLV/WS-FLV 连接快速路径（含 token/JWT/租户/WS；`handle` future 77 KB→**1.7 KB**、`serve` 9.3 KB→**592 B**、普通 FLV 在途 **~2.3 KB**）+ SPMC RingBuffer + `Arc` 零拷贝 + 每流 hub 批量写 + 共享 backlog 快照
+- **高性能数据面**：HTTP-FLV/WS-FLV 连接快速路径（`handle` future 77 KB→**1.7 KB**、`serve` 9.3 KB→**592 B**、普通 FLV 在途 **~2.3 KB**）+ SPMC RingBuffer + `Arc` 零拷贝 + 每流 hub 批量写 + 共享 backlog 快照 + **按码率自适应慢观众上限（16–256 KB）与 out 缓冲对象池**；
   （借鉴 Monibuca RingBuffer/Dispatcher 零拷贝原则）+ 无每观众读任务（hub `poll_read` 检测断连）
-  + 256 KB 背压 + 分片 Dispatcher（`dispatcher_workers=0` 自动）；
-- **高并发**：HTTP-FLV **30,000 观众全量成功**（峰值 RSS **514 MB**）、
-  **50,000 观众全量成功**（含 **独立 Windows 压测机 → Kiri 服务端 50,000/50,000**，0 错误）；
+  + 自适应慢观众上限（16–256 KB，按码率）+ 分片 Dispatcher（`dispatcher_workers=0` 自动）；
+- **高并发**：HTTP-FLV **30,000 观众全量成功**（峰值 RSS **410 MB**）、
+  **50,000 观众全量成功**（含 **独立 Windows 压测机 → Kiri 服务端 50,000/50,000、峰值 789 MB**，0 错误）；
   80K/100K 尝试约 **64–65K 连接**（本机共置天花板、服务端 0 错误）；
   4,000 观众高码率扇出 **3.12 Gbps**；1,000 流 + 1,000 观众；24 h soak 1,000 观众稳定；
 - **WaitQueue**：`[server] wait_timeout` 支持订阅先于发布（HTTP-FLV / WS-FLV / HLS `.m3u8`；
   HLS 等待超时后返回 404；默认 0 保持旧行为）；
+- **Agora/Zego 兼容**：`web/adapters/` 浏览器适配包（房间 WS + WHIP/WHEP + 本地/远端 Track/设备/事件；Node 测试 38 assertions）；
 - **完整 API**：v5/Apifox 125 路由 + v6 REST（streams/proxies/tasks/system/plugins/aliases/secret）
   + `/config/` 配置框架 + RTP/PS + 内置 stress API；
 - **可运维**：`/metrics`、告警、事件 SSE、RBAC/审计、JWT/API token/签名 URL、
@@ -36,7 +37,7 @@ Monibuca v6 为闭源商业产品，其源码/官方 Admin 前端不在本仓库
 
 ## 性能对标（Kiri 4 vCPU，同机同压测工具，各 3 轮中位）
 
-| 场景 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs v1.15.0 | 对比 |
+| 场景 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs v1.16.0 | 对比 |
 |---|---|---|---|
 | 100 推 + 100 拉（20 s） | CPU 984 ticks、RSS 峰值 444 MB、100/100 | CPU **291** ticks、RSS **142 MB**、100/100 | CPU 3.38× 低、RSS 3.12× 低 |
 | 1,000 观众（100 推 30 s + 拉 12 s） | CPU 3724 ticks、RSS 峰值 544 MB、1000/1000 | CPU **802** ticks、RSS **143 MB**、1000/1000 | CPU 4.64× 低、RSS 3.81× 低 |
@@ -44,8 +45,8 @@ Monibuca v6 为闭源商业产品，其源码/官方 Admin 前端不在本仓库
 
 说明：v6 为官网 beta 默认配置（30 插件，未调优）；m7s-rs 为仓库默认配置（GB/ONVIF/录制关闭，
 其余协议开启）。这是默认开箱对照，不是引擎极限对比。最新优化评估/全场景复测见
-[OPTIMIZATION_1_15_0_2026-12-17.md](docs/OPTIMIZATION_1_15_0_2026-12-17.md)、
-[OPTIMIZATION_1_14_0_2026-12-17.md](docs/OPTIMIZATION_1_14_0_2026-12-17.md)；
+[OPTIMIZATION_1_16_0_2026-12-17.md](docs/OPTIMIZATION_1_16_0_2026-12-17.md)、
+[OPTIMIZATION_1_15_0_2026-12-17.md](docs/OPTIMIZATION_1_15_0_2026-12-17.md)；适配层见 [ADAPTERS.md](docs/ADAPTERS.md)；
 极限测试见 [EXTREME_1_7_4_2026-12-16.md](docs/EXTREME_1_7_4_2026-12-16.md)；
 全链路见 [FULLCHAIN_1_7_3_2026-12-16.md](docs/FULLCHAIN_1_7_3_2026-12-16.md)。
 
@@ -214,27 +215,29 @@ publish_key = ""
 | 10 分钟全链路 soak（v1.10.0） | 20 次采样全部 ok；RSS 峰值 **147.7 MB**、结束 145.0 MB、fd 1120、CPU 27,694 ticks、0 错误 | [OPTIMIZATION_1_10_0_2026-12-16.md](docs/OPTIMIZATION_1_10_0_2026-12-16.md) |
 | 10 分钟全链路 soak（v1.11.0） | 20 次采样全部 ok；RSS 峰值 **148.1 MB**、结束 145.3 MB、fd 1120、CPU 25,988 ticks、0 错误 | [OPTIMIZATION_1_11_0_2026-12-17.md](docs/OPTIMIZATION_1_11_0_2026-12-17.md) |
 | 10 分钟全链路 soak（v1.12.0） | 20 次采样全部 ok；RSS 峰值 **147.0 MB**、结束 144.5 MB、fd 1120、CPU 27,936 ticks、0 错误 | [OPTIMIZATION_1_12_0_2026-12-17.md](docs/OPTIMIZATION_1_12_0_2026-12-17.md) |
-| 极限观众（v1.15.0） | **30,000/30,000**（峰值 RSS **514 MB**、max 15.58 s、CPU 4351）；**独立 Windows 压测机 50,000/50,000**（0 错误、峰值 RSS 1.01 GB、max 11.5–13.4 s）；**100K 尝试**共置约 64–65K 连接（~65K 本机天花板） | [OPTIMIZATION_1_15_0_2026-12-17.md](docs/OPTIMIZATION_1_15_0_2026-12-17.md) |
+| 极限观众（v1.16.0） | **30,000/30,000**（峰值 RSS **410 MB**、max 19.67 s、CPU 4370）；**独立 Windows 压测机 50,000/50,000**（0 错误、峰值 RSS **789 MB**、max 11.3–12.5 s）；**100K 尝试**共置约 64–65K 连接（~65K 本机天花板） | [OPTIMIZATION_1_16_0_2026-12-17.md](docs/OPTIMIZATION_1_16_0_2026-12-17.md) |
 | 极限扇出/流数 | 100 推 + 4,000 观众：**3.12 Gbps**、0 错误、RSS 148 MB；1,000 流 + 1,000 观众：0 错误、RSS 91 MB、fd 1,020 | [OPTIMIZATION_1_12_0_2026-12-17.md](docs/OPTIMIZATION_1_12_0_2026-12-17.md) |
 | WaitQueue 订阅先于发布 | FLV：200/545,001 B、缺失流 404@15.01 s；HLS `.m3u8`：200 `#EXTM3U`@4.77 s、缺失流 **404@15.05 s**；RTMP 播放天然创建/等待流；单测 376 全过 | [OPTIMIZATION_1_14_0_2026-12-17.md](docs/OPTIMIZATION_1_14_0_2026-12-17.md) |
 | 认证/WS-FLV 快速路径 | `resolve_auth` 共享；token/JWT/租户/WS 观众走 `handle`**1,728 B** + `serve`592 B/`serve_ws`680 B（在途 ~2.3 KB，原始 79.3 KB → -97%）；租户 403/429、签名行为不变 | [OPTIMIZATION_1_15_0_2026-12-17.md](docs/OPTIMIZATION_1_15_0_2026-12-17.md) |
+| Agora/Zego 适配层 | `web/adapters/`：房间 WS + `/api/streams` 事件 + WHIP/WHEP + Track/设备/广播；Node mock 测试 **38 assertions**；真实摄像头浏览器 E2E 未做 | [ADAPTERS.md](docs/ADAPTERS.md) |
 | FLV late-joiner 解码 | 真实 H.264/AAC 推流后加入：`frame=150` / `frame=125`；服务端 0 错误 | `tools/flv_latejoin_check_kiri.sh` |
 | 真实 H.264/AAC E2E | HLS/RTSP 解码、hls.js 320×240 实际播放、WHEP/WHIP/BatchV2/FLV | [REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md) |
 | 浏览器 E2E | WHEP/WHIP/BatchV2/FLV/HLS（含 soak 负载） | [BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md) |
 | 协议/故障/半真实 | SRT/HLS/RTSP、故障注入、GB28181 边界、许可证审计 | [docs/README.md](docs/README.md) |
 | v6 WHIP/WHEP 8180 E2E | ffmpeg WHIP 建流成功；Chromium WHEP 连接成功（142,893 B / 256 包） | [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) |
-| 全量测试 | **376 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_15_0.md](docs/DELIVERY_1_15_0.md)、[DELIVERY_1_14_0.md](docs/DELIVERY_1_14_0.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
+| 全量测试 | **376 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_16_0.md](docs/DELIVERY_1_16_0.md)、[DELIVERY_1_15_0.md](docs/DELIVERY_1_15_0.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
 
 ## 已知限制
 
 - `tcpdump` 为唯一 501 接口；
-- 未实现 JT1078、官方 Admin/三级上报运营大盘；Agora/Zego 兼容是官网客户端 npm 适配层
-  （`@monibuca/adapter-*` → WHIP/WHEP/RoomService），本仓库服务端提供 WHIP/WHEP/房间基础，
-  未发布 npm 适配包（不是服务端 `/zego/api` 路由）；
+- 未实现 JT1078、官方 Admin/三级上报运营大盘；Agora/Zego 兼容为浏览器适配包
+  `web/adapters/`（`@monibuca/adapter-zego` / `@monibuca/adapter-agora`，房间 WS + WHIP/WHEP；
+  Node mock 测试 38 assertions），未做真实摄像头/浏览器 E2E，质量事件/细粒度错误码/Web Audio 增益未覆盖；
 - WaitQueue 覆盖 HTTP-FLV/WS-FLV/HLS `.m3u8`（HLS 缺失流等待超时后返回 404，
   `wait_timeout=0` 保持旧 200 空播放列表；HLS `.ts` 不等待）；RTMP 播放通过
   `try_get_or_create` + `play_loop` **天然支持订阅先于发布**（无超时/404）；
-  自动 Opus→AAC、独立 IDR 列表、全局对象池未实现；`wait_timeout` 默认 0；
+  自动 Opus→AAC 未实现（需编解码依赖/转码管线）；独立 IDR 列表评估后不引入（无分配扫描足够）；
+  `out` 缓冲对象池已实现（hub 局部，≤8 个/≤64 KB）；`wait_timeout` 默认 0；
 - 共置 4 vCPU 主机 80K/100K 尝试约 64–65K 连接（本机天花板）；**独立 Windows 压测机（i5-4210M 4 线程）
   已验证 50,000/50,000 全量成功**；100K 全量需 ≥2 台独立压测机（本环境仅一台 Windows 主机 + 一个 WSL）；
 - 快速路径覆盖所有 GET HTTP-FLV / WS-FLV（含 token/JWT/租户/WS）；其它路由（API/HLS 等）仍走
@@ -261,13 +264,13 @@ docs/         现行文档；历史报告归档在 docs/archive/
 
 ## 交付与文档
 
-- 交付清单：[DELIVERY_1_15_0.md](docs/DELIVERY_1_15_0.md)、[DELIVERY_1_14_0.md](docs/DELIVERY_1_14_0.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
+- 交付清单：[DELIVERY_1_16_0.md](docs/DELIVERY_1_16_0.md)、[DELIVERY_1_15_0.md](docs/DELIVERY_1_15_0.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
-- 文档索引：[docs/README.md](docs/README.md)；优化评估：[OPTIMIZATION_1_15_0_2026-12-17.md](docs/OPTIMIZATION_1_15_0_2026-12-17.md)、[OPTIMIZATION_1_14_0_2026-12-17.md](docs/OPTIMIZATION_1_14_0_2026-12-17.md)；极限压测：[EXTREME_1_7_4_2026-12-16.md](docs/EXTREME_1_7_4_2026-12-16.md)
+- 文档索引：[docs/README.md](docs/README.md)；优化评估：[OPTIMIZATION_1_16_0_2026-12-17.md](docs/OPTIMIZATION_1_16_0_2026-12-17.md)、[OPTIMIZATION_1_15_0_2026-12-17.md](docs/OPTIMIZATION_1_15_0_2026-12-17.md)；适配层：[ADAPTERS.md](docs/ADAPTERS.md)；极限压测：[EXTREME_1_7_4_2026-12-16.md](docs/EXTREME_1_7_4_2026-12-16.md)
 - 官方 v6 上手/对标：[MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)
 - 兼容矩阵：[COMPATIBILITY.md](docs/COMPATIBILITY.md)
 - 运维/FAQ/发布：[OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、[FAQ.md](docs/FAQ.md)、[RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)
-- Release Notes：[RELEASE_NOTES_1_15_0.md](docs/RELEASE_NOTES_1_15_0.md)、[RELEASE_NOTES_1_14_0.md](docs/RELEASE_NOTES_1_14_0.md)、[RELEASE_NOTES_1_13_0.md](docs/RELEASE_NOTES_1_13_0.md)（历史版本见 `docs/archive/`）
+- Release Notes：[RELEASE_NOTES_1_16_0.md](docs/RELEASE_NOTES_1_16_0.md)、[RELEASE_NOTES_1_15_0.md](docs/RELEASE_NOTES_1_15_0.md)、[RELEASE_NOTES_1_14_0.md](docs/RELEASE_NOTES_1_14_0.md)（历史版本见 `docs/archive/`）
 
 ## 开发与测试
 
@@ -276,7 +279,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --offline -- -D warnings
 cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.15.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.16.0
 ```
 
 贡献指南见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全策略见 [SECURITY.md](SECURITY.md)。
