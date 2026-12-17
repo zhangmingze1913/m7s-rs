@@ -3,7 +3,7 @@
 **Rust 流媒体服务器引擎**：RTMP / RTSP / HTTP-FLV / HLS / WebRTC / SRT / GB28181 / WebTransport，
 内置零拷贝 RingBuffer、分片 Dispatcher、Origin/Edge QUIC 集群、录制、截图、转码、房间与 Web SDK。
 
-> **版本：v1.19.0（2026-12-17）**
+> **版本：v1.19.1（2026-12-17）**
 > 24 h soak（100 推 + 1,000 拉）通过；与 Monibuca v6.0.0 beta 同机对标 CPU/RSS 均显著更低；
 > 376 项全量测试通过；release gate READY。详见 [最新优化与复测](docs/OPTIMIZATION_1_19_0_2026-12-17.md)。
 
@@ -272,13 +272,13 @@ docs/         现行文档；历史报告归档在 docs/archive/
 
 ## 交付与文档
 
-- 交付清单：[DELIVERY_1_19_0.md](docs/DELIVERY_1_19_0.md)、[DELIVERY_1_18_1.md](docs/DELIVERY_1_18_1.md)、[DELIVERY_1_18_0.md](docs/DELIVERY_1_18_0.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
+- 交付清单：[DELIVERY_1_19_1.md](docs/DELIVERY_1_19_1.md)、[DELIVERY_1_19_0.md](docs/DELIVERY_1_19_0.md)、[DELIVERY_1_18_0.md](docs/DELIVERY_1_18_0.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
-- 文档索引：[docs/README.md](docs/README.md)；优化评估：[OPTIMIZATION_1_19_0_2026-12-17.md](docs/OPTIMIZATION_1_19_0_2026-12-17.md)、[OPTIMIZATION_1_18_0_2026-12-17.md](docs/OPTIMIZATION_1_18_0_2026-12-17.md)、[OPTIMIZATION_1_17_0_2026-12-17.md](docs/OPTIMIZATION_1_17_0_2026-12-17.md)；适配层：[ADAPTERS.md](docs/ADAPTERS.md)；极限压测：[EXTREME_1_7_4_2026-12-16.md](docs/EXTREME_1_7_4_2026-12-16.md)
+- 文档索引：[docs/README.md](docs/README.md)；优化评估：[OPTIMIZATION_1_19_0_2026-12-17.md](docs/OPTIMIZATION_1_19_0_2026-12-17.md)、[OPTIMIZATION_1_18_0_2026-12-17.md](docs/OPTIMIZATION_1_18_0_2026-12-17.md)、[OPTIMIZATION_1_17_0_2026-12-17.md](docs/OPTIMIZATION_1_17_0_2026-12-17.md)；适配层：[ADAPTERS.md](docs/ADAPTERS.md)；极限压测：[EXTREME_1_7_4_2026-12-16.md](docs/EXTREME_1_7_4_2026-12-16.md)；最终对标：[FINAL_BENCHMARK_1_19_0_2026-12-17.md](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)
 - 官方 v6 上手/对标：[MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)
 - 兼容矩阵：[COMPATIBILITY.md](docs/COMPATIBILITY.md)
 - 运维/FAQ/发布：[OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、[FAQ.md](docs/FAQ.md)、[RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)
-- Release Notes：[RELEASE_NOTES_1_19_0.md](docs/RELEASE_NOTES_1_19_0.md)、[RELEASE_NOTES_1_18_1.md](docs/RELEASE_NOTES_1_18_1.md)、[RELEASE_NOTES_1_18_0.md](docs/RELEASE_NOTES_1_18_0.md)（历史版本见 `docs/archive/`）
+- Release Notes：[RELEASE_NOTES_1_19_1.md](docs/RELEASE_NOTES_1_19_1.md)、[RELEASE_NOTES_1_19_0.md](docs/RELEASE_NOTES_1_19_0.md)、[RELEASE_NOTES_1_18_1.md](docs/RELEASE_NOTES_1_18_1.md)（历史版本见 `docs/archive/`）
 
 ## 开发与测试
 
@@ -287,7 +287,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --offline -- -D warnings
 cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.19.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.19.1
 ```
 
 贡献指南见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全策略见 [SECURITY.md](SECURITY.md)。

@@ -2,6 +2,21 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.19.1] - 2026-12-17
+
+### Final full-scenario benchmark report (docs-only)
+- Re-ran all scenarios on the v1.19.0 binary: 30K viewers **30000/30000, 0 errors, 403.4 MB peak**
+  (max 17.06 s, CPU 4449, API 1.42 ms); fan-out 1K/2K/4K = 793.9 Mbps / 1.599 Gbps / **3.099 Gbps**
+  (0 errors, peak 150.4 MB); 1K streams + 1K viewers 91.9 MB / 340 ticks; fullchain 100 push + 100 pull
+  143.1 MB / 300 ticks; concurrency 1K/5K/10K all full, peak 35.8 MB; independent Windows 50K
+  **50,000/50,000, 0 errors, 787.5 MB peak**, max 12.69–13.11 s (first run ~95 s after port-range
+  change was partial 27,816/50K as documented; retry full).
+- Head-to-head v6 (3-round medians): 100 viewers m7s CPU 3.41× less (280 vs 955), RSS 3.12× less
+  (146.3 vs 457.2 MB); 1000 viewers CPU 4.67× less (799 vs 3735), RSS 3.77× less (148.5 vs 559.6 MB).
+- Added docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md, docs/RELEASE_NOTES_1_19_1.md,
+  docs/DELIVERY_1_19_1.md; README/CHANGELOG/docs index updated. No Rust code change;
+  suite 376 passed; adapters Node 40 assertions.
+
 ## [1.19.0] - 2026-12-17
 
 ### WHEP cold-start: UDP4-only candidate experiment (negative result)
