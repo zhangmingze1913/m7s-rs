@@ -74,6 +74,42 @@ pub fn apply_network_types(setting: &mut SettingEngine) {
     setting.set_network_types(types);
 }
 
+/// Default-route interface on Linux (from /proc/net/route), if any.
+fn default_route_interface() -> Option<String> {
+    let text = std::fs::read_to_string("/proc/net/route").ok()?;
+    for line in text.lines().skip(1) {
+        let mut cols = line.split_whitespace();
+        let name = cols.next()?;
+        let dest = cols.next()?;
+        if dest == "00000000" {
+            return Some(name.to_string());
+        }
+    }
+    None
+}
+
+/// Gather ICE candidates only on the default-route interface by default.
+///
+/// Multi-interface hosts (WSL with `eth0` + bridge `kiri0`/`docker0`) made
+/// Pion advertise candidates on a virtual bridge too; the browser picked the
+/// unreachable one first and only connected after the ~15 s ICE retry (WHEP;
+/// WHIP happened to be fast). `M7S_WEBRTC_INTERFACE=eth0,eth1` overrides the
+/// list; on non-Linux hosts without /proc/net/route no interface filter is set.
+pub fn apply_interface_filter(setting: &mut SettingEngine) {
+    let allow: Vec<String> = match std::env::var("M7S_WEBRTC_INTERFACE") {
+        Ok(v) if !v.trim().is_empty() => v
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        _ => default_route_interface().into_iter().collect(),
+    };
+    if allow.is_empty() {
+        return;
+    }
+    setting.set_interface_filter(Box::new(move |name: &str| allow.iter().any(|a| a == name)));
+}
+
 pub fn ice_servers(urls: &str, username: &str, credential: &str) -> Vec<RTCIceServer> {
     urls.split(',')
         .map(str::trim)

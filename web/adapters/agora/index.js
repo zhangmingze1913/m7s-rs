@@ -88,6 +88,7 @@
       this._pollTimer = null;
       this._known = new Map();
       this._remote = new Map();
+      this._warm = new Map();
       this._local = [];
       this._publisher = null;
       this._state = "DISCONNECTED";
@@ -221,12 +222,28 @@
 
     async leave() {
       this._stopPolling();
+      for (const s of this._warm.values()) { try { s.close(); } catch (_) {} }
+      this._warm.clear();
       if (this._publisher) { await this._publisher.close().catch(() => {}); this._publisher = null; }
       for (const s of this._remote.values()) s.close();
       this._remote.clear();
       if (this._ws) { try { this._ws.close(); } catch (_) {} this._ws = null; }
       this.channel = null;
       this._setState("DISCONNECTED");
+    }
+
+    /**
+     * Optional sequential warm-up: hold a hidden WHEP session so the browser's
+     * first-connection ICE cold start (~15 s in headless Chromium) happens before
+     * user playback. Subsequent subscribe() calls complete in ms.
+     */
+    async prewarm(streamID, options) {
+      const id = String(streamID);
+      if (this._warm.has(id)) return this._warm.get(id);
+      const session = await C.prewarm(this._srv, id,
+        Object.assign({ app: "live", iceServers: this.config.iceServers || [] }, options || {}));
+      this._warm.set(id, session);
+      return session;
     }
   }
 

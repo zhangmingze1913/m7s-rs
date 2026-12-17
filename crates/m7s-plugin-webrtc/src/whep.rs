@@ -203,12 +203,20 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         )?;
     }
     let mut setting = SettingEngine::default();
-    let public_ip =
-        std::env::var("M7S_WEBRTC_PUBLIC_IP").unwrap_or_else(|_| "127.0.0.1".to_string());
-    setting.set_nat_1to1_ips(vec![public_ip], RTCIceCandidateType::Host);
+    // Advertise the real local interface IPs by default. Forcing a NAT 1:1
+    // mapping (previously defaulted to 127.0.0.1 even with no public IP) made
+    // the browser try a rewritten candidate first and only connect after ~15 s
+    // (server ICE checking -> connected), while WHIP (no NAT mapping) connects
+    // immediately. Only enable the mapping when M7S_WEBRTC_PUBLIC_IP is set
+    // to a non-empty public address for real 1:1 NAT deployments.
+    let public_ip = std::env::var("M7S_WEBRTC_PUBLIC_IP").unwrap_or_default();
+    if !public_ip.is_empty() {
+        setting.set_nat_1to1_ips(vec![public_ip], RTCIceCandidateType::Host);
+    }
     crate::apply_udp_port_range(&mut setting);
     crate::apply_ip_filter(&mut setting);
     crate::apply_network_types(&mut setting);
+    crate::apply_interface_filter(&mut setting);
     if vcodec == VideoCodec::H265 {
         media.register_codec(
             RTCRtpCodecParameters {

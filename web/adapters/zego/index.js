@@ -86,6 +86,7 @@
       this._publishers = new Map();
       this._pubTimers = new Map();
       this._playTimers = new Map();
+      this._warm = new Map();
       this._localStreams = new Set();
       this._remoteStreams = new Set();
       this._destroyed = false;
@@ -189,6 +190,7 @@
 
     async logoutRoom(_roomID) {
       this._stopStreamPolling();
+      this._closeWarm();
       if (this._ws) { try { this._ws.close(); } catch (_) {} this._ws = null; }
       this.emit("roomStateChanged", { roomID: this._roomID, state: "DISCONNECTED" });
       this._roomID = null;
@@ -293,6 +295,25 @@
       return session.media;
     }
 
+    /**
+     * Optional sequential warm-up: hold a hidden WHEP session so the browser's
+     * first-connection ICE cold start (~15 s in headless Chromium) happens before
+     * user playback. Subsequent startPlayingStream calls complete in ms.
+     */
+    async prewarm(streamID, option) {
+      const id = String(streamID);
+      if (this._warm.has(id)) return this._warm.get(id);
+      const session = await C.prewarm(this._srv, id,
+        Object.assign({ app: this.options.app, iceServers: this.options.iceServers }, option || {}));
+      this._warm.set(id, session);
+      return session;
+    }
+
+    _closeWarm() {
+      for (const s of this._warm.values()) { try { s.close(); } catch (_) {} }
+      this._warm.clear();
+    }
+
     async stopPlayingStream(streamID) {
       const id = String(streamID);
       this._stopQuality(id, "play");
@@ -337,6 +358,7 @@
     async destroyEngine() {
       this._destroyed = true;
       this._stopStreamPolling();
+      this._closeWarm();
       for (const id of Array.from(this._players.keys())) await this.stopPlayingStream(id).catch(() => {});
       for (const id of Array.from(this._publishers.keys())) await this.stopPublishingStream(id).catch(() => {});
       for (const s of this._localStreams) { try { s.destroy(); } catch (_) {} }

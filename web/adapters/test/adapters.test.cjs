@@ -110,6 +110,9 @@ async function testCommon() {
   ok(s.httpBase === "http://127.0.0.1:8180", "parse httpBase");
   ok(s.wsBase === "ws://127.0.0.1:8180", "parse wsBase");
   ok(C.adaptive === undefined, "common exports only helpers");
+  const ps = await C.prewarm("ws://127.0.0.1:18180", "stream-1");
+  ok(ps.media.getTracks().length === 1, "common prewarm WHEP session");
+  ps.close();
 }
 
 async function testZego() {
@@ -134,6 +137,9 @@ async function testZego() {
   ok(events.user.length === 1 && events.user[0][1] === "ADD", "zego roomUserUpdate ADD");
   await sleep(60);
   ok(events.stream.some((e) => e[1] === "ADD" && e[2].includes("stream-1")), "zego roomStreamUpdate ADD from /api/streams");
+  const warm = await engine.prewarm("stream-1");
+  ok(warm.media.getTracks().length === 1, "zego prewarm session");
+  ok((await engine.prewarm("stream-1")) === warm, "zego prewarm reuses session");
 
   const local = await engine.createZegoStream({ camera: { audio: true, video: true } });
   ok(local.stream.getTracks().length === 2, "zego createZegoStream 2 tracks");
@@ -204,6 +210,8 @@ async function testAgora() {
   const track = await client.subscribe(remoteUser, "video");
   ok(track.kind === "video", "agora subscribe video track");
   ok(fetchCalls.some((c) => c.url.includes("/webrtc/whep?app=live&stream=remote-1")), "agora subscribe WHEP");
+  const aw = await client.prewarm("remote-1");
+  ok(aw.media.getTracks().length === 1, "agora prewarm session");
   ok(remoteUser._remoteStream && remoteUser._remoteStream.getVideoTracks().length === 1, "agora remote MediaStream attached");
   const el2 = { srcObject: null, play: async () => {} };
   await track.play(el2);

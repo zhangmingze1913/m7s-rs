@@ -14,7 +14,6 @@ sleep 1
 WSL_IP=$(ip -4 addr show dev eth0 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 | head -1)
 env M7S_HTTP_BIND=127.0.0.1:18080 M7S_RTMP_BIND=127.0.0.1:11935 M7S_RECORD_ENABLED=0 \
   M7S_RTSP_ENABLED=0 M7S_SRT_ENABLED=0 M7S_GB28181_ENABLED=0 M7S_ONVIF_ENABLED=0 \
-  M7S_WEBRTC_PUBLIC_IP="$WSL_IP" \
   RUST_LOG="${M7S_E2E_RUST_LOG:-info}" \
   "$BIN" >/root/adapter_e2e_server.log 2>&1 &
 PID=$!

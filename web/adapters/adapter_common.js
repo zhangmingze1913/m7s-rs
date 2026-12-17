@@ -193,6 +193,18 @@
     return stream;
   }
 
+  /**
+   * Sequential browser warm-up: establish (and keep) one hidden WHEP session so
+   * the browser's per-process first-connection ICE cold start (~15 s in headless
+   * Chromium) is paid before user playback. Subsequent WHEPs in the same browser
+   * complete in milliseconds. Call after room login / stream discovery, then
+   * close the returned session on logout.
+   */
+  async function prewarm(server, streamID, options) {
+    const srv = typeof server === "string" ? parseServer(server) : server;
+    return await whepPlay(srv, String(streamID), Object.assign({ connectTimeoutMs: 30000 }, options || {}));
+  }
+
   async function enumerateDevices() {
     const md = root.navigator && root.navigator.mediaDevices;
     if (!md || typeof md.enumerateDevices !== "function") return [];
@@ -206,6 +218,7 @@
     request,
     whepPlay,
     whipPublish,
+    prewarm,
     listStreams,
     mediaStreamFromTracks,
     enumerateDevices,

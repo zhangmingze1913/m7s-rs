@@ -31,7 +31,12 @@
     zg.on('roomStreamUpdate', (room, type, list) => zstreams.push({ room, type, ids: list.map((s) => s.streamID) }));
     const login = await zg.loginRoom('adapter-e2e-z', '', { userID: 'zego-browser', userName: 'Zego' });
     result.zego.login = login;
+    const tpre = performance.now();
+    await zg.prewarm('e2e');
+    result.zego.prewarmMs = Math.round(performance.now() - tpre);
+    const tplay = performance.now();
     const zmedia = await zg.startPlayingStream('e2e');
+    result.zego.playMs = Math.round(performance.now() - tplay);
     const zv = document.getElementById('zego-video');
     zv.srcObject = zmedia;
     try { await zv.play(); } catch (_) {}
@@ -76,7 +81,9 @@
     const uid = await client.join(wsBase, 'adapter-e2e-a', null, 'agora-browser');
     result.agora.uid = uid;
     const user = { uid: 'e2e' };
+    const tsub = performance.now();
     const track = await client.subscribe(user, 'video');
+    result.agora.subscribeMs = Math.round(performance.now() - tsub);
     const av = document.getElementById('agora-video');
     await track.play(av);
     try { await av.play(); } catch (_) {}

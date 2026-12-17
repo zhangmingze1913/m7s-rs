@@ -364,3 +364,9 @@ v1.19.2 experiments: even after the server has served several WHEPs, a fresh Chr
 still needs ~15 s for its first raw WHEP; two concurrent first WHEPs in a fresh browser both take
 ~15 s. So the 15 s is a browser-side (headless Chromium) per-process first-WHEP/ICE cold start;
 server-side or concurrent warm-up does not help and the adapters keep the 30 s timeout.
+
+NAT/interface defaults (v1.20): WHEP enables `set_nat_1to1_ips` only when `M7S_WEBRTC_PUBLIC_IP` is
+non-empty; otherwise it advertises real local interface IPs (previously defaulted to 127.0.0.1).
+ICE interface gathering defaults to the Linux default-route interface (from /proc/net/route;
+`M7S_WEBRTC_INTERFACE=eth0,eth1` overrides; non-Linux without default route keeps all).
+Neither change removed the ~15 s WHEP ICE checking delay; WHIP connects in 5-7 ms.

@@ -2,6 +2,26 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.20.0] - 2026-12-17
+
+### Client prewarm experiment + WHEP candidate defaults (15 s not resolved)
+- Adapters: added optional M7SAdapters.prewarm(server, streamID, options), Zego engine.prewarm
+  and Agora client.prewarm (dedup per stream; closed on logout/leave/destroy). Node tests
+  **44 assertions**. E2E page records prewarmMs/playMs/subscribeMs.
+- WHEP: set_nat_1to1_ips now only when M7S_WEBRTC_PUBLIC_IP is non-empty; default advertises
+  real interface IPs (previously defaulted to 127.0.0.1, unreachable for remote browsers).
+- Added pply_interface_filter: defaults to the Linux default-route interface from /proc/net/route
+  (Kiri: eth0); M7S_WEBRTC_INTERFACE=eth0,eth1 overrides; non-Linux without default route keeps
+  all interfaces. WHEP answer candidates drop from 4 to 2 (single eth0 port, comp1/2).
+- Results (v1.20 E2E, errors:[], Zego/Agora decode 320×240, WHIP publish ok): prewarm 15,257 ms,
+  play 15,155 ms, Agora subscribe 15,147 ms, raw WHEP 15,005 ms → **prewarm did not reduce WHEP
+  latency**. Disabling NAT default and eth0-only candidates also kept 15 s. Re-checking v1.18 logs:
+  the fast 7 ms connection was the WHIP publish, not a second WHEP; in this headless environment
+  **every WHEP connection takes ~15 s**, while WHIP connects in 5–7 ms. Next: compare WHEP vs WHIP
+  answer/forwarding paths and capture when the browser sends its first STUN Binding Request.
+- Rust suite 376 passed; docs OPTIMIZATION_1_20_0_2026-12-17.md, RELEASE_NOTES_1_20_0.md,
+  DELIVERY_1_20_0.md; ADAPTERS/WEBRTC/README/CHANGELOG/docs index updated.
+
 ## [1.19.2] - 2026-12-17
 
 ### WHEP 15 s cold start localized to the browser side (diagnostics only)

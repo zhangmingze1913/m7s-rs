@@ -143,6 +143,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     crate::apply_udp_port_range(&mut setting);
     crate::apply_ip_filter(&mut setting);
     crate::apply_network_types(&mut setting);
+    crate::apply_interface_filter(&mut setting);
     let api = APIBuilder::new()
         .with_media_engine(media)
         .with_interceptor_registry(crate::registry(&key))
