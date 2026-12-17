@@ -354,3 +354,8 @@ On a multi-interface WSL host the first WHEP answer still takes ~15 s because Pi
 Debug timeline (v1.18): the first WHEP per cold/idle period takes ~15 s while an
 overlapping second connection completes in ~7 ms, so it is a cold-start/first-connection
 issue; a WHEP warm-up connection or first-candidate-pair analysis is the next step.
+
+Udp4-only default (v1.19): ICE gathering is restricted to UDP4 by default; set
+`M7S_WEBRTC_IPV6=1` to add UDP6 (required for IPv6-only deployments). The experiment did
+not remove the 15 s cold-start delay (answer still had two UDP ports; see
+`OPTIMIZATION_1_19_0_2026-12-17.md`).

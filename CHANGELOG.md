@@ -2,6 +2,20 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.19.0] - 2026-12-17
+
+### WHEP cold-start: UDP4-only candidate experiment (negative result)
+- crates/m7s-plugin-webrtc: added pply_network_types (default [NetworkType::Udp4];
+  M7S_WEBRTC_IPV6=1 adds Udp6) and applied it in whep.rs/whip.rs.
+- Hypothesis: dual-stack UDP socket produced an unreachable IPv4-mapped candidate causing the
+  15 s retry. Result: browser E2E still passes (errors:[], Zego 320×240 + WHIP publish, Agora
+  subscribe/play 320×240, events populated) but RAW_WHEP ms=15004 and the answer still carries
+  4 host candidates over 2 UDP ports (9064/9076) — **hypothesis not confirmed, 15 s not reduced**.
+- Cold start remains the next target: warm-up WHEP connection experiment + two-port origin /
+  first candidate-pair analysis. M7S_WEBRTC_IPV6=1 restores Udp6 (required for IPv6-only).
+- Node adapters 40 assertions; Rust suite 376 passed; docs:
+  OPTIMIZATION_1_19_0_2026-12-17.md, RELEASE_NOTES_1_19_0.md, DELIVERY_1_19_0.md.
+
 ## [1.18.1] - 2026-12-17
 
 ### Docs/diagnostics patch: WHEP 15 s cold-start timeline

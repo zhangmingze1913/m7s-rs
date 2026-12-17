@@ -5,6 +5,7 @@ pub mod whep;
 pub mod whip;
 
 use webrtc::api::setting_engine::SettingEngine;
+use webrtc::ice::network_type::NetworkType;
 use webrtc::ice::udp_network::{EphemeralUDP, UDPNetwork};
 use webrtc::ice_transport::ice_server::RTCIceServer;
 use webrtc::peer_connection::configuration::RTCConfiguration;
@@ -57,6 +58,20 @@ pub fn apply_ip_filter(setting: &mut SettingEngine) {
         std::net::IpAddr::V6(v6) => !v6.is_unicast_link_local(),
         std::net::IpAddr::V4(v4) => !v4.is_link_local(),
     }));
+}
+
+/// Restrict ICE gathering to IPv4 UDP by default.
+///
+/// Without this, webrtc-rs also opens an IPv6/dual-stack UDP socket; with
+/// `set_nat_1to1_ips` its candidate is rewritten to the IPv4 public IP with a
+/// port that is not reachable over IPv4, so the browser tries it first and
+/// retries after ~15 s. `M7S_WEBRTC_IPV6=1` keeps UDP6 as well.
+pub fn apply_network_types(setting: &mut SettingEngine) {
+    let mut types = vec![NetworkType::Udp4];
+    if std::env::var("M7S_WEBRTC_IPV6").ok().as_deref() == Some("1") {
+        types.push(NetworkType::Udp6);
+    }
+    setting.set_network_types(types);
 }
 
 pub fn ice_servers(urls: &str, username: &str, credential: &str) -> Vec<RTCIceServer> {
