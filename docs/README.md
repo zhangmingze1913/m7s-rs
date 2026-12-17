@@ -28,6 +28,7 @@
 | [OPTIMIZATION_1_11_0_2026-12-17.md](OPTIMIZATION_1_11_0_2026-12-17.md) | 连接期 future 实测与瘦身（handle 79 KB→4.9 KB）、30K RSS 535 MB、10K RSS 40 MB 与全场景复测 |
 | [OPTIMIZATION_1_12_0_2026-12-17.md](OPTIMIZATION_1_12_0_2026-12-17.md) | Web SDK 适配层辨析、serve future 592 B、HLS WaitQueue、8 目标×12.5K 100K 验证与全场景复测 |
 | [OPTIMIZATION_1_13_0_2026-12-17.md](OPTIMIZATION_1_13_0_2026-12-17.md) | 独立 Windows 压测机 50K 全量、混合 100K 尝试、HLS WaitQueue 超时 404 收口 |
+| [OPTIMIZATION_1_14_0_2026-12-17.md](OPTIMIZATION_1_14_0_2026-12-17.md) | 认证/WS-FLV 快速路径、RTMP WaitQueue 核对、376 项测试与复测 |
 | [SOAK24_KIRI_2026-12-13.md](SOAK24_KIRI_2026-12-13.md) | 24 h soak 最终报告 |
 | [REAL_STREAM_E2E_2026-12-14.md](REAL_STREAM_E2E_2026-12-14.md) | 真实 H.264/AAC HLS/RTSP/浏览器 E2E |
 | [BROWSER_E2E_2026-12-13.md](BROWSER_E2E_2026-12-13.md) | WHEP/WHIP/BatchV2/FLV/HLS 浏览器回归 |
@@ -47,7 +48,7 @@
 | [TLS.md](TLS.md) | TLS/RTMPS/WSS |
 | [CLIENTS.md](CLIENTS.md) | 客户端/推拉流示例 |
 | [RELEASE_PROCESS.md](RELEASE_PROCESS.md) | 发布流程与门禁 |
-| [DELIVERY_1_13_0.md](DELIVERY_1_13_0.md)、[DELIVERY_1_12_0.md](DELIVERY_1_12_0.md)、[DELIVERY_1_11_0.md](DELIVERY_1_11_0.md)、[DELIVERY_1_7_0.md](DELIVERY_1_7_0.md) | v1.13.0 独立压测机 50K/HLS 404、v1.12.0 serve future、v1.11.0 连接期瘦身与完整基线 |
+| [DELIVERY_1_14_0.md](DELIVERY_1_14_0.md)、[DELIVERY_1_13_0.md](DELIVERY_1_13_0.md)、[DELIVERY_1_12_0.md](DELIVERY_1_12_0.md)、[DELIVERY_1_7_0.md](DELIVERY_1_7_0.md) | v1.14.0 认证/WS 快速路径、v1.13.0 独立 50K/HLS 404、v1.12.0 serve future 与完整基线 |
 
 ## 4. API 与鉴权
 
@@ -76,7 +77,8 @@
 
 | 文档 | 用途 |
 |---|---|
-| [RELEASE_NOTES_1_13_0.md](RELEASE_NOTES_1_13_0.md) | 当前版本（独立 Windows 50K 全量、混合 100K、HLS 404 收口） |
+| [RELEASE_NOTES_1_14_0.md](RELEASE_NOTES_1_14_0.md) | 当前版本（认证/WS-FLV 快速路径、RTMP WaitQueue 核对、376 测试） |
+| [RELEASE_NOTES_1_13_0.md](RELEASE_NOTES_1_13_0.md) | v1.13.0（独立 Windows 50K 全量、混合 100K、HLS 404 收口） |
 | [RELEASE_NOTES_1_12_0.md](RELEASE_NOTES_1_12_0.md) | v1.12.0（serve future 592 B、HLS WaitQueue、8 目标 100K 验证） |
 | [RELEASE_NOTES_1_11_0.md](RELEASE_NOTES_1_11_0.md) | v1.11.0（连接期 future 瘦身、30K RSS 535 MB、10K RSS 40 MB） |
 | [RELEASE_NOTES_1_10_0.md](RELEASE_NOTES_1_10_0.md) | v1.10.0（WaitQueue、80K/100K 验证、架构/流管理对标） |

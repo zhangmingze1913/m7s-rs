@@ -2,6 +2,27 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.14.0] - 2026-12-17
+
+### Auth/WS-FLV fast path + RTMP WaitQueue audit
+- Extracted shared esolve_auth (query token / Bearer / X-API-Token / JWT / tenant token) from
+  handle_inner; the connection fast path now covers **all GET HTTP-FLV and WS-FLV viewers,
+  including authenticated/tenant ones**, with identical signed-URL, tenant isolation (403) and
+  max_viewers quota (429) behavior. Authenticated FLV/WS viewers no longer allocate the ~77 KB
+  handle_inner future.
+- Added 	ests/flv_auth_fast_path.rs (2 tests): token-authenticated FLV returns 200 +
+  ideo/x-flv; tenant max_viewers=1 rejects the second viewer with 429 and cross-app with 403.
+  Full suite **374 → 376 passed**.
+- RTMP subscribe-before-publish audited: RTMP play uses StreamApi::stream →
+  StreamManager::try_get_or_create and play_loop, so a player creates/obtains the stream and
+  waits for live tags; no wait_timeout/404 change needed (documented).
+- Re-tested on v1.14: 30K viewers 30,000/30,000, peak RSS 517 MB, max 15.34 s, CPU 4,307 ticks;
+  independent Windows 50K **50,000/50,000**, 0 errors, peak RSS 1.06 GB, max 7.5–9.2 s;
+  WaitQueue FLV+HLS E2E passed (FLV 200/545,001 B, missing 404 @15.01 s; HLS 200 #EXTM3U,
+  missing 404 @15.05 s); v1.12/v1.13 data-plane benchmarks remain applicable.
+- Docs: docs/OPTIMIZATION_1_14_0_2026-12-17.md, docs/RELEASE_NOTES_1_14_0.md,
+  docs/DELIVERY_1_14_0.md.
+
 ## [1.13.0] - 2026-12-17
 
 ### Independent load generator & HLS WaitQueue close-out

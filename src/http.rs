@@ -820,6 +820,83 @@ where
         .remove(&id);
     Ok(())
 }
+/// Resolve the caller from admin token / JWT / tenant token (query token,
+/// `Authorization: Bearer`, or `X-API-Token`). Shared by `handle_inner` and the
+/// HTTP-FLV fast path so authenticated FLV/WS viewers keep identical auth
+/// semantics without constructing the large full-router future.
+fn resolve_auth(state: &AppState, request: &str) -> (bool, String, String) {
+    let jwt_secret = std::env::var("M7S_JWT_SECRET").unwrap_or_default();
+    let mut authorized = state.api_token.is_empty() && jwt_secret.is_empty();
+    let mut caller = "anonymous".to_string();
+    let mut role = if authorized {
+        "admin".to_string()
+    } else {
+        "viewer".to_string()
+    };
+    if !authorized {
+        if let Some(target) = request
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+        {
+            if let Some(q) = target.split_once('?').map(|(_, q)| q) {
+                if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("token=")) {
+                    if v == state.api_token {
+                        authorized = true;
+                        caller = "api-token".to_string();
+                        role = "admin".to_string();
+                    } else if let Some(t) = crate::tenant::by_token(v) {
+                        authorized = true;
+                        caller = t.name;
+                        role = "tenant".to_string();
+                    }
+                }
+            }
+        }
+    }
+    if !authorized {
+        for line in request.lines().skip(1) {
+            if let Some(v) = line.strip_prefix("Authorization: Bearer ") {
+                let v = v.trim();
+                if v == state.api_token {
+                    authorized = true;
+                    caller = "api-token".to_string();
+                    role = "admin".to_string();
+                    break;
+                }
+                if let Some(t) = crate::tenant::by_token(v) {
+                    authorized = true;
+                    caller = t.name;
+                    role = "tenant".to_string();
+                    break;
+                }
+                if !jwt_secret.is_empty() {
+                    if let Some(claims) = crate::auth::verify(&jwt_secret, v) {
+                        authorized = true;
+                        caller = claims.sub;
+                        role = claims.role;
+                        break;
+                    }
+                }
+            } else if let Some(v) = line.strip_prefix("X-API-Token: ") {
+                if v.trim() == state.api_token {
+                    authorized = true;
+                    caller = "api-token".to_string();
+                    role = "admin".to_string();
+                    break;
+                }
+                if let Some(t) = crate::tenant::by_token(v.trim()) {
+                    authorized = true;
+                    caller = t.name;
+                    role = "tenant".to_string();
+                    break;
+                }
+            }
+        }
+    }
+    (authorized, caller, role)
+}
+
 /// Socket wrapper that replays already-read request bytes before delegating.
 /// Lets the connection dispatcher peek the request line for the HTTP-FLV fast
 /// path and still hand unusual requests to the full router unchanged.
@@ -864,11 +941,11 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for ReplayStream<S> {
     }
 }
 
-/// Connection entry point. The full router `handle_inner` is ~79 KB as an async
-/// future; reading the request line here and dispatching plain HTTP-FLV directly
-/// to the smaller `http_flv::serve` future avoids allocating that state for
-/// every viewer during 10K–50K connection storms. Requests with credentials,
-/// WebSocket upgrades and all other routes are replayed to `handle_inner`.
+/// Connection entry point. The full router `handle_inner` is ~77 KB as an async
+/// future; reading the request line here and dispatching HTTP-FLV / WS-FLV
+/// directly to the smaller `http_flv` futures avoids allocating that state for
+/// every viewer (including authenticated/tenant viewers) during connection
+/// storms. All other routes are replayed to `handle_inner`.
 async fn handle<S>(mut socket: S, state: AppState) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -894,23 +971,52 @@ where
     let method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("/");
     let path = target.split('?').next().unwrap_or(target);
-    let websocket = is_websocket_upgrade(&text);
-    let has_credentials = target.contains("token=")
-        || text.lines().skip(1).any(|l| {
-            let lower = l.trim_start().to_ascii_lowercase();
-            lower.starts_with("authorization:") || lower.starts_with("x-api-token:")
-        });
-    if method == "GET" && !websocket && !has_credentials {
+    if method == "GET" {
         if let Some((app, name)) = parse_flv_path(path) {
             if let Some(key) = crate::signed_auth::subscribe_key() {
                 if !crate::signed_auth::check_query(&key, &format!("{app}/{name}"), target) {
-                    return respond_json(
+                    return Box::pin(respond_json(
                         &mut socket,
                         403,
                         &json!({"code":403,"message":"invalid subscribe signature"}),
-                    )
+                    ))
                     .await;
                 }
+            }
+            // Same role/tenant checks as `handle_inner` (shared resolve_auth).
+            let (_authorized, caller, role) = resolve_auth(&state, &text);
+            if role == "tenant" {
+                if app != caller {
+                    return Box::pin(respond_json(
+                        &mut socket,
+                        403,
+                        &json!({"code":403,"message":"tenant stream isolation"}),
+                    ))
+                    .await;
+                }
+                if let Some(t) = crate::tenant::get(&caller) {
+                    let viewers: usize = state
+                        .streams
+                        .list()
+                        .iter()
+                        .filter(|s| s["app"].as_str() == Some(caller.as_str()))
+                        .map(|s| s["subscribers"].as_u64().unwrap_or(0) as usize)
+                        .sum();
+                    if viewers >= t.max_viewers {
+                        return Box::pin(respond_json(
+                            &mut socket,
+                            429,
+                            &json!({"code":429,"message":"tenant viewer quota"}),
+                        ))
+                        .await;
+                    }
+                }
+            }
+            if is_websocket_upgrade(&text) {
+                return Box::pin(crate::http_flv::serve_ws(
+                    socket, &state, &app, &name, &text,
+                ))
+                .await;
             }
             let start = target
                 .split_once('?')
@@ -2205,75 +2311,7 @@ where
         .map(|rest| format!("/api{rest}"))
         .unwrap_or_else(|| path.to_string());
     // --- Authentication: admin token, JWT, or tenant token. ---
-    let jwt_secret = std::env::var("M7S_JWT_SECRET").unwrap_or_default();
-    let mut authorized = state.api_token.is_empty() && jwt_secret.is_empty();
-    let mut caller = "anonymous".to_string();
-    let mut role = if authorized {
-        "admin".to_string()
-    } else {
-        "viewer".to_string()
-    };
-    if !authorized {
-        if let Some(target) = request
-            .lines()
-            .next()
-            .and_then(|l| l.split_whitespace().nth(1))
-        {
-            if let Some(q) = target.split_once('?').map(|(_, q)| q) {
-                if let Some(v) = q.split('&').find_map(|kv| kv.strip_prefix("token=")) {
-                    if v == state.api_token {
-                        authorized = true;
-                        caller = "api-token".to_string();
-                        role = "admin".to_string();
-                    } else if let Some(t) = crate::tenant::by_token(v) {
-                        authorized = true;
-                        caller = t.name;
-                        role = "tenant".to_string();
-                    }
-                }
-            }
-        }
-    }
-    if !authorized {
-        for line in request.lines().skip(1) {
-            if let Some(v) = line.strip_prefix("Authorization: Bearer ") {
-                let v = v.trim();
-                if v == state.api_token {
-                    authorized = true;
-                    caller = "api-token".to_string();
-                    role = "admin".to_string();
-                    break;
-                }
-                if let Some(t) = crate::tenant::by_token(v) {
-                    authorized = true;
-                    caller = t.name;
-                    role = "tenant".to_string();
-                    break;
-                }
-                if !jwt_secret.is_empty() {
-                    if let Some(claims) = crate::auth::verify(&jwt_secret, v) {
-                        authorized = true;
-                        caller = claims.sub;
-                        role = claims.role;
-                        break;
-                    }
-                }
-            } else if let Some(v) = line.strip_prefix("X-API-Token: ") {
-                if v.trim() == state.api_token {
-                    authorized = true;
-                    caller = "api-token".to_string();
-                    role = "admin".to_string();
-                    break;
-                }
-                if let Some(t) = crate::tenant::by_token(v.trim()) {
-                    authorized = true;
-                    caller = t.name;
-                    role = "tenant".to_string();
-                    break;
-                }
-            }
-        }
-    }
+    let (authorized, caller, role) = resolve_auth(&state, &request);
     if (path.starts_with("/api")
         || path.starts_with("/v6/api")
         || path.starts_with("/cluster/api")
