@@ -113,14 +113,18 @@ node web/adapters/test/adapters.test.cjs
   - **Agora**：`join` uid=`agora-browser`（CONNECTING→CONNECTED→DISCONNECTED）；
     `subscribe({uid:"e2e"},"video")` → `track.play(video)` 解码 **320×240**（`decodedFrames:true`，
     kind video）；`createMicrophoneAndCameraTracks` audio+video、`getCameras`=1；`unsubscribe/leave` 正常；
-- **WHEP 首答延迟**：本机 raw WHEP 实测 `status=201`、3239 B、**15.0 s** 才返回
-  （webrtc-rs 在多接口主机上 IPv6 link-local 绑定重试）；因此适配层 WHEP/WHIP 信令超时调为
-  **30 s**、`waitConnected` 默认 **15 s**。生产环境建议单栈 IPv4/配置 `public_ip`、`port_range`；
+- **WHEP 首答延迟**：本机 raw WHEP 实测 `status=201`、约 3.2 KB、**15.0 s** 才返回；
+  v1.18 加了 ICE link-local 过滤（`M7S_WEBRTC_IPV6=1` 可关）后 fe80 WARN 消失、WARN 总数 42→16，
+  但 **15 s 仍未下降**——日志显示 `checking → connected` 本身耗时 15 s（ICE 连通/重试），
+  不是 gather 阻塞；适配层 WHEP/WHIP 信令超时保持 **30 s**、`waitConnected` 默认 **15 s**；
+  生产环境建议单栈 IPv4/配置 `public_ip`、`port_range`，并继续分析 Pion ICE check 候选对；
 - Chromium 必须加 `--disable-features=WebRtcHideLocalIpsWithMdns`（与 `docs/WEBRTC.md` 一致），
   否则 mDNS `.local` 候选会导致 WHEP 失败；
-- 说明：`roomStreamUpdate`/`user-published` 对**登录前已存在**的流不补发初始事件（当前 `known`
-  集合初始化即视为已知）；新出现的流才会触发 ADD/`user-published`。E2E 中 `e2e` 先于页面登录推送，
-  因此事件数组为空，但拉流/解码/发布均成功。
+- v1.18 修复 `listStreams` 解析：真实 `/api/streams` 响应是 `{code:0,data:{streams:[...]}}`，
+  旧实现只读顶层/数组导致轮询事件从不触发；修复后 E2E 中
+  `streamEvents=[{"room":"adapter-e2e-z","type":"ADD","ids":["e2e"]}]`、
+  `published=[["e2e","video"],["e2e","audio"],["zego-browser-pub","video"]]`；
+  Zego 推/拉质量事件 `publishQualityUpdate` / `playQualityUpdate` 每 2 s 触发（Node mock 测试 40 assertions）。
 
 ## 与官网完整 SDK 的差异
 

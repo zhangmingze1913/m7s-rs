@@ -344,3 +344,9 @@ twcc_est_tests::{per_packet_arrival_and_send_times, queue_delay_reduces_estimate
 whep_media_plane ... ok
 whip_media_plane ... ok
 ```
+## ICE link-local filtering (v1.18)
+
+WHEP/WHIP skip IPv4/IPv6 link-local interfaces during ICE gathering to avoid webrtc-rs
+"could not listen udp fe80:: ... invalid port number" warnings; set `M7S_WEBRTC_IPV6=1` to keep every address.
+On a multi-interface WSL host the first WHEP answer still takes ~15 s because Pion ICE
+`checking -> connected` retries; adapters use a 30 s signaling timeout.

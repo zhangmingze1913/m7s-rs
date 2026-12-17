@@ -2,6 +2,25 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.18.0] - 2026-12-17
+
+### WebRTC ICE link-local filter + adapter events/quality
+- crates/m7s-plugin-webrtc: added pply_ip_filter (skip IPv4/IPv6 link-local during ICE gather;
+  M7S_WEBRTC_IPV6=1 disables it) and applied it in whep.rs / whip.rs. fe80 binding warnings
+  eliminated; total WARN 42 → 16. WHEP first answer remains ~15 s: logs show ICE
+  checking → connected itself takes 15 s (retry/nomination), not gather; adapters keep the
+  30 s signaling timeout. Goal of <1 s not achieved and documented.
+- web/adapters/adapter_common.js: fixed listStreams to parse the real /api/streams shape
+  {code:0,data:{streams:[...]}}; Zego oomStreamUpdate and Agora user-published now fire
+  (E2E: streamEvents ADD e2e; published e2e video/audio + zego-browser-pub video).
+- web/adapters/zego/index.js: added publishQualityUpdate / playQualityUpdate every 2 s via
+  getStats (options.qualityMs), cleaned up on stop/destroy; Node tests **40 assertions**.
+- Real Chromium E2E (v1.18 build) with fake camera/mic: errors:[]; Zego WHEP decoded 320×240,
+  WHIP published zego-browser-pub; Agora subscribe/play decoded 320×240, local audio+video,
+  cameras=1. Server app 0 ERROR/panic.
+- Rust suite 376 passed; docs: OPTIMIZATION_1_18_0_2026-12-17.md, RELEASE_NOTES_1_18_0.md,
+  DELIVERY_1_18_0.md, ADAPTERS.md; README/CHANGELOG/docs index updated.
+
 ## [1.17.0] - 2026-12-17
 
 ### Agora/Zego adapters: real-browser E2E + embedded same-origin assets

@@ -179,7 +179,9 @@
     const { text } = await request(`${srv.httpBase}/api/streams`, { method: "GET" }, 5000);
     let data;
     try { data = JSON.parse(text); } catch (_) { return []; }
-    return Array.isArray(data.streams) ? data.streams : Array.isArray(data.data) ? data.data : [];
+    if (Array.isArray(data.streams)) return data.streams;
+    if (data.data && Array.isArray(data.data.streams)) return data.data.streams;
+    return Array.isArray(data.data) ? data.data : [];
   }
 
   function mediaStreamFromTracks(tracks) {

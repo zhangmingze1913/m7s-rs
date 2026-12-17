@@ -84,6 +84,8 @@
       this._pollTimer = null;
       this._players = new Map();
       this._publishers = new Map();
+      this._pubTimers = new Map();
+      this._playTimers = new Map();
       this._localStreams = new Set();
       this._remoteStreams = new Set();
       this._destroyed = false;
@@ -218,12 +220,53 @@
       const session = await C.whipPublish(this._srv, String(streamID), tracks,
         Object.assign({ app: this.options.app, iceServers: this.options.iceServers }, options || {}));
       this._publishers.set(String(streamID), session);
+      this._startQuality(String(streamID), session.pc, "pub");
       this.emit("publisherStateUpdate", { streamID: String(streamID), state: "PUBLISHING" });
       return session;
     }
 
+    _startQuality(id, pc, kind) {
+      const timers = kind === "pub" ? this._pubTimers : this._playTimers;
+      this._stopQuality(id, kind);
+      if (!pc || typeof pc.getStats !== "function") return;
+      let lastBytes = 0, lastPackets = 0, lastAt = Date.now();
+      const timer = setInterval(async () => {
+        try {
+          const stats = await pc.getStats();
+          let bytes = 0, packets = 0;
+          stats.forEach((r) => {
+            if (kind === "pub" && r.type === "outbound-rtp") {
+              bytes += r.bytesSent || 0; packets += r.packetsSent || 0;
+            }
+            if (kind === "play" && r.type === "inbound-rtp") {
+              bytes += r.bytesReceived || 0; packets += r.packetsReceived || 0;
+            }
+          });
+          const now = Date.now();
+          const ms = Math.max(1, now - lastAt);
+          const db = bytes >= lastBytes ? bytes - lastBytes : 0;
+          const dp = packets >= lastPackets ? packets - lastPackets : 0;
+          lastBytes = bytes; lastPackets = packets; lastAt = now;
+          const info = {
+            streamID: id, bytes: db, packets: dp,
+            kbps: Math.round((db * 8) / ms), timestamp: now,
+          };
+          if (kind === "pub") this.emit("publishQualityUpdate", id, info);
+          else this.emit("playQualityUpdate", id, info);
+        } catch (_) {}
+      }, this.options.qualityMs || 2000);
+      timers.set(id, timer);
+    }
+
+    _stopQuality(id, kind) {
+      const timers = kind === "pub" ? this._pubTimers : this._playTimers;
+      const t = timers.get(id);
+      if (t) { clearInterval(t); timers.delete(id); }
+    }
+
     async stopPublishingStream(streamID) {
       const id = String(streamID);
+      this._stopQuality(id, "pub");
       const s = this._publishers.get(id);
       if (s) { await s.close(); this._publishers.delete(id); }
       this.emit("publisherStateUpdate", { streamID: id, state: "NO_PUBLISH" });
@@ -235,6 +278,7 @@
         Object.assign({ app: this.options.app, iceServers: this.options.iceServers }, option || {}));
       this._players.set(id, session);
       this._remoteStreams.add(session.media);
+      this._startQuality(id, session.pc, "play");
       this.emit("playerStateUpdate", { streamID: id, state: "PLAYING" });
       if (session.media.getTracks().length === 0) {
         await new Promise((resolve) => {
@@ -251,6 +295,7 @@
 
     async stopPlayingStream(streamID) {
       const id = String(streamID);
+      this._stopQuality(id, "play");
       const s = this._players.get(id);
       if (s) { s.close(); this._players.delete(id); this._remoteStreams.delete(s.media); }
       this.emit("playerStateUpdate", { streamID: id, state: "NO_PLAY" });

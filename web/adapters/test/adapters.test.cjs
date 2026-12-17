@@ -42,6 +42,12 @@ class MockPC {
     this.remoteDescription = d; this.connectionState = "connected"; this._fire("connectionstatechange");
     if (this._isWhep && this.ontrack) this.ontrack({ track: new MockTrack("video"), streams: [] });
   }
+  async getStats() {
+    const m = new Map();
+    m.set("out", { type: "outbound-rtp", bytesSent: 1000, packetsSent: 10 });
+    m.set("in", { type: "inbound-rtp", bytesReceived: 2000, packetsReceived: 20 });
+    return m;
+  }
   close() { this.connectionState = "closed"; this._fire("connectionstatechange"); }
 }
 class MockWS {
@@ -80,7 +86,7 @@ globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   fetchCalls.push({ url: u, method: init.method || "GET" });
   if (u.includes("/api/streams")) {
-    return { ok: true, status: 200, text: async () => JSON.stringify({ streams: streamList }), headers: { get: () => null } };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { streams: streamList } }), headers: { get: () => null } };
   }
   if (u.includes("/webrtc/whep")) {
     MockPC.last._isWhep = true;
@@ -109,12 +115,14 @@ async function testCommon() {
 async function testZego() {
   streamList = [{ app: "live", name: "stream-1", video_codec: "h264", audio_codec: "" }];
   const engine = new ZegoExpressEngine(0, "ws://127.0.0.1:18180");
-  const events = { stream: [], user: [], pub: [], play: [], msg: [] };
+  const events = { stream: [], user: [], pub: [], play: [], msg: [], pubq: [], playq: [] };
   engine.on("roomStreamUpdate", (room, type, list) => events.stream.push([room, type, list.map((x) => x.streamID)]));
   engine.on("roomUserUpdate", (room, type, list) => events.user.push([room, type, list]));
   engine.on("publisherStateUpdate", (e) => events.pub.push(e.state));
   engine.on("playerStateUpdate", (e) => events.play.push(e.state));
   engine.on("IMRecvBroadcastMessage", (e) => events.msg.push(e.message));
+  engine.on("publishQualityUpdate", (id, info) => events.pubq.push([id, info]));
+  engine.on("playQualityUpdate", (id, info) => events.playq.push([id, info]));
   const login = engine.loginRoom("room-1", "", { userID: "user-1", userName: "张三" });
   await sleep(20);
   const ws = MockWS.instances[MockWS.instances.length - 1];
@@ -136,6 +144,8 @@ async function testZego() {
   await engine.startPublishingStream("stream-1", local);
   ok(fetchCalls.some((c) => c.method === "POST" && c.url.includes("/webrtc/whip?app=live&stream=stream-1")), "zego WHIP publish");
   ok(events.pub.includes("PUBLISHING"), "zego publisherStateUpdate");
+  await sleep(2150);
+  ok(events.pubq.length >= 1 && events.pubq[0][0] === "stream-1" && events.pubq[0][1].bytes === 1000, "zego publishQualityUpdate");
   await engine.stopPublishingStream("stream-1");
   ok(events.pub.includes("NO_PUBLISH"), "zego stopPublishing NO_PUBLISH");
 
@@ -143,6 +153,8 @@ async function testZego() {
   ok(media instanceof MockMediaStream && media.getTracks().length === 1, "zego startPlayingStream media");
   ok(fetchCalls.some((c) => c.url.includes("/webrtc/whep?app=live&stream=stream-1")), "zego WHEP play");
   ok(events.play.includes("PLAYING"), "zego playerStateUpdate");
+  await sleep(2150);
+  ok(events.playq.length >= 1 && events.playq[0][0] === "stream-1" && events.playq[0][1].bytes === 2000, "zego playQualityUpdate");
   await engine.stopPlayingStream("stream-1");
   ws.emit({ event: "msg", userId: "user-2", data: "hello" });
   ok(events.msg.includes("hello"), "zego IMRecvBroadcastMessage");

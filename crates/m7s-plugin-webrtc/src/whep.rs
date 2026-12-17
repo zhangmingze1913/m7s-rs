@@ -207,6 +207,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         std::env::var("M7S_WEBRTC_PUBLIC_IP").unwrap_or_else(|_| "127.0.0.1".to_string());
     setting.set_nat_1to1_ips(vec![public_ip], RTCIceCandidateType::Host);
     crate::apply_udp_port_range(&mut setting);
+    crate::apply_ip_filter(&mut setting);
     if vcodec == VideoCodec::H265 {
         media.register_codec(
             RTCRtpCodecParameters {

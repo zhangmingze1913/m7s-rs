@@ -11,8 +11,10 @@ pkill -f 'flv_pull_load' 2>/dev/null || true
 pkill -f 'chromium.*remote-debugging-port=9222' 2>/dev/null || true
 pkill -f 'ffmpeg.*testsrc' 2>/dev/null || true
 sleep 1
+WSL_IP=$(ip -4 addr show dev eth0 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 | head -1)
 env M7S_HTTP_BIND=127.0.0.1:18080 M7S_RTMP_BIND=127.0.0.1:11935 M7S_RECORD_ENABLED=0 \
   M7S_RTSP_ENABLED=0 M7S_SRT_ENABLED=0 M7S_GB28181_ENABLED=0 M7S_ONVIF_ENABLED=0 \
+  M7S_WEBRTC_PUBLIC_IP="$WSL_IP" \
   "$BIN" >/root/adapter_e2e_server.log 2>&1 &
 PID=$!
 for i in $(seq 1 20); do sleep 1; curl -sS --max-time 1 http://127.0.0.1:18080/api/summary >/dev/null 2>&1 && break; done

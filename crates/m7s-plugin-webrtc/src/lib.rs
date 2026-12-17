@@ -43,6 +43,22 @@ pub fn apply_udp_port_range(setting: &mut SettingEngine) {
     }
 }
 
+/// Skip IPv6 link-local / IPv4 link-local interfaces during ICE gathering.
+///
+/// webrtc-rs on multi-interface hosts (WSL/Docker) retries `fe80::` binds with
+/// "could not listen udp ... invalid port number" which added ~15 s to the
+/// first WHEP/WHIP answer. Link-local addresses are not routable for remote
+/// peers anyway. Set `M7S_WEBRTC_IPV6=1` to keep every address.
+pub fn apply_ip_filter(setting: &mut SettingEngine) {
+    if std::env::var("M7S_WEBRTC_IPV6").ok().as_deref() == Some("1") {
+        return;
+    }
+    setting.set_ip_filter(Box::new(|ip: std::net::IpAddr| match ip {
+        std::net::IpAddr::V6(v6) => !v6.is_unicast_link_local(),
+        std::net::IpAddr::V4(v4) => !v4.is_link_local(),
+    }));
+}
+
 pub fn ice_servers(urls: &str, username: &str, credential: &str) -> Vec<RTCIceServer> {
     urls.split(',')
         .map(str::trim)

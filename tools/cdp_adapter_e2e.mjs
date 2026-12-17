@@ -61,6 +61,7 @@ try {
         out.status = res.status;
         const text = await res.text();
         out.bytes = text.length;
+        out.answerCandidates = (text.match(/a=candidate:.*/g) || []).map((s) => s.slice(0, 110));
         out.ms = Math.round(performance.now() - t0);
         if (res.ok) {
           await pc.setRemoteDescription({ type: 'answer', sdp: text });
