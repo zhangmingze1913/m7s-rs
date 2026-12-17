@@ -328,6 +328,17 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
             Box::pin(async move {})
         }));
     }
+    // Attach local media tracks BEFORE applying the browser offer so the
+    // sendonly transceivers are established as part of the initial answer
+    // (instead of mutating sender tracks/directions after set_remote_description).
+    // WHEP is the only direction that took ~15 s to reach ICE connected while
+    // WHIP (recvonly answer) connected immediately; see OPTIMIZATION_1_20_1.
+    if has_video {
+        pc.add_track(video_track.clone()).await?;
+    }
+    if let Some(audio) = &audio_track {
+        pc.add_track(audio.clone()).await?;
+    }
     pc.set_remote_description(RTCSessionDescription::offer(offer)?)
         .await?;
     for transceiver in pc.get_transceivers().await {

@@ -2,6 +2,22 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.21.0] - 2026-12-17
+
+### WHEP track/transceiver order experiment (15 s persists; E2E functional)
+- crates/m7s-plugin-webrtc/src/whep.rs: attach local video/audio tracks via pc.add_track BEFORE
+  set_remote_description(offer) (then keep the existing Sendonly/Inactive direction setup).
+- whip_first_probe_kiri.sh: WHIP first 1,104 ms connected; WHEP after WHIP 15,135 ms → hypothesis
+  (post-remote sender-track mutation causing ICE delay) not confirmed.
+- Adapter browser E2E: prewarmMs=15307, playMs=15157, subscribeMs=15161, RAW_WHEP ms=15006;
+  errors:[]; Zego/Agora decode 320×240; Zego WHIP publish ok; events normal → no functional
+  regression. Change kept as a neutral, excluded experiment (no performance gain).
+- Excluded so far: prewarm, WHEP NAT 1:1, multi-interface/candidate count, track/transceiver order.
+  Next: full debug logs / packet capture of Pion vs browser STUN timing for WHEP vs WHIP; Pion
+  controlled agent checks with sendonly answer; early RTCP/RTP or ICE role/lite; browser-side policy.
+- Suite 376 passed; Node adapters 44 assertions; docs OPTIMIZATION_1_21_0_2026-12-17.md,
+  RELEASE_NOTES_1_21_0.md, DELIVERY_1_21_0.md; README/CHANGELOG/docs index updated.
+
 ## [1.20.1] - 2026-12-17
 
 ### WHEP vs WHIP direction probe: 15 s is WHEP-specific (not browser cold start)
