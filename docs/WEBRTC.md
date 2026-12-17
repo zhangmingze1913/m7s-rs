@@ -359,3 +359,8 @@ Udp4-only default (v1.19): ICE gathering is restricted to UDP4 by default; set
 `M7S_WEBRTC_IPV6=1` to add UDP6 (required for IPv6-only deployments). The experiment did
 not remove the 15 s cold-start delay (answer still had two UDP ports; see
 `OPTIMIZATION_1_19_0_2026-12-17.md`).
+
+v1.19.2 experiments: even after the server has served several WHEPs, a fresh Chromium profile
+still needs ~15 s for its first raw WHEP; two concurrent first WHEPs in a fresh browser both take
+~15 s. So the 15 s is a browser-side (headless Chromium) per-process first-WHEP/ICE cold start;
+server-side or concurrent warm-up does not help and the adapters keep the 30 s timeout.

@@ -1,0 +1,36 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>WHEP concurrent warm-up probe</title></head>
+<body><pre id="out">E2E_RESULT {"done":false}</pre>
+<script>
+(async () => {
+  const log = { done: false, results: [] };
+  const out = document.getElementById('out');
+  const finish = () => { log.done = true; out.textContent = 'E2E_RESULT ' + JSON.stringify(log); };
+  async function one(tag) {
+    const t0 = performance.now();
+    try {
+      const pc = new RTCPeerConnection();
+      pc.addTransceiver('video', { direction: 'recvonly' });
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await new Promise((r) => { const t = setTimeout(r, 2500); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } }; });
+      const res = await fetch('http://127.0.0.1:18080/webrtc/whep?app=live&stream=e2e', { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
+      const text = await res.text();
+      const tResp = Math.round(performance.now() - t0);
+      let state = 'unknown';
+      if (res.ok) {
+        await pc.setRemoteDescription({ type: 'answer', sdp: text });
+        await new Promise((r) => { const t = setTimeout(r, 20000); pc.onconnectionstatechange = () => { if (pc.connectionState === 'connected' || pc.connectionState === 'failed') { clearTimeout(t); r(); } }; });
+        state = pc.connectionState;
+      }
+      const r = { tag, status: res.status, respMs: tResp, totalMs: Math.round(performance.now() - t0), state };
+      log.results.push(r);
+      pc.close();
+    } catch (e) { log.results.push({ tag, error: String(e), ms: Math.round(performance.now() - t0) }); }
+  }
+  await Promise.all([one('A'), one('B')]);
+  log.results.sort((a, b) => a.tag < b.tag ? -1 : 1);
+  finish();
+})();
+</script></body></html>

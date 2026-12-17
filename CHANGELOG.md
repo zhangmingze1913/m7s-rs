@@ -2,6 +2,22 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.19.2] - 2026-12-17
+
+### WHEP 15 s cold start localized to the browser side (diagnostics only)
+- Experiment A (	ools/warmup_probe_kiri.sh): after the same m7s-rs process had served many WHEP
+  connections, three fresh Chromium profiles still took **15,005 / 15,006 / 15,005 ms** for their
+  first raw WHEP → server warm-up does not help.
+- Experiment B (	ools/warmup_concurrent_kiri.sh + warmup_concurrent.html): two concurrent first
+  WHEPs in a fresh Chromium took **15,432 / 15,175 ms** → concurrent warm-up does not help; only a
+  completed first connection makes subsequent sequential connections fast (~7 ms).
+- Conclusion: the 15 s is a **browser-side (Chromium headless) per-process first-WHEP/ICE cold
+  start**, not server Pion ICE candidate selection; link-local/UDP4-only filters cannot reduce it;
+  adapters keep the 30 s signaling timeout. Real desktop Chrome/Edge was not tested.
+- Added diagnostic scripts/pages and docs OPTIMIZATION_1_19_2_2026-12-17.md,
+  RELEASE_NOTES_1_19_2.md, DELIVERY_1_19_2.md; no Rust code change; suite 376 passed;
+  adapters Node 40 assertions.
+
 ## [1.19.1] - 2026-12-17
 
 ### Final full-scenario benchmark report (docs-only)

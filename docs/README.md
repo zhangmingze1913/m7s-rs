@@ -32,7 +32,7 @@
 | [OPTIMIZATION_1_15_0_2026-12-17.md](OPTIMIZATION_1_15_0_2026-12-17.md) | 连接 future 再瘦身（handle 4,872→1,728 B、FLV 在途 ~2.3 KB）、30K 514 MB、独立 50K 1.01 GB |
 | [OPTIMIZATION_1_16_0_2026-12-17.md](OPTIMIZATION_1_16_0_2026-12-17.md) | 30K 峰值根因（live out 队列）、自适应慢观众上限 16–256 KB、out 对象池、Agora/Zego 客户端适配层 |
 | [OPTIMIZATION_1_17_0_2026-12-17.md](OPTIMIZATION_1_17_0_2026-12-17.md) | Agora/Zego 适配层真实浏览器 E2E、服务端内嵌同源资源、WHEP 信令超时修正、allocator 评估 |
-| [FINAL_BENCHMARK_1_19_0_2026-12-17.md](FINAL_BENCHMARK_1_19_0_2026-12-17.md) | **最终全场景复测与 v6 对标**（30K 403 MB、50K 788 MB、4K 扇出 3.10 Gbps、1K 流、并发、v6 3.4–4.7× CPU） |\n| [OPTIMIZATION_1_19_0_2026-12-17.md](OPTIMIZATION_1_19_0_2026-12-17.md) | WHEP 冷启动 UDP4-only 候选实验（阴性结果、未消除 15 s） |\n| [OPTIMIZATION_1_18_0_2026-12-17.md](OPTIMIZATION_1_18_0_2026-12-17.md) | WebRTC ICE link-local 过滤、适配层流事件修复、Zego 质量上报事件、E2E 复测 |
+| [FINAL_BENCHMARK_1_19_0_2026-12-17.md](FINAL_BENCHMARK_1_19_0_2026-12-17.md) | **最终全场景复测与 v6 对标**（30K 403 MB、50K 788 MB、4K 扇出 3.10 Gbps、1K 流、并发、v6 3.4–4.7× CPU） |\n| [OPTIMIZATION_1_19_2_2026-12-17.md](OPTIMIZATION_1_19_2_2026-12-17.md) | **WHEP 15 s 冷启动定位为浏览器侧**（服务端预热无效、并发预热无效；诊断脚本） |\n| [OPTIMIZATION_1_19_0_2026-12-17.md](OPTIMIZATION_1_19_0_2026-12-17.md) | WHEP 冷启动 UDP4-only 候选实验（阴性结果、未消除 15 s） |\n| [OPTIMIZATION_1_18_0_2026-12-17.md](OPTIMIZATION_1_18_0_2026-12-17.md) | WebRTC ICE link-local 过滤、适配层流事件修复、Zego 质量上报事件、E2E 复测 |
 | [ADAPTERS.md](ADAPTERS.md) | Agora/Zego 浏览器适配包（`web/adapters/`）API、协议映射、测试与边界 |
 | [SOAK24_KIRI_2026-12-13.md](SOAK24_KIRI_2026-12-13.md) | 24 h soak 最终报告 |
 | [REAL_STREAM_E2E_2026-12-14.md](REAL_STREAM_E2E_2026-12-14.md) | 真实 H.264/AAC HLS/RTSP/浏览器 E2E |
@@ -82,7 +82,7 @@
 
 | 文档 | 用途 |
 |---|---|
-| [RELEASE_NOTES_1_19_1.md](RELEASE_NOTES_1_19_1.md) | 当前版本（最终全场景复测与对标报告） |\n| [RELEASE_NOTES_1_19_0.md](RELEASE_NOTES_1_19_0.md) | v1.19.0（WHEP 冷启动 UDP4-only 候选实验、阴性结果） |\n| [RELEASE_NOTES_1_18_1.md](RELEASE_NOTES_1_18_1.md) | v1.18.1（WHEP 冷启动 15 s 定位补丁、诊断脚本） |\n| [RELEASE_NOTES_1_18_0.md](RELEASE_NOTES_1_18_0.md) | v1.18.0（ICE link-local 过滤、适配层流事件修复、Zego 质量事件） |
+| [RELEASE_NOTES_1_19_2.md](RELEASE_NOTES_1_19_2.md) | 当前版本（WHEP 15 s 冷启动浏览器侧定位实验） |\n| [RELEASE_NOTES_1_19_1.md](RELEASE_NOTES_1_19_1.md) | v1.19.1（最终全场景复测与对标报告） |\n| [RELEASE_NOTES_1_19_0.md](RELEASE_NOTES_1_19_0.md) | v1.19.0（WHEP 冷启动 UDP4-only 候选实验、阴性结果） |\n| [RELEASE_NOTES_1_18_1.md](RELEASE_NOTES_1_18_1.md) | v1.18.1（WHEP 冷启动 15 s 定位补丁、诊断脚本） |\n| [RELEASE_NOTES_1_18_0.md](RELEASE_NOTES_1_18_0.md) | v1.18.0（ICE link-local 过滤、适配层流事件修复、Zego 质量事件） |
 | [RELEASE_NOTES_1_17_0.md](RELEASE_NOTES_1_17_0.md) | v1.17.0（Agora/Zego 适配层真实浏览器 E2E、内嵌同源资源、WHEP 超时修正） |
 | [RELEASE_NOTES_1_16_0.md](RELEASE_NOTES_1_16_0.md) | v1.16.0（自适应 out 上限、对象池、30K 410 MB、独立 50K 789 MB、Agora/Zego 适配层） |
 | [RELEASE_NOTES_1_15_0.md](RELEASE_NOTES_1_15_0.md) | v1.15.0（handle 1,728 B、FLV 在途 ~2.3 KB、30K 514 MB、独立 50K 1.01 GB） |

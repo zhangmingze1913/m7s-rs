@@ -120,6 +120,9 @@ node web/adapters/test/adapters.test.cjs
   生产环境建议单栈 IPv4/配置 `public_ip`、`port_range`，并继续分析 Pion ICE check 候选对；
   调试时间线发现：同一页面第一个 WHEP 15.0 s、紧接的第二个仅 **7 ms**、空闲后第三个再 15 s——
   属冷启动首个连接；可考虑服务端 WHEP 预热；
+  v1.19.2 进一步实验：服务端已多次 WHEP 后，**全新 Chromium profile 首次仍 15 s**；全新浏览器内
+  **并发**两个首次 WHEP 都 ~15 s（15,432/15,175 ms）→ 15 s 属**浏览器侧（headless Chromium）
+  每进程首次 WHEP/ICE 冷启动**，服务端/并发预热无效；详见 `OPTIMIZATION_1_19_2_2026-12-17.md`；
 - Chromium 必须加 `--disable-features=WebRtcHideLocalIpsWithMdns`（与 `docs/WEBRTC.md` 一致），
   否则 mDNS `.local` 候选会导致 WHEP 失败；
 - v1.18 修复 `listStreams` 解析：真实 `/api/streams` 响应是 `{code:0,data:{streams:[...]}}`，
