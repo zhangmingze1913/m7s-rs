@@ -149,3 +149,8 @@ node web/adapters/test/adapters.test.cjs
 - 使用：登录/发现流后调用 prewarm 并保持连接，用户播放前再 startPlayingStream/subscribe；
 - **注意**：本机 headless Chromium 环境实测预热后 play/subscribe 仍 ~15 s（每个 WHEP 约 15 s），
   本 API 未在该环境证明收益；保留供真实浏览器/其他环境使用。
+
+v1.20.1 correction: a fresh Chromium's first WHIP publish connects in ~2.3-2.5 s (incl. 2.5 s gather),
+while WHEP pull in the same fresh browser still takes ~15 s, and the answer SDP differs only in
+`a=recvonly` (WHIP) vs `a=sendonly` (WHEP). So the 15 s is **WHEP-direction specific**, not a
+browser per-process cold start; see `OPTIMIZATION_1_20_1_2026-12-17.md`.

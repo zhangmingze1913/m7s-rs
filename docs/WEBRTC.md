@@ -370,3 +370,7 @@ non-empty; otherwise it advertises real local interface IPs (previously defaulte
 ICE interface gathering defaults to the Linux default-route interface (from /proc/net/route;
 `M7S_WEBRTC_INTERFACE=eth0,eth1` overrides; non-Linux without default route keeps all).
 Neither change removed the ~15 s WHEP ICE checking delay; WHIP connects in 5-7 ms.
+
+v1.20.1: fresh-browser WHIP-first connects in ~2.3-2.5 s (incl. gather), while WHEP in the same
+browser still takes ~15 s; answer SDPs differ only in sendonly/recvonly direction. The 15 s is
+WHEP-direction specific, not a general browser cold start (OPTIMIZATION_1_20_1_2026-12-17.md).

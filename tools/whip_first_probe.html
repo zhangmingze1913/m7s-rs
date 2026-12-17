@@ -1,0 +1,53 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>WHIP-first then WHEP probe (fresh browser)</title></head>
+<body><pre id="out">E2E_RESULT {"done":false}</pre>
+<script>
+(async () => {
+  const log = { done: false, steps: [] };
+  const out = document.getElementById('out');
+  const finish = () => { log.done = true; out.textContent = 'E2E_RESULT ' + JSON.stringify(log); };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const gather = (pc) => new Promise((r) => { const t = setTimeout(r, 2500); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } }; });
+  async function waitState(pc, states, timeout) {
+    await new Promise((r) => { const t = setTimeout(r, timeout); pc.onconnectionstatechange = () => { if (states.includes(pc.connectionState)) { clearTimeout(t); r(); } }; });
+    return pc.connectionState;
+  }
+  try {
+    // Step 1: WHIP publish first (browser sendonly) in this fresh browser.
+    const t1 = performance.now();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+    const pc1 = new RTCPeerConnection();
+    const track = stream.getVideoTracks()[0];
+    pc1.addTrack(track, stream);
+    const offer1 = await pc1.createOffer();
+    await pc1.setLocalDescription(offer1);
+    await gather(pc1);
+    const r1 = await fetch('http://127.0.0.1:18080/webrtc/whip?app=live&stream=whip-first', { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc1.localDescription.sdp });
+    const text1 = await r1.text();
+    const resp1 = Math.round(performance.now() - t1);
+    if (r1.ok) {
+      await pc1.setRemoteDescription({ type: 'answer', sdp: text1 });
+      await waitState(pc1, ['connected', 'failed'], 20000);
+    }
+    log.steps.push({ step: 'whip_first', status: r1.status, respMs: resp1, totalMs: Math.round(performance.now() - t1), state: pc1.connectionState, sdp: text1 });
+    await sleep(300);
+    // Step 2: WHEP pull after WHIP (browser recvonly).
+    const t2 = performance.now();
+    const pc2 = new RTCPeerConnection();
+    pc2.addTransceiver('video', { direction: 'recvonly' });
+    const offer2 = await pc2.createOffer();
+    await pc2.setLocalDescription(offer2);
+    await gather(pc2);
+    const r2 = await fetch('http://127.0.0.1:18080/webrtc/whep?app=live&stream=e2e', { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc2.localDescription.sdp });
+    const text2 = await r2.text();
+    const resp2 = Math.round(performance.now() - t2);
+    if (r2.ok) {
+      await pc2.setRemoteDescription({ type: 'answer', sdp: text2 });
+      await waitState(pc2, ['connected', 'failed'], 20000);
+    }
+    log.steps.push({ step: 'whep_after_whip', status: r2.status, respMs: resp2, totalMs: Math.round(performance.now() - t2), state: pc2.connectionState, sdp: text2 });
+    try { pc1.close(); pc2.close(); track.stop(); } catch (_) {}
+  } catch (e) { log.error = String(e); }
+  finish();
+})();
+</script></body></html>

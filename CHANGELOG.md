@@ -2,6 +2,22 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.20.1] - 2026-12-17
+
+### WHEP vs WHIP direction probe: 15 s is WHEP-specific (not browser cold start)
+- Fresh Chromium, WHIP publish first: status=201, respMs=2,260 ms / 2,505 ms (including 2.5 s gather),
+  connected; immediately after, WHEP pull: espMs=15,132 ms / 15,129 ms.
+- Answer SDP comparison: BUNDLE/setup/rtcp-mux/mid/ice-ufrag/candidate identical; only essential
+  difference is =recvonly (WHIP answer, browser sendonly) vs =sendonly (WHEP answer, browser
+  recvonly). Combined with v1.20 exclusions (prewarm, NAT 1:1, multi-interface candidates), the
+  ~15 s ICE delay is **WHEP-direction specific**, not a browser per-process cold start; corrects
+  the v1.19.2 attribution.
+- Added 	ools/whip_first_probe.html, 	ools/whip_first_probe_kiri.sh, 	ools/diff_probe_sdp.cjs;
+  docs OPTIMIZATION_1_20_1_2026-12-17.md, RELEASE_NOTES_1_20_1.md, DELIVERY_1_20_1.md.
+- Next: set sender track/direction before set_remote_description in WHEP; full RUST_LOG=debug or
+  packet capture of Pion/browser STUN timing; early RTP/RTCP or ICE role experiments.
+- No Rust code change; suite 376 passed; adapters Node 44 assertions.
+
 ## [1.20.0] - 2026-12-17
 
 ### Client prewarm experiment + WHEP candidate defaults (15 s not resolved)
