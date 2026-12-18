@@ -628,6 +628,12 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
     // that joins mid-GOP gets these before live bytes so its decoder can start.
     let mut key_batch: Vec<u8> = Vec::new();
     let mut config_batch: Vec<u8> = Vec::new();
+    // Seed config from the stream's cached sequence headers: a hub may start
+    // after publication began, and viewers joining an audio-only (Opus→AAC)
+    // stream must still get the AAC AudioSpecificConfig (48 kHz) first.
+    for t in stream.config_snapshot() {
+        t.write_to(&mut config_batch);
+    }
     // Shared snapshots of the backlog for viewers whose socket goes Pending
     // during join. Invalidated whenever the corresponding batch changes; all
     // pending viewers between two tags share one Arc allocation.

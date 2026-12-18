@@ -1557,12 +1557,78 @@ where
             return respond_text(&mut socket, 200, "text/vnd.graphviz", &dot).await;
         }
         if path == "/debug/api/tcpdump" {
-            return respond_json(
-            &mut socket,
-            501,
-            &json!({"code":501,"message":"tcpdump needs CAP_NET_RAW; use tools/tcpdump externally"}),
-        )
-        .await;
+            // Bounded on-demand packet capture via the host `tcpdump` binary
+            // (admin only). Query: iface, packets (1..5000), duration (1..30 s),
+            // snaplen, filter; `format=json` returns base64, default returns pcap.
+            let (authorized, _caller, role) = resolve_auth(&state, &request);
+            if !authorized || role != "admin" {
+                return respond_json(
+                    &mut socket,
+                    403,
+                    &json!({"code":403,"message":"tcpdump requires admin role"}),
+                )
+                .await;
+            }
+            let q = target
+                .split_once('?')
+                .map(|(_, q)| q)
+                .unwrap_or("")
+                .to_string();
+            let as_json = q.split('&').any(|kv| kv == "format=json");
+            let req = crate::tcpdump::CaptureRequest::from_query(&q);
+            let iface = req.iface.clone();
+            let duration_secs = req.duration_secs;
+            let (data, packets, status) =
+                tokio::task::spawn_blocking(move || crate::tcpdump::capture(&req))
+                    .await
+                    .unwrap_or_else(|e| (format!("tcpdump task failed: {e}").into_bytes(), 0, 500));
+            if status != 200 {
+                return respond_json(
+                    &mut socket,
+                    status,
+                    &json!({"code":status,"message":String::from_utf8_lossy(&data),"packets":0}),
+                )
+                .await;
+            }
+            if as_json {
+                const B64: &[u8; 64] =
+                    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+                for chunk in data.chunks(3) {
+                    let b = [
+                        chunk[0],
+                        *chunk.get(1).unwrap_or(&0),
+                        *chunk.get(2).unwrap_or(&0),
+                    ];
+                    out.push(B64[(b[0] >> 2) as usize] as char);
+                    out.push(B64[(((b[0] & 3) << 4) | (b[1] >> 4)) as usize] as char);
+                    out.push(if chunk.len() > 1 {
+                        B64[(((b[1] & 15) << 2) | (b[2] >> 6)) as usize] as char
+                    } else {
+                        '='
+                    });
+                    out.push(if chunk.len() > 2 {
+                        B64[(b[2] & 63) as usize] as char
+                    } else {
+                        '='
+                    });
+                }
+                return respond_json(
+                    &mut socket,
+                    200,
+                    &json!({"code":0,"data":{"packets":packets,"bytes":data.len(),"format":"pcap","base64":out,"interface":iface,"duration_secs":duration_secs}}),
+                )
+                .await;
+            }
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.tcpdump.pcap\r\nContent-Length: {}\r\nContent-Disposition: attachment; filename=\"m7s-capture.pcap\"\r\nX-Pcap-Packets: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+                data.len(),
+                packets
+            );
+            let _ = socket.write_all(head.as_bytes()).await;
+            let _ = socket.write_all(&data).await;
+            let _ = socket.flush().await;
+            return Ok(());
         }
         if path == "/stress/api/count" {
             return respond_json(
@@ -2340,6 +2406,7 @@ where
         || path.starts_with("/api/license/activate")
         || path.starts_with("/api/license/revoke")
         || path.starts_with("/api/admin")
+        || path == "/debug/api/tcpdump"
         || path == "/api/config/reload"
         || path.starts_with("/api/tenants");
     if admin_only && role != "admin" {

@@ -154,3 +154,14 @@ v1.20.1 correction: a fresh Chromium's first WHIP publish connects in ~2.3-2.5 s
 while WHEP pull in the same fresh browser still takes ~15 s, and the answer SDP differs only in
 `a=recvonly` (WHIP) vs `a=sendonly` (WHEP). So the 15 s is **WHEP-direction specific**, not a
 browser per-process cold start; see `OPTIMIZATION_1_20_1_2026-12-17.md`.
+
+## 细粒度错误码与 Web Audio 增益（v1.24）
+
+- `ERROR_CODES`: OK=0, NETWORK=1001, TIMEOUT=1002, UNAUTHORIZED=1003, FORBIDDEN=1004, NOT_FOUND=1005,
+  CONFLICT=1006, BAD_REQUEST=1007, SERVER=1008, MEDIA=1009, ROOM=1010, WEBRTC=1011, INVALID_ARGUMENT=1012；
+  `classifyHttp(status)`/`adapterError`；HTTP/超时/网络错误带 `code/status/url`；
+- Zego 失败触发 `error` 事件 `{errorCode,code,message,action,streamID}`；Agora 触发 `exception` 事件
+  `{code,msg,message,context,streamID}`（join/publish/subscribe/prewarm）；
+- AgoraTrack `setVolume(0..100)` 使用真实 Web Audio：AudioContext→MediaStreamAudioSourceNode→GainNode
+  （gain=volume/100）；音频 play 时静音 `<audio>` 元素避免双声；无 AudioContext 回退 `el.volume`；close 释放节点；
+- Node 测试 55 assertions（新增错误码/HTTP 映射、Zego error、Agora exception、Web Audio 0.4/钳制/静音/清理）。

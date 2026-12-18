@@ -83,7 +83,8 @@ v6 中未实现的路径会回退到原 `/v6/api` → `/api` 别名；其余走 
 
 保留原有的 125 路由覆盖（见 [APIFOX_API_EVALUATION_2026-12-13.md](APIFOX_API_EVALUATION_2026-12-13.md)），
 包括流管理、录制、代理、GB28181 管理、SNMP/告警、插件、鉴权、房间/直播/会议/客服等。
-仅 `/debug/api/tcpdump` 返回 501。
+`/debug/api/tcpdump` 已实现（需主机 `tcpdump` 与 admin/抓包权限；二进制缺失时返回 501 并提示安装或
+`M7S_TCPDUMP`）。
 
 ## 5. 与 Monibuca v6 的已知差异
 
@@ -96,7 +97,7 @@ v6 中未实现的路径会回退到原 `/v6/api` → `/api` 别名；其余走 
 | Admin/监控 | 官方 Admin + 三级上报 + 大盘 | 内置 Admin/播放器/SDK、`/metrics`、告警/SSE |
 | HTTP 连接默认上限 | 1000（`global.http.max_connections`） | 不设默认上限；`M7S_MAX_CONNECTIONS` 可选 |
 | 诊断 | `/health` 404、`/api/summary` 扁平 | `/health` 200、`/api/summary` 旧信封 + v6 summary |
-| tcpdump | 内置（需权限） | 501 |
+| tcpdump | 内置（需主机 tcpdump + admin/CAP_NET_RAW；缺失返回 501） | 有界抓包（pcap/json） |
 | ZEGO/Agora 适配 | 有 | 无 |
 
 ## 6. 参考

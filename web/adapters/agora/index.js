@@ -34,6 +34,33 @@
       this._stream = stream || null;
       this._volume = 100;
       this.enabled = track.enabled !== false;
+      this._audioCtx = null;
+      this._gainNode = null;
+      this._audioSrc = null;
+      this._el = null;
+    }
+    /**
+     * Lazily build a Web Audio gain graph for audio tracks so setVolume()
+     * applies real gain (0..100 -> gain 0..1). Falls back to element volume
+     * when AudioContext is unavailable (e.g. Node tests).
+     */
+    _ensureGain() {
+      if (this.kind !== "audio") return false;
+      if (this._gainNode) return true;
+      const AC = root.AudioContext || root.webkitAudioContext;
+      if (!AC || typeof root.MediaStream === "undefined") return false;
+      try {
+        const ctx = new AC();
+        const src = ctx.createMediaStreamSource(new root.MediaStream([this.track]));
+        const gain = ctx.createGain();
+        gain.gain.value = this._volume / 100;
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        this._audioCtx = ctx;
+        this._audioSrc = src;
+        this._gainNode = gain;
+        return true;
+      } catch (_) { return false; }
     }
     getMediaStreamTrack() { return this.track; }
     async play(element) {
@@ -45,6 +72,12 @@
         el = document.createElement(this.track.kind === "video" ? "video" : "audio");
       }
       if (el) {
+        this._el = el;
+        if (this.kind === "audio" && this._ensureGain()) {
+          // Audio is routed through Web Audio (so gain applies); mute the
+          // element to avoid double playback.
+          el.muted = true;
+        }
         el.srcObject = this._stream || (typeof root.MediaStream !== "undefined" ? new root.MediaStream([this.track]) : null);
         el.autoplay = true;
         try { if (typeof el.play === "function") await el.play(); } catch (_) {}
@@ -52,9 +85,27 @@
       return el;
     }
     stop() { try { this.track.stop(); } catch (_) {} }
-    close() { this.stop(); }
+    close() {
+      this.stop();
+      try { if (this._audioSrc && this._audioSrc.disconnect) this._audioSrc.disconnect(); } catch (_) {}
+      try { if (this._gainNode && this._gainNode.disconnect) this._gainNode.disconnect(); } catch (_) {}
+      try { if (this._audioCtx && this._audioCtx.close) this._audioCtx.close(); } catch (_) {}
+      this._audioCtx = null; this._gainNode = null; this._audioSrc = null;
+    }
     setEnabled(enabled) { this.track.enabled = !!enabled; this.enabled = !!enabled; }
-    setVolume(volume) { this._volume = Number(volume) || 0; }
+    setVolume(volume) {
+      this._volume = Math.max(0, Math.min(100, Number(volume) || 0));
+      if (this.kind === "audio") {
+        this._ensureGain();
+        if (this._gainNode) {
+          try { this._gainNode.gain.value = this._volume / 100; } catch (_) {}
+          if (this._el) { try { this._el.muted = true; } catch (_) {} }
+        } else if (this._el) {
+          try { this._el.volume = this._volume / 100; } catch (_) {}
+        }
+      }
+      return this._volume;
+    }
     async setDevice(deviceId) {
       if (this.track.applyConstraints) {
         const key = this.track.kind === "audio" ? "deviceId" : "deviceId";
@@ -99,6 +150,17 @@
       this.emit("connection-state-change", state);
     }
 
+    /** Normalize to a fine-grained code and emit Agora-style `exception`. */
+    _emitException(e, context, extra) {
+      const code = (e && e.code) || C.ERROR_CODES.WEBRTC;
+      const info = Object.assign(
+        { code, msg: String((e && e.message) || e), context, message: String((e && e.message) || e) },
+        extra || {},
+      );
+      this.emit("exception", info);
+      return e;
+    }
+
     async join(appid, channel, token, uid) {
       this._srv = C.parseServer(appid);
       this.channel = String(channel);
@@ -110,8 +172,8 @@
         const ws = new root.WebSocket(wsUrl);
         this._ws = ws;
         let joined = false;
-        const timer = setTimeout(() => { if (!joined) { try { ws.close(); } catch (_) {} reject(new Error("room join timeout")); } }, 8000);
-        ws.onerror = () => { if (!joined) { clearTimeout(timer); reject(new Error("room websocket error")); } };
+        const timer = setTimeout(() => { if (!joined) { try { ws.close(); } catch (_) {} reject(this._emitException(C.adapterError(C.ERROR_CODES.TIMEOUT, "room join timeout"), "join")); } }, 8000);
+        ws.onerror = () => { if (!joined) { clearTimeout(timer); reject(this._emitException(C.adapterError(C.ERROR_CODES.ROOM, "room websocket error"), "join")); } };
         ws.onclose = () => { if (joined) this._setState("DISCONNECTED"); };
         ws.onmessage = (ev) => {
           const text = typeof ev.data === "string" ? ev.data : String(ev.data || "");
@@ -179,7 +241,9 @@
       this._local = tracks;
       const mediaTracks = tracks.map((t) => (t.getMediaStreamTrack ? t.getMediaStreamTrack() : t));
       const streamID = (this.config && this.config.streamName) || `${this.channel}-${this.uid}`;
-      this._publisher = await C.whipPublish(this._srv, streamID, mediaTracks, { app: "live", iceServers: this.config.iceServers || [] });
+      try {
+        this._publisher = await C.whipPublish(this._srv, streamID, mediaTracks, { app: "live", iceServers: this.config.iceServers || [] });
+      } catch (e) { throw this._emitException(e, "publish", { streamID }); }
       return this._publisher;
     }
 
@@ -191,7 +255,9 @@
       const userID = user && (user.uid || user.userID || user.id) || String(user);
       let session = this._remote.get(userID);
       if (!session) {
-        session = await C.whepPlay(this._srv, userID, { app: "live", iceServers: this.config.iceServers || [] });
+        try {
+          session = await C.whepPlay(this._srv, userID, { app: "live", iceServers: this.config.iceServers || [] });
+        } catch (e) { throw this._emitException(e, "subscribe", { streamID: userID }); }
         this._remote.set(userID, session);
         if (session.media.getTracks().length === 0) {
           await new Promise((resolve) => {
@@ -209,7 +275,7 @@
       if (mediaType === "video") track = tracks.find((t) => t.kind === "video") || tracks[0];
       else if (mediaType === "audio") track = tracks.find((t) => t.kind === "audio") || tracks[0];
       else track = tracks[0];
-      if (!track) throw new Error("no remote " + (mediaType || "media") + " track");
+      if (!track) throw this._emitException(C.adapterError(C.ERROR_CODES.NOT_FOUND, "no remote " + (mediaType || "media") + " track"), "subscribe", { streamID: userID });
       if (user && typeof user === "object") user._remoteStream = session.media;
       return new AgoraTrack(track, session.media, track.kind);
     }
@@ -240,8 +306,11 @@
     async prewarm(streamID, options) {
       const id = String(streamID);
       if (this._warm.has(id)) return this._warm.get(id);
-      const session = await C.prewarm(this._srv, id,
-        Object.assign({ app: "live", iceServers: this.config.iceServers || [] }, options || {}));
+      let session;
+      try {
+        session = await C.prewarm(this._srv, id,
+          Object.assign({ app: "live", iceServers: this.config.iceServers || [] }, options || {}));
+      } catch (e) { throw this._emitException(e, "prewarm", { streamID: id }); }
       this._warm.set(id, session);
       return session;
     }

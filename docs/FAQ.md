@@ -27,7 +27,7 @@ paused 流不会被 idle 清理。
 
 ## 4. 为什么还有 API 返回 501？
 
-目前只剩 `tcpdump` 需要 `CAP_NET_RAW`/主机抓包权限；
+`tcpdump` 已支持有界抓包（`/debug/api/tcpdump`，admin；需主机安装 tcpdump 与抓包权限）——无二进制时返回 501；
 RTP/PS 的 send/receive 已在 v1.3.0 实现，stress API 已在 v1.4.0 实现。
 详见 `API_UNSUPPORTED_2026-12-13.md`。
 

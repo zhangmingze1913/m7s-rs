@@ -27,6 +27,77 @@ use m7s_rs::webrtc;
 use m7s_rs::webtransport;
 use m7s_rs::whip;
 
+/// Optional jemalloc global allocator (Linux): `--features jemalloc` links the
+/// system `libjemalloc` (apk add jemalloc jemalloc-dev). No extra crates and a
+/// no-op on non-Linux targets; default builds keep the system/musl allocator.
+#[cfg(all(feature = "jemalloc", target_os = "linux"))]
+mod jemalloc_alloc {
+    use std::alloc::{GlobalAlloc, Layout};
+
+    #[link(name = "jemalloc")]
+    unsafe extern "C" {
+        fn malloc(size: usize) -> *mut u8;
+        fn calloc(n: usize, size: usize) -> *mut u8;
+        fn realloc(ptr: *mut u8, size: usize) -> *mut u8;
+        fn free(ptr: *mut u8);
+        fn posix_memalign(memptr: *mut *mut u8, align: usize, size: usize) -> i32;
+    }
+
+    pub struct Jemalloc;
+
+    unsafe impl GlobalAlloc for Jemalloc {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            let size = layout.size().max(1);
+            if layout.align() <= 8 {
+                return unsafe { malloc(size) };
+            }
+            let align = layout.align().max(std::mem::size_of::<*mut u8>());
+            let mut p: *mut u8 = std::ptr::null_mut();
+            if unsafe { posix_memalign(&mut p, align, size) } == 0 {
+                p
+            } else {
+                std::ptr::null_mut()
+            }
+        }
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            let size = layout.size().max(1);
+            if layout.align() <= 8 {
+                return unsafe { calloc(1, size) };
+            }
+            let p = unsafe { self.alloc(layout) };
+            if !p.is_null() {
+                unsafe { std::ptr::write_bytes(p, 0, size) };
+            }
+            p
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, _layout: Layout) {
+            unsafe { free(ptr) };
+        }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            if layout.align() <= 8 {
+                return unsafe { realloc(ptr, new_size.max(1)) };
+            }
+            let np = unsafe {
+                self.alloc(Layout::from_size_align_unchecked(
+                    new_size.max(1),
+                    layout.align(),
+                ))
+            };
+            if !np.is_null() {
+                unsafe {
+                    std::ptr::copy_nonoverlapping(ptr, np, layout.size().min(new_size));
+                    free(ptr);
+                }
+            }
+            np
+        }
+    }
+}
+
+#[cfg(all(feature = "jemalloc", target_os = "linux"))]
+#[global_allocator]
+static GLOBAL_ALLOC: jemalloc_alloc::Jemalloc = jemalloc_alloc::Jemalloc;
+
 #[derive(Debug, Parser)]
 #[command(
     name = "m7s-rs",

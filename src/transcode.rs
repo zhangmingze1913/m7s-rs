@@ -43,7 +43,7 @@ fn next_id() -> u64 {
 
 fn ffmpeg() -> String {
     std::env::var("M7S_FFMPEG").unwrap_or_else(|_| {
-        if std::path::Path::new("node_modules/ffmpeg-static/ffmpeg.exe").exists() {
+        if cfg!(windows) && std::path::Path::new("node_modules/ffmpeg-static/ffmpeg.exe").exists() {
             "node_modules/ffmpeg-static/ffmpeg.exe".into()
         } else {
             "ffmpeg".into()

@@ -89,5 +89,5 @@ publish_key = ""       # 可选推流鉴权
 
 - 不要将 API 无鉴权暴露公网；
 - 推流 key 与 API token 分权；
-- 容器内不建议开启 tcpdump；
+- 容器内不建议开启 tcpdump；宿主机可用 `GET /debug/api/tcpdump?iface=any&packets=200&duration=3`（admin，需 tcpdump 与抓包权限）
 - GB28181/SIP 端口按需开放。

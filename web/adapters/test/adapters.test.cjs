@@ -61,10 +61,26 @@ class MockWS {
   emit(obj) { if (this.onmessage) this.onmessage({ data: typeof obj === "string" ? obj : JSON.stringify(obj) }); }
 }
 MockWS.instances = [];
+class MockAudioContext {
+  constructor() {
+    this.destination = {};
+    this.closed = false;
+    this.gainNode = null;
+    MockAudioContext.last = this;
+  }
+  createMediaStreamSource() { return { disconnected: false, connect() { return this; }, disconnect() { this.disconnected = true; } }; }
+  createGain() {
+    const g = { gain: { value: 1 }, disconnected: false, connect() { return this; }, disconnect() { this.disconnected = true; } };
+    this.gainNode = g;
+    return g;
+  }
+  close() { this.closed = true; }
+}
 
 globalThis.MediaStream = MockMediaStream;
 globalThis.RTCPeerConnection = MockPC;
 globalThis.WebSocket = MockWS;
+globalThis.AudioContext = MockAudioContext;
 globalThis.navigator = {
   mediaDevices: {
     async getUserMedia(c) {
@@ -100,6 +116,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
   return { ok: true, status: 200, text: async () => "{}", headers: { get: () => null } };
 };
+const BASE_FETCH = globalThis.fetch;
 
 const C = require("../adapter_common.js");
 const { ZegoExpressEngine } = require("../zego/index.js");
@@ -113,6 +130,16 @@ async function testCommon() {
   const ps = await C.prewarm("ws://127.0.0.1:18180", "stream-1");
   ok(ps.media.getTracks().length === 1, "common prewarm WHEP session");
   ps.close();
+  ok(C.classifyHttp(401) === C.ERROR_CODES.UNAUTHORIZED && C.classifyHttp(403) === C.ERROR_CODES.FORBIDDEN, "classifyHttp 401/403");
+  ok(C.classifyHttp(404) === C.ERROR_CODES.NOT_FOUND && C.classifyHttp(500) === C.ERROR_CODES.SERVER, "classifyHttp 404/500");
+  globalThis.fetch = async () => ({ ok: false, status: 404, text: async () => "not found", headers: { get: () => null } });
+  try {
+    await C.whepPlay("ws://127.0.0.1:18180", "missing");
+    ok(false, "whep 404 should reject");
+  } catch (e) {
+    ok(e.code === C.ERROR_CODES.NOT_FOUND && e.status === 404, "whep 404 fine-grained code");
+  }
+  globalThis.fetch = BASE_FETCH;
 }
 
 async function testZego() {
@@ -169,6 +196,17 @@ async function testZego() {
   const devs = await engine.enumDevices();
   ok(devs.cameras.length === 1 && devs.microphones.length === 1 && devs.speakers.length === 1, "zego enumDevices");
   ok(await engine.useVideoDevice(local, "cam1"), "zego useVideoDevice");
+  const zerrs = [];
+  engine.on("error", (e) => zerrs.push(e));
+  globalThis.fetch = async () => ({ ok: false, status: 403, text: async () => "forbidden", headers: { get: () => null } });
+  try {
+    await engine.startPlayingStream("bad-stream");
+    ok(false, "zego 403 should reject");
+  } catch (e) {
+    ok(e.code === C.ERROR_CODES.FORBIDDEN && e.status === 403, "zego 403 fine-grained code");
+  }
+  ok(zerrs.length === 1 && zerrs[0].errorCode === C.ERROR_CODES.FORBIDDEN && zerrs[0].action === "startPlayingStream" && zerrs[0].streamID === "bad-stream", "zego error event with fine-grained code");
+  globalThis.fetch = BASE_FETCH;
   await engine.destroyEngine();
   ok(ws.closed, "zego destroy closes ws");
 }
@@ -216,6 +254,27 @@ async function testAgora() {
   const el2 = { srcObject: null, play: async () => {} };
   await track.play(el2);
   ok(el2.srcObject === remoteUser._remoteStream, "agora remote track.play");
+  // Web Audio gain: setVolume maps 0..100 to gain 0..1 and mutes the element to avoid double playback.
+  const ael = { srcObject: null, muted: false, volume: 1, play: async () => {} };
+  await audio.play(ael);
+  ok(audio._gainNode && audio._audioCtx && MockAudioContext.last.closed === false, "agora audio play creates Web Audio graph");
+  audio.setVolume(40);
+  ok(Math.abs(audio._gainNode.gain.value - 0.4) < 1e-9 && ael.muted === true, "agora Web Audio gain 0.4 + element muted");
+  ok(audio.setVolume(150) === 100 && Math.abs(audio._gainNode.gain.value - 1) < 1e-9, "agora setVolume clamps to 100");
+  const aCtx = audio._audioCtx;
+  audio.close();
+  ok(aCtx.closed === true && audio._gainNode === null && audio._audioCtx === null, "agora audio close tears down Web Audio graph");
+  const aexc = [];
+  client.on("exception", (e) => aexc.push(e));
+  globalThis.fetch = async () => ({ ok: false, status: 403, text: async () => "forbidden", headers: { get: () => null } });
+  try {
+    await client.subscribe({ uid: "forbidden-stream" }, "video");
+    ok(false, "agora 403 should reject");
+  } catch (e) {
+    ok(e.code === C.ERROR_CODES.FORBIDDEN, "agora 403 fine-grained code");
+  }
+  ok(aexc.length === 1 && aexc[0].code === C.ERROR_CODES.FORBIDDEN && aexc[0].context === "subscribe", "agora exception event with fine-grained code");
+  globalThis.fetch = BASE_FETCH;
   await client.unsubscribe(remoteUser);
   await client.unpublish();
   await client.leave();

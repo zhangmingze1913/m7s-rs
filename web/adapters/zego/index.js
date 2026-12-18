@@ -96,6 +96,17 @@
       return C.listStreams(this._srv);
     }
 
+    /** Normalize to a fine-grained code and emit Zego-style `error` event. */
+    _emitError(e, action, extra) {
+      const code = (e && e.code) || C.ERROR_CODES.WEBRTC;
+      const info = Object.assign(
+        { errorCode: code, code, message: String((e && e.message) || e), action },
+        extra || {},
+      );
+      this.emit("error", info);
+      return e;
+    }
+
     async loginRoom(roomID, token, user, _config) {
       if (this._destroyed) return { errorCode: 1, state: "DESTROYED" };
       const userID = (user && (user.userID || user.userId || user.id)) || "user";
@@ -108,11 +119,11 @@
         const ws = new root.WebSocket(wsUrl);
         this._ws = ws;
         let joined = false;
-        const timer = setTimeout(() => { if (!joined) { try { ws.close(); } catch (_) {} reject(new Error("room join timeout")); } }, 8000);
+        const timer = setTimeout(() => { if (!joined) { try { ws.close(); } catch (_) {} reject(this._emitError(C.adapterError(C.ERROR_CODES.TIMEOUT, "room join timeout"), "loginRoom")); } }, 8000);
         ws.onopen = () => {};
-        ws.onerror = () => { if (!joined) { clearTimeout(timer); reject(new Error("room websocket error")); } };
+        ws.onerror = () => { if (!joined) { clearTimeout(timer); reject(this._emitError(C.adapterError(C.ERROR_CODES.ROOM, "room websocket error"), "loginRoom")); } };
         ws.onclose = () => {
-          if (!joined) { clearTimeout(timer); reject(new Error("room websocket closed")); }
+          if (!joined) { clearTimeout(timer); reject(this._emitError(C.adapterError(C.ERROR_CODES.ROOM, "room websocket closed"), "loginRoom")); }
           this.emit("roomStateChanged", { roomID: this._roomID, state: "DISCONNECTED" });
         };
         ws.onmessage = (ev) => {
@@ -219,8 +230,11 @@
     async startPublishingStream(streamID, localStream, options) {
       const tracks = localStream && localStream.tracks ? localStream.tracks :
         localStream && localStream.stream ? localStream.stream.getTracks() : [];
-      const session = await C.whipPublish(this._srv, String(streamID), tracks,
-        Object.assign({ app: this.options.app, iceServers: this.options.iceServers }, options || {}));
+      let session;
+      try {
+        session = await C.whipPublish(this._srv, String(streamID), tracks,
+          Object.assign({ app: this.options.app, iceServers: this.options.iceServers }, options || {}));
+      } catch (e) { throw this._emitError(e, "startPublishingStream", { streamID: String(streamID) }); }
       this._publishers.set(String(streamID), session);
       this._startQuality(String(streamID), session.pc, "pub");
       this.emit("publisherStateUpdate", { streamID: String(streamID), state: "PUBLISHING" });
@@ -276,8 +290,11 @@
 
     async startPlayingStream(streamID, option) {
       const id = String(streamID);
-      const session = await C.whepPlay(this._srv, id,
-        Object.assign({ app: this.options.app, iceServers: this.options.iceServers }, option || {}));
+      let session;
+      try {
+        session = await C.whepPlay(this._srv, id,
+          Object.assign({ app: this.options.app, iceServers: this.options.iceServers }, option || {}));
+      } catch (e) { throw this._emitError(e, "startPlayingStream", { streamID: id }); }
       this._players.set(id, session);
       this._remoteStreams.add(session.media);
       this._startQuality(id, session.pc, "play");
@@ -303,8 +320,11 @@
     async prewarm(streamID, option) {
       const id = String(streamID);
       if (this._warm.has(id)) return this._warm.get(id);
-      const session = await C.prewarm(this._srv, id,
-        Object.assign({ app: this.options.app, iceServers: this.options.iceServers }, option || {}));
+      let session;
+      try {
+        session = await C.prewarm(this._srv, id,
+          Object.assign({ app: this.options.app, iceServers: this.options.iceServers }, option || {}));
+      } catch (e) { throw this._emitError(e, "prewarm", { streamID: id }); }
       this._warm.set(id, session);
       return session;
     }

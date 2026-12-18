@@ -744,7 +744,7 @@ async fn audio_feed(
         .collect();
     let mut rx = stream.tap();
     let ffmpeg = std::env::var("M7S_FFMPEG").unwrap_or_else(|_| {
-        if std::path::Path::new("node_modules/ffmpeg-static/ffmpeg.exe").exists() {
+        if cfg!(windows) && std::path::Path::new("node_modules/ffmpeg-static/ffmpeg.exe").exists() {
             "node_modules/ffmpeg-static/ffmpeg.exe".to_string()
         } else {
             "ffmpeg".to_string()

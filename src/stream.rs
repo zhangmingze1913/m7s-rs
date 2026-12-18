@@ -99,6 +99,11 @@ pub struct Stream {
     dispatcher: Arc<crate::dispatcher::Dispatcher>,
     /// Cached dispatcher-pool shard index; the stream key never changes.
     worker_idx: std::sync::OnceLock<usize>,
+    /// Independent IDR/keyframe index: (timestamp_ms, cumulative bytes) for the
+    /// most recent keyframes, newest at the back (bounded to 64 entries).
+    idr_index: std::sync::Mutex<std::collections::VecDeque<(u32, u64)>>,
+    idr_count: AtomicU64,
+    last_idr_ts: AtomicU32,
 }
 
 impl Stream {
@@ -131,6 +136,9 @@ impl Stream {
             tap_tx: std::sync::OnceLock::new(),
             dispatcher: crate::dispatcher::Dispatcher::new(150),
             worker_idx: std::sync::OnceLock::new(),
+            idr_index: std::sync::Mutex::new(std::collections::VecDeque::new()),
+            idr_count: AtomicU64::new(0),
+            last_idr_ts: AtomicU32::new(0),
         }
     }
 
@@ -184,6 +192,19 @@ impl Stream {
         }
         self.bytes
             .fetch_add(tag.data.len() as u64 + 11, Ordering::Relaxed);
+        // Independent IDR list: maintained on the publish hot path with a cheap
+        // branch (keyframes only), so late-join/seek/status can query recent
+        // keyframe timestamps without scanning the RingBuffer window.
+        if tag.is_video_keyframe() {
+            self.idr_count.fetch_add(1, Ordering::Relaxed);
+            self.last_idr_ts.store(tag.timestamp, Ordering::Relaxed);
+            if let Ok(mut q) = self.idr_index.lock() {
+                q.push_back((tag.timestamp, self.bytes.load(Ordering::Relaxed)));
+                while q.len() > 64 {
+                    q.pop_front();
+                }
+            }
+        }
         // AVC/AAC sequence headers replace any previous config of same type.
         if (tag.tag_type == 9 || tag.tag_type == 8)
             && tag.data.len() > 1
@@ -229,7 +250,16 @@ impl Stream {
         // Replay at most the latest keyframe GOP. Sending all 500 tags to
         // every new 10K viewer made join bursts write megabytes per client.
         let mut recent = self.ring.snapshot(self.gop_cache);
-        if let Some(pos) = recent.iter().rposition(|t| t.is_video_keyframe()) {
+        // Prefer the independent IDR index (O(1) timestamp lookup) to find the
+        // latest keyframe in the snapshot; fall back to the ring scan when the
+        // index has no entry (e.g. keyframe predates this index).
+        let latest_idr = self.latest_idr_ts();
+        let pos = latest_idr.and_then(|ts| {
+            recent
+                .iter()
+                .rposition(|t| t.is_video_keyframe() && t.timestamp == ts)
+        });
+        if let Some(pos) = pos.or_else(|| recent.iter().rposition(|t| t.is_video_keyframe())) {
             recent.drain(..pos);
         } else {
             // No keyframe in the cache: a viewer cannot start decoding from
@@ -243,6 +273,19 @@ impl Stream {
         }
         out.extend(recent);
         out
+    }
+
+    /// Latest codec config tags (AVC/AAC sequence headers) only. Used to seed a
+    /// freshly-started HTTP-FLV hub so late-joining viewers (and audio-only
+    /// streams converted from Opus→AAC, whose ASC is published once at start)
+    /// still receive the decoder configuration before live frames.
+    pub fn config_snapshot(&self) -> Vec<SharedTag> {
+        self.configs
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect()
     }
 
     /// Full cache without latest-GOP trimming, for VOD/fMP4 playlist logic.
@@ -278,6 +321,26 @@ impl Stream {
             }
         });
         (has_video, has_key)
+    }
+
+    /// Latest keyframe timestamp (ms) recorded in the independent IDR index.
+    pub fn latest_idr_ts(&self) -> Option<u32> {
+        let q = self.idr_index.lock().ok()?;
+        q.back().map(|e| e.0)
+    }
+
+    /// Total keyframes seen on this stream (monotonic).
+    pub fn idr_count(&self) -> u64 {
+        self.idr_count.load(Ordering::Relaxed)
+    }
+
+    /// Independent IDR list: recent `(timestamp_ms, cumulative_bytes)` entries,
+    /// oldest first, at most 64 (newest at the back).
+    pub fn idr_list(&self) -> Vec<(u32, u64)> {
+        self.idr_index
+            .lock()
+            .map(|q| q.iter().copied().collect())
+            .unwrap_or_default()
     }
 
     pub fn ring_reader_latest(&self) -> crate::ring::RingReader<FlvTag> {
@@ -496,6 +559,8 @@ impl Stream {
             "audio_codec": self.audio_codec(),
             "latency_p99_us": self.latency_p99(),
             "latency_samples": self.latencies.len(),
+            "idr_count": self.idr_count.load(Ordering::Relaxed),
+            "last_idr_ms": self.last_idr_ts.load(Ordering::Relaxed),
         })
     }
 
@@ -512,6 +577,7 @@ impl Stream {
             "video_codec": self.video_codec(),
             "audio_codec": self.audio_codec(),
             "cached_tags": self.ring.len().min(self.gop_cache),
+            "idr_count": self.idr_count.load(Ordering::Relaxed),
         })
     }
 }

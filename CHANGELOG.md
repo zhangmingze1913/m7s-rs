@@ -2,6 +2,35 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.24.0] - 2026-12-18
+
+### Implemented previously-listed gaps: tcpdump, IDR index, Opus→AAC, error codes/Web Audio, jemalloc
+- tcpdump: /debug/api/tcpdump is no longer a hard-coded 501. New src/tcpdump.rs runs host tcpdump
+  (no shell, M7S_TCPDUMP override, bounded packets 1..5000/duration 1..30 s/snaplen/filter) behind admin
+  auth; returns pcap binary (X-Pcap-Packets) or base64 JSON; missing binary → 501 + hint, permission → 403.
+  Measured with tcpdump 4.99.6: JSON 8 packets/1071 B (pcap magic d4c3b2a1); binary 200 / 4 packets / 482 B.
+- Independent IDR index: Stream.idr_index (≤64 (ts,bytes) entries, keyframes only), idr_count,
+  last_idr_ts, idr_list(), latest_idr_ts(); exposed as idr_count/last_idr_ms in stream JSON and
+  idr_count in brief; cache_snapshot() prefers the IDR index. Measured RTMP H264: idr_count=5,
+  last_idr_ms=3960.
+- Automatic Opus→AAC for WHIP: on_track now splits audio/video; Opus RTP → minimal Ogg Opus muxer →
+  ffmpeg AAC (-f ogg pipe, stderr drained, nobuffer/probesize) → ADTS parser (correct FLV ASC:
+  AAC-LC 48k stereo = 0x11 0x90) → FLV AAC tags. Fixes: ffmpeg_bin uses ffmpeg-static .exe only on
+  Windows (WSL was spawning Windows ffmpeg.exe with broken pipes); HTTP-FLV hub seeds config_batch
+  from Stream::config_snapshot() so late joiners get AAC ASC. Measured: H264+Opus WHIP → FLV decodes
+  Audio: aac (LC), 48000 Hz, stereo + H264 320×240; browser audio-only WHIP → audio_codec=aac.
+- Fine-grained adapter error codes: ERROR_CODES 0/1001..1012, classifyHttp/adapterError; Zego error
+  event; Agora exception event. Web Audio gain: AgoraTrack.setVolume creates AudioContext→GainNode
+  (gain=vol/100), mutes element to avoid double audio, clamps 0..100, close tears down; fallback el.volume.
+  Node tests **55 assertions** (was 44).
+- Optional jemalloc feature ([features] jemalloc; no new crates/lock change; Linux links system
+  libjemalloc via GlobalAlloc; no-op elsewhere). Built with --features jemalloc and ran 30K viewers:
+  30,000/30,000, 0 errors, peak RSS 461,412 KB, CPU 3,750 ticks — no improvement vs system/musl
+  (421.5 MB / 3,409 ticks), so it stays off by default (documented).
+- Tests: new tests/idr_list.rs (2), src/tcpdump.rs (3), ogg_opus.rs (3) → suite **387 passed**;
+  Chromium adapter E2E errors: []; docs OPTIMIZATION_1_24_0_2026-12-18.md, RELEASE_NOTES_1_24_0.md,
+  DELIVERY_1_24_0.md; README/ADAPTERS/COMPATIBILITY/FAQ/OPERATIONS/docs index updated.
+
 ## [1.23.0] - 2026-12-18
 
 ### Monitoring API optimization after the 8K-stream threshold

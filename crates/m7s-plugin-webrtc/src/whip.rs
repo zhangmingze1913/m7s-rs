@@ -186,39 +186,58 @@ pub fn attach_ingest(
     let stop_ingest = stop.clone();
     pc.on_track(Box::new(move |track, receiver, _transceiver| {
         let rid = track.rid().to_string();
+        let is_audio = track.kind() == webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Audio;
+        let codec_mime = track.codec().capability.mime_type.to_ascii_lowercase();
         let key = key.clone();
         let selected = selected.clone();
         let stream = ingest.clone();
         let pli_secs = crate::pli_interval_secs();
         let pli_receiver = receiver.clone();
         let pli_track = track.clone();
-        tokio::spawn(async move {
-            if pli_secs == 0 {
-                return;
-            }
-            let mut ticker =
-                tokio::time::interval(std::time::Duration::from_secs(pli_secs));
-            loop {
-                ticker.tick().await;
-                let pli =
-                    webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication {
-                        sender_ssrc: 1,
-                        media_ssrc: pli_track.ssrc(),
-                    };
-                let packets: Vec<Box<dyn webrtc::rtcp::packet::Packet + Send + Sync>> =
-                    vec![Box::new(pli)];
-                if pli_receiver
-                    .transport()
-                    .write_rtcp(&packets)
-                    .await
-                    .is_err()
-                {
-                    break;
+        if !is_audio {
+            tokio::spawn(async move {
+                if pli_secs == 0 {
+                    return;
                 }
-            }
-        });
+                let mut ticker =
+                    tokio::time::interval(std::time::Duration::from_secs(pli_secs));
+                loop {
+                    ticker.tick().await;
+                    let pli =
+                        webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication {
+                            sender_ssrc: 1,
+                            media_ssrc: pli_track.ssrc(),
+                        };
+                    let packets: Vec<Box<dyn webrtc::rtcp::packet::Packet + Send + Sync>> =
+                        vec![Box::new(pli)];
+                    if pli_receiver
+                        .transport()
+                        .write_rtcp(&packets)
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        }
         let stop_for_session = stop_ingest.clone();
         Box::pin(async move {
+            if is_audio {
+                // Browser WHIP publishers send Opus audio. Convert it to AAC
+                // automatically (Ogg Opus -> ffmpeg AAC -> FLV AAC tags) so
+                // RTMP/FLV/HLS subscribers get standard AAC audio.
+                let stream = stream.clone();
+                let stop = stop_for_session.clone();
+                tokio::spawn(async move {
+                    if codec_mime.contains("opus") {
+                        ingest_opus_audio(track, stream, stop).await;
+                    } else {
+                        log::warn!("WHIP audio codec {codec_mime} not supported (Opus only)");
+                    }
+                });
+                return;
+            }
             let stop = stop_for_session;
             tokio::spawn(async move {
                 let mut depack = H264Packet::default();
@@ -311,6 +330,184 @@ pub fn attach_ingest(
         }
     });
     stop
+}
+
+fn ffmpeg_bin() -> String {
+    std::env::var("M7S_FFMPEG").unwrap_or_else(|_| {
+        if cfg!(windows) && std::path::Path::new("node_modules/ffmpeg-static/ffmpeg.exe").exists() {
+            "node_modules/ffmpeg-static/ffmpeg.exe".to_string()
+        } else {
+            "ffmpeg".to_string()
+        }
+    })
+}
+
+/// Opus RTP -> Ogg Opus (minimal muxer) -> ffmpeg AAC -> FLV AAC tags.
+async fn ingest_opus_audio(
+    track: Arc<webrtc::track::track_remote::TrackRemote>,
+    stream: Arc<dyn m7s_sdk::TagStream>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) {
+    use tokio::io::AsyncReadExt;
+    let channels = track.codec().capability.channels.clamp(1, 2) as u8;
+    log::info!(
+        "WHIP Opus->AAC start ssrc={} mime={} channels={channels}",
+        track.ssrc(),
+        track.codec().capability.mime_type
+    );
+    let mut writer = crate::ogg_opus::OggOpusWriter::new(channels);
+    let mut child = match tokio::process::Command::new(ffmpeg_bin())
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "warning",
+            "-fflags",
+            "nobuffer",
+            "-probesize",
+            "32",
+            "-analyzeduration",
+            "0",
+            "-f",
+            "ogg",
+            "-i",
+            "pipe:0",
+            "-vn",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "64k",
+            "-ar",
+            "48000",
+            "-ac",
+            &channels.to_string(),
+            "-f",
+            "adts",
+            "pipe:1",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            log::warn!("WHIP Opus->AAC: cannot spawn ffmpeg ({e}); audio dropped");
+            return;
+        }
+    };
+    let mut stdin = match child.stdin.take() {
+        Some(s) => s,
+        None => return,
+    };
+    let mut stdout = match child.stdout.take() {
+        Some(s) => s,
+        None => return,
+    };
+    let stderr = child.stderr.take();
+    let mut dump = std::env::var("M7S_OPUS_DUMP")
+        .ok()
+        .and_then(|p| std::fs::File::create(p).ok());
+    let headers = writer.header_pages();
+    if let Some(f) = &mut dump {
+        use std::io::Write as _;
+        let _ = f.write_all(&headers);
+    }
+    if stdin.write_all(&headers).await.is_err() {
+        return;
+    }
+    let reader_stream = stream.clone();
+    let reader = tokio::spawn(async move {
+        let mut buf: Vec<u8> = Vec::with_capacity(8192);
+        let mut asc_sent = false;
+        let mut n: u64 = 0;
+        let mut chunk = [0u8; 4096];
+        loop {
+            let k = match stdout.read(&mut chunk).await {
+                Ok(0) | Err(_) => break,
+                Ok(k) => k,
+            };
+            buf.extend_from_slice(&chunk[..k]);
+            for f in crate::ogg_opus::parse_adts(&mut buf) {
+                if !asc_sent {
+                    reader_stream.push_tag(8, 0, vec![0xAF, 0x00, f.asc[0], f.asc[1]]);
+                    asc_sent = true;
+                }
+                let ts = (n * 1024 * 1000 / 48_000) as u32;
+                let mut data = Vec::with_capacity(2 + f.payload.len());
+                data.push(0xAF);
+                data.push(0x01);
+                data.extend_from_slice(&f.payload);
+                reader_stream.push_tag(8, ts, data);
+                n += 1;
+            }
+        }
+        log::info!("WHIP Opus->AAC: {n} AAC frames encoded");
+    });
+    let err_reader = tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        if let Some(mut e) = stderr {
+            // Drain stderr concurrently: a full pipe would block ffmpeg's
+            // output/encoder and stall the AAC frames.
+            let mut buf = [0u8; 1024];
+            loop {
+                match e.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(k) => {
+                        let s = String::from_utf8_lossy(&buf[..k]);
+                        if !s.trim().is_empty() {
+                            log::warn!(
+                                "WHIP ffmpeg stderr: {}",
+                                s.trim().chars().take(500).collect::<String>()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    });
+    let mut first_ts: Option<u32> = None;
+    let mut rtp_count: u64 = 0;
+    let mut sent_bytes: u64 = 0;
+    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+        match track.read_rtp().await {
+            Ok((pkt, _)) => {
+                if pkt.payload.is_empty() {
+                    continue;
+                }
+                first_ts.get_or_insert(pkt.header.timestamp);
+                rtp_count += 1;
+                if rtp_count <= 3 || rtp_count % 50 == 0 {
+                    log::info!(
+                        "WHIP Opus RTP count={rtp_count} payload={} ts={} head={:02x?}",
+                        pkt.payload.len(),
+                        pkt.header.timestamp,
+                        &pkt.payload[..pkt.payload.len().min(4)]
+                    );
+                }
+                writer.set_samples_per_packet(
+                    crate::ogg_opus::OggOpusWriter::packet_samples(&pkt.payload).max(120),
+                );
+                let page = writer.push_packet(&pkt.payload);
+                if let Some(f) = &mut dump {
+                    use std::io::Write as _;
+                    let _ = f.write_all(&page);
+                }
+                sent_bytes += page.len() as u64;
+                if rtp_count <= 3 || rtp_count % 50 == 0 {
+                    log::info!("WHIP Opus sent bytes={sent_bytes} rtp={rtp_count}");
+                }
+                if stdin.write_all(&page).await.is_err() {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    drop(stdin);
+    let _ = reader.await;
+    let _ = err_reader.await;
+    let _ = child.wait().await;
+    log::info!("WHIP Opus->AAC end: {rtp_count} Opus RTP packets");
 }
 
 fn avc_config(sps: &[u8], pps: &[u8]) -> Vec<u8> {

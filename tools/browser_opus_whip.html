@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Browser WHIP Opus publisher</title></head>
+<body><pre id="out">starting</pre>
+<script>
+(async () => {
+  const out = document.getElementById('out');
+  window.__log = [];
+  const log = (m) => { window.__log.push(m); out.textContent = JSON.stringify(window.__log); };
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const pc = new RTCPeerConnection();
+    for (const t of stream.getTracks()) pc.addTrack(t, stream);
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await new Promise((r) => { const t = setTimeout(r, 2500); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } }; });
+    const res = await fetch('http://127.0.0.1:18080/webrtc/whip?app=live&stream=browser-opus', { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
+    const text = await res.text();
+    log({ step: 'whip', status: res.status, bytes: text.length, tracks: stream.getTracks().map((t) => t.kind), offerAudio: pc.localDescription.sdp.includes('m=audio'), answerAudio: text.includes('m=audio'), answerHasOpus: text.includes('opus'), answerMid: (text.match(/^m=.*$/gm) || []).join('|') });
+    if (res.ok) {
+      await pc.setRemoteDescription({ type: 'answer', sdp: text });
+      pc.onconnectionstatechange = () => log({ step: 'state', state: pc.connectionState });
+    }
+    setTimeout(() => { try { pc.close(); stream.getTracks().forEach((t) => t.stop()); } catch (_) {} }, 20000);
+  } catch (e) { log({ error: String(e) }); }
+})();
+</script></body></html>

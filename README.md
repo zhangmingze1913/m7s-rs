@@ -4,10 +4,10 @@
 （WHIP/WHEP）、SRT、GB28181、WebTransport、RTP/PS 等协议，内置零拷贝 RingBuffer、分片 Dispatcher、
 Origin/Edge QUIC 集群、录制、截图、转码、房间 IM、Agora/Zego 兼容适配层、完整 REST API 与运维能力。
 
-> **版本：v1.23.0（2026-12-18）** · MIT · Rust 1.94+ / edition 2024
-> 379 项全量测试通过 · 适配层 Node 44 assertions · 真实 Chromium E2E `errors: []`
+> **版本：v1.24.0（2026-12-18）** · MIT · Rust 1.94+ / edition 2024
+> 387 项全量测试通过 · 适配层 Node 55 assertions · 真实 Chromium E2E `errors: []`
 > 30K 观众 **421 MB** · 独立压测机 50K 全量 **789 MB** · 高码率扇出最高 **9.46 Gbps / 24K 观众**（本机阈值）
-> 详见 [全场景基准](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)、[全业务阈值报告](docs/THRESHOLD_1_22_0_2026-12-18.md) 与 [v1.23 监控 API 优化](docs/OPTIMIZATION_1_23_0_2026-12-18.md)。
+> 详见 [全场景基准](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)、[全业务阈值报告](docs/THRESHOLD_1_22_0_2026-12-18.md)、[v1.23 监控 API 优化](docs/OPTIMIZATION_1_23_0_2026-12-18.md) 与 [v1.24 差异功能实现](docs/OPTIMIZATION_1_24_0_2026-12-18.md)。
 
 ## 目录
 
@@ -255,10 +255,17 @@ publish_key = ""
   `PUT /config/{plugin}`、`POST /config/validate`、`POST /config/reset/{plugin}`、`GET /config/debug`、
   `GET /config/page[/{plugin}]`；
 - **RTP/PS**：`/rtp/send/ps`、`/rtp/receive/ps`、`/rtp/ps/list|stop`；
-- **内置 stress**：`/stress/api/push|pull|stop|count|status`（上限 2000；大规模请用外部 examples）；\n- **大流数监控 API**：`GET /api/summary`（原子聚合 `stats()`，8K 流中位 ~20 ms）与\n  `GET /api/streams?brief=1`（8 字段精简流表，8K 流 1.04 MB/中位 ~337 ms）；默认 `/api/streams` 完整响应不变；
+- **内置 stress**：`/stress/api/push|pull|stop|count|status`（上限 2000；大规模请用外部 examples）；
+- **大流数监控 API**：`GET /api/summary`（原子聚合 `stats()`，8K 流中位 ~20 ms）与
+  `GET /api/streams?brief=1`（8 字段精简流表，8K 流 1.04 MB/中位 ~337 ms）；默认 `/api/streams` 完整响应不变；
+  流 JSON 新增独立 IDR 索引字段 `idr_count`/`last_idr_ms`（brief 含 `idr_count`）；
 - **鉴权**：`Authorization: Bearer <api_token>` / `?token=`、JWT（`M7S_JWT_SECRET`）、`publish_key`、
   签名 URL（`secret`/`expire`）、租户隔离、admin 角色限制；
-- **501**：仅 `/debug/api/tcpdump`（需主机抓包权限），见 [API_UNSUPPORTED_2026-12-13.md](docs/API_UNSUPPORTED_2026-12-13.md)。
+- **tcpdump**：`GET /debug/api/tcpdump`（**admin**；需主机 `tcpdump` 与抓包权限）：`iface`、`packets`(1–5000)、
+  `duration`(1–30 s)、`snaplen`、`filter`、`format=json|pcap`；默认返回 pcap（`X-Pcap-Packets`），
+  `format=json` 返回 base64；二进制缺失返回 501 并提示安装或 `M7S_TCPDUMP`；
+- **501**：仅 `/debug/api/tcpdump` 在主机无 `tcpdump` 二进制/无权限时返回（不再是硬编码）；
+  历史 API 评估见 [API_UNSUPPORTED_2026-12-13.md](docs/API_UNSUPPORTED_2026-12-13.md)。
 
 ## WebRTC 与 Agora/Zego 适配层
 
@@ -267,13 +274,20 @@ publish_key = ""
   curl -X POST 'http://127.0.0.1:18080/webrtc/whip?app=live&stream=test' -H 'Content-Type: application/sdp' --data-binary @offer.sdp
   curl -X POST 'http://127.0.0.1:18080/webrtc/whep?app=live&stream=test' -H 'Content-Type: application/sdp' --data-binary @offer.sdp
   ```
+- **WHIP 自动 Opus→AAC**：浏览器 WHIP 的 Opus 音频（`audio/opus`）自动经 Ogg Opus → ffmpeg AAC → FLV AAC
+  标签写入流（`M7S_FFMPEG` 可指定 ffmpeg；非 Windows 优先 PATH 中的 `ffmpeg`，Windows 可用
+  `node_modules/ffmpeg-static/ffmpeg.exe`）；RTMP/FLV/HLS 观众直接得到 AAC；`on_track` 按轨道 kind 分流，
+  不再把音频当 H264 处理；H.264 视频 ingest 保持（浏览器 WHIP 若协商 VP8 视频需改 H264 或由适配层/ffmpeg 推流）。
 - **Agora/Zego 适配层**（`web/adapters/`，对应官网客户端 npm 适配包；`@monibuca/adapter-zego` /
   `@monibuca/adapter-agora`）：
   - 服务端内嵌同源资源：`/adapters/adapter_common.js`、`/adapters/zego.js`、`/adapters/agora.js`；
   - 房间 WS `/room/{room}/{user}` + `/api/streams` 轮询事件（`roomStreamUpdate`/`user-published`/...）；
   - WHIP 推流 / WHEP 拉流、本地/远端 Track、设备枚举、广播消息、Zego `publishQualityUpdate`/
     `playQualityUpdate`、可选 `prewarm()`；
-  - Node mock 测试 **44 assertions**；真实 Chromium headless E2E（ffmpeg 真实 H.264/AAC 推流 + fake
+  - **细粒度错误码**（`ERROR_CODES`: NETWORK 1001…WEBRTC 1011；`classifyHttp`/`adapterError`）→ Zego `error`
+    事件 / Agora `exception` 事件；**Web Audio 真实增益**：`AgoraTrack.setVolume(0..100)` 经
+    AudioContext→GainNode（gain=volume/100），播放时自动静音 `<audio>` 避免双声，close 释放图；
+  - Node mock 测试 **55 assertions**；真实 Chromium headless E2E（ffmpeg 真实 H.264/AAC 推流 + fake
     camera/mic）**`errors: []`**：Zego 解码 320×240 + WHIP 发布成功；Agora subscribe/play 320×240；
     详见 [ADAPTERS.md](docs/ADAPTERS.md)；
   - **已知**：本机 headless Chromium 的 **WHEP 每次连接约 15 s**（WHIP 连接 ~1–2.5 s；已排除 prewarm /
@@ -286,8 +300,9 @@ publish_key = ""
 
 | 项目 | 结果 | 文档 |
 |---|---|---|
-| 全量 Rust 测试 | **379 passed, 0 failed**；fmt/clippy `-D warnings`；release gate READY | [DELIVERY_1_23_0.md](docs/DELIVERY_1_23_0.md)、[DELIVERY_1_22_0.md](docs/DELIVERY_1_22_0.md) |
-| 适配层 Node 测试 | **44 assertions passed**（common/zego/agora，含 prewarm/quality/事件） | [ADAPTERS.md](docs/ADAPTERS.md) |
+| 全量 Rust 测试 | **387 passed, 0 failed**；fmt/clippy `-D warnings`；release gate READY | [DELIVERY_1_24_0.md](docs/DELIVERY_1_24_0.md)、[DELIVERY_1_23_0.md](docs/DELIVERY_1_23_0.md) |
+| 适配层 Node 测试 | **55 assertions passed**（common/zego/agora，含 prewarm/quality/错误码/Web Audio 增益） | [ADAPTERS.md](docs/ADAPTERS.md) |
+| v1.24 差异功能 | tcpdump 实测 8 包/1071 B pcap、二进制 pcap 200；IDR 索引 `idr_count/last_idr_ms`；WHIP Opus→AAC（浏览器 audio-only `audio_codec=aac`、ffmpeg WHIP 音视频 FLV 解码 `Audio: aac 48k`）；jemalloc 可选 feature | [OPTIMIZATION_1_24_0_2026-12-18.md](docs/OPTIMIZATION_1_24_0_2026-12-18.md) |
 | 真实浏览器 E2E | `errors: []`；Zego 320×240 + WHIP 发布；Agora 320×240 + user-published；Chromium 158 headless | [OPTIMIZATION_1_21_0_2026-12-17.md](docs/OPTIMIZATION_1_21_0_2026-12-17.md) |
 | 30K / 40K / 50K / 60K 观众阈值 | 30K 全量 421 MB；50K 全量（57.6 s）；60K 仅 26,222 连接 → 共置阈值 ~50K | [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md) |
 | 高码率扇出阈值 | 24K 观众 **9.46 Gbps** 干净通过；30K `read_errors=4,004` 退化 | [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md) |
@@ -309,14 +324,16 @@ publish_key = ""
   下一步需抓包/全量 debug 日志对比 Pion 与浏览器 STUN 时序；真实桌面 Chrome/Edge 未验证；
 - **共置 50K 为饱和点**（建连 57.6 s）；60K 目标失败；100K 全量需 ≥2 台独立压测机（独立 Windows 50K 全量已验证）；
 - **高码率扇出 ~9.5 Gbps 为本机上限**（24K 干净、30K 退化）；
-- **8K 流时 `/api/streams` 完整响应 ~0.4 s / 1.61 MB**（大流表遍历/JSON）；v1.23 提供 `/api/summary`（~20 ms）与\n  `?brief=1`（1.04 MB/~337 ms）；更高流数需关注 fd 上限与 API 拉取频率；
-- `tcpdump` 为唯一 501 接口；未实现 JT1078、官方 Admin/三级上报运营大盘；Agora/Zego 为浏览器适配包
-  （Node 44 assertions + Chromium E2E，fake camera/mic；真实物理摄像头/多浏览器、细粒度错误码、
-  Web Audio 增益未覆盖）；
+- **8K 流时 `/api/streams` 完整响应 ~0.4 s / 1.61 MB**（大流表遍历/JSON）；v1.23 提供 `/api/summary`（~20 ms）与
+  `?brief=1`（1.04 MB/~337 ms）；更高流数需关注 fd 上限与 API 拉取频率；
+- 未实现 JT1078、官方 Admin/三级上报运营大盘；Agora/Zego 为浏览器适配包（Node 55 assertions + Chromium E2E，
+  fake camera/mic；**真实物理摄像头/多浏览器 E2E 仍未覆盖**）；细粒度错误码与 Web Audio 增益已实现；
 - WaitQueue 覆盖 HTTP-FLV/WS-FLV/HLS `.m3u8`（HLS `.ts` 不等待）；RTMP 播放天然支持订阅先于发布；
   `wait_timeout` 默认 0；
-- 自动 Opus→AAC 未实现（需编解码依赖/转码管线）；独立 IDR 列表评估后不引入（无分配扫描 256 槽足够）；
-  `out` 缓冲对象池已实现；jemalloc 未切换（musl 二进制，30K 421 MB / 独立 50K 789 MB 已达标）；
+- 自动 **Opus→AAC 已实现**（WHIP 音频：Ogg Opus→ffmpeg AAC→FLV AAC；需 `ffmpeg` 在 PATH 或 `M7S_FFMPEG`）；
+  **独立 IDR 索引已实现**（`idr_index` 64 条，`idr_count/last_idr_ms`，`cache_snapshot` 优先使用）；
+  `out` 缓冲对象池已实现；**jemalloc 可选 feature**（Linux：`apk add jemalloc jemalloc-dev` +
+  `--features jemalloc`；默认关闭，不新增 crate；实测见 v1.24 报告）；
 - 快速路径覆盖所有 GET HTTP-FLV / WS-FLV（含 token/JWT/租户/WS）；其它路由仍走 `handle_inner`（约 77 KB future）；
 - GB28181/ONVIF 未真机联调；未覆盖 VLC/Safari；未做物理磁盘满/网络分区注入；
 - v6 代理元数据（name/on_start/enabled）为运行时注册表，重启按既有 DB restore；配置为 TOML + Env + reload，
@@ -328,7 +345,7 @@ publish_key = ""
 src/          引擎、HTTP/v6 API、集群、录制、监控、stress/RTP PS、WebRTC 代理等
 crates/       31 个协议/插件 crate（rtmp/rtsp/hls/srt/webrtc/webtransport/gb28181/onvif/live/meeting/...）
 examples/     压测与客户端示例（rtmp_push_load、flv_pull_load、whep_client、quic_* 等）
-tests/        376 项单元/集成测试
+tests/        387 项单元/集成测试
 web/          Admin / 播放器 / Web SDK / adapters（Agora/Zego 兼容层 + Node 测试）
 tools/        压测、阈值、E2E、探测、soak、v6 对标脚本与浏览器测试页面
 config/       示例配置（server.toml / cluster / 性能）
@@ -338,9 +355,11 @@ docs/         现行设计/优化/对标/阈值/运维文档；历史报告归�
 
 ## 文档与发布
 
-- **当前版本**：[RELEASE_NOTES_1_23_0.md](docs/RELEASE_NOTES_1_23_0.md) · [DELIVERY_1_23_0.md](docs/DELIVERY_1_23_0.md) ·
+- **当前版本**：[RELEASE_NOTES_1_24_0.md](docs/RELEASE_NOTES_1_24_0.md) · [DELIVERY_1_24_0.md](docs/DELIVERY_1_24_0.md) ·
   变更记录 [CHANGELOG.md](CHANGELOG.md)；
-- **阈值报告**：[THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md)（设备容量/失败边界/调优建议）；\n- **v1.23 监控 API 优化**：[OPTIMIZATION_1_23_0_2026-12-18.md](docs/OPTIMIZATION_1_23_0_2026-12-18.md)（`/api/summary` 原子聚合、`?brief=1`、8K 流实测）；
+- **v1.24 差异功能实现**：[OPTIMIZATION_1_24_0_2026-12-18.md](docs/OPTIMIZATION_1_24_0_2026-12-18.md)（tcpdump、独立 IDR 索引、Opus→AAC、错误码/Web Audio、jemalloc）；
+- **阈值报告**：[THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md)（设备容量/失败边界/调优建议）；
+- **v1.23 监控 API 优化**：[OPTIMIZATION_1_23_0_2026-12-18.md](docs/OPTIMIZATION_1_23_0_2026-12-18.md)（`/api/summary` 原子聚合、`?brief=1`、8K 流实测）；
 - **全场景基线与 v6 对标**：[FINAL_BENCHMARK_1_19_0_2026-12-17.md](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)；
 - **优化评估系列**：[OPTIMIZATION_1_21_0](docs/OPTIMIZATION_1_21_0_2026-12-17.md)、
   [1_20_1](docs/OPTIMIZATION_1_20_1_2026-12-17.md)、[1_20_0](docs/OPTIMIZATION_1_20_0_2026-12-17.md)、
@@ -363,8 +382,9 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --offline -- -D warnings
 cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
-node web/adapters/test/adapters.test.cjs           # 44 assertions
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.23.0
+node web/adapters/test/adapters.test.cjs           # 55 assertions
+cargo build --release --features jemalloc -p m7s-rs --bin m7s-rs   # 可选 jemalloc（Linux，需 libjemalloc）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.24.0
 ```
 
 压测/阈值脚本（Kiri WSL，脚本内路径为仓库约定；重建环境需先构建二进制与 `examples`）：

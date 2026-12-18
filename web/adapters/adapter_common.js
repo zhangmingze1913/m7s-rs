@@ -47,7 +47,7 @@
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         cleanup();
-        reject(new Error("webrtc connection timeout"));
+        reject(adapterError(ERROR_CODES.WEBRTC, "webrtc connection timeout"));
       }, timeoutMs);
       const onChange = () => {
         if (pc.connectionState === "connected") {
@@ -55,7 +55,7 @@
           resolve();
         } else if (pc.connectionState === "failed" || pc.connectionState === "closed") {
           cleanup();
-          reject(new Error("webrtc " + pc.connectionState));
+          reject(adapterError(ERROR_CODES.WEBRTC, "webrtc " + pc.connectionState));
         }
       };
       const cleanup = () => {
@@ -67,19 +67,65 @@
     });
   }
 
+  /** Fine-grained adapter error codes (shared by Agora/Zego facades). */
+  const ERROR_CODES = {
+    OK: 0,
+    NETWORK: 1001,
+    TIMEOUT: 1002,
+    UNAUTHORIZED: 1003,
+    FORBIDDEN: 1004,
+    NOT_FOUND: 1005,
+    CONFLICT: 1006,
+    BAD_REQUEST: 1007,
+    SERVER: 1008,
+    MEDIA: 1009,
+    ROOM: 1010,
+    WEBRTC: 1011,
+    INVALID_ARGUMENT: 1012,
+  };
+
+  function classifyHttp(status) {
+    if (status === 401) return ERROR_CODES.UNAUTHORIZED;
+    if (status === 403) return ERROR_CODES.FORBIDDEN;
+    if (status === 404) return ERROR_CODES.NOT_FOUND;
+    if (status === 409) return ERROR_CODES.CONFLICT;
+    if (status === 400 || status === 422) return ERROR_CODES.BAD_REQUEST;
+    if (status >= 500) return ERROR_CODES.SERVER;
+    return ERROR_CODES.NETWORK;
+  }
+
+  function adapterError(code, message, extra) {
+    const e = new Error(message || ("adapter error " + code));
+    e.code = code;
+    if (extra) Object.assign(e, extra);
+    return e;
+  }
+
   async function request(url, init, timeoutMs) {
     timeoutMs = timeoutMs || 10000;
     const fetchFn = root.fetch;
-    if (typeof fetchFn !== "function") throw new Error("fetch is required for WebRTC signaling");
+    if (typeof fetchFn !== "function") {
+      throw adapterError(ERROR_CODES.NETWORK, "fetch is required for WebRTC signaling");
+    }
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     try {
       const res = await fetchFn(url, Object.assign({}, init, ctrl ? { signal: ctrl.signal } : {}));
       const text = await res.text();
       if (!res.ok && res.status !== 201 && res.status !== 204) {
-        throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
+        throw adapterError(
+          classifyHttp(res.status),
+          `HTTP ${res.status}: ${text.slice(0, 200)}`,
+          { status: res.status, url: String(url) },
+        );
       }
       return { res, text };
+    } catch (e) {
+      if (e && e.code) throw e;
+      if (e && (e.name === "AbortError" || e.name === "TimeoutError")) {
+        throw adapterError(ERROR_CODES.TIMEOUT, "signaling timeout", { url: String(url) });
+      }
+      throw adapterError(ERROR_CODES.NETWORK, String(e && e.message || e), { url: String(url) });
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -222,6 +268,9 @@
     listStreams,
     mediaStreamFromTracks,
     enumerateDevices,
+    ERROR_CODES,
+    classifyHttp,
+    adapterError,
   };
   root.M7SAdapters = Object.assign(root.M7SAdapters || {}, exported);
   if (typeof module !== "undefined" && module.exports) module.exports = exported;
