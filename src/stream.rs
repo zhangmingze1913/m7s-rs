@@ -498,6 +498,22 @@ impl Stream {
             "latency_samples": self.latencies.len(),
         })
     }
+
+    /// Lightweight stream view for high-frequency monitoring (`/api/streams?brief=1`).
+    /// Omits latency samples/p99 (which force per-stream atomic sampling) and keeps
+    /// the fields dashboards/load-balancers actually poll.
+    pub fn brief_json(&self) -> Value {
+        json!({
+            "key": self.key(),
+            "app": self.app,
+            "name": self.name,
+            "subscribers": self.subscribers.load(Ordering::Relaxed),
+            "bytes": self.bytes.load(Ordering::Relaxed),
+            "video_codec": self.video_codec(),
+            "audio_codec": self.audio_codec(),
+            "cached_tags": self.ring.len().min(self.gop_cache),
+        })
+    }
 }
 
 pub struct StreamManager {
@@ -705,12 +721,39 @@ impl StreamManager {
         self.streams.read().unwrap_or_else(|e| e.into_inner()).len()
     }
 
+    /// Sorted lightweight list: `Stream::brief_json` for every stream.
+    /// Used by `GET /api/streams?brief=1` to keep large stream-table polling cheap.
+    pub fn brief_list(&self) -> Vec<Value> {
+        let mut out: Vec<Value> = self
+            .streams
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .map(|s| s.brief_json())
+            .collect();
+        out.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
+        out
+    }
+
+    /// O(streams) atomic aggregate for `/api/summary`: avoids building/serializing
+    /// one JSON Value per stream just to sum subscribers and bytes.
+    pub fn stats(&self) -> (usize, u64, u64) {
+        let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
+        let mut subscribers = 0u64;
+        let mut bytes = 0u64;
+        for s in streams.values() {
+            subscribers += s.subscribers.load(Ordering::Relaxed) as u64;
+            bytes += s.bytes.load(Ordering::Relaxed);
+        }
+        (streams.len(), subscribers, bytes)
+    }
+
     pub fn subscriber_count(&self) -> usize {
         self.streams
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .values()
-            .map(|s| s.json()["subscribers"].as_u64().unwrap_or(0) as usize)
+            .map(|s| s.subscribers.load(Ordering::Relaxed))
             .sum()
     }
 }

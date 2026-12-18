@@ -53,6 +53,14 @@ echo "server_rss_kb=$RB->$RA cpu_ticks_delta=$((TA-TB)) fds=$FDS api_s=$API load
 echo "peak_rss_kb=$(cat /root/ext_streams_maxrss.txt 2>/dev/null || echo 0)"
 echo "push_alive=$(for p in "${PIDS[@]}"; do kill -0 "$p" 2>/dev/null && echo -n 1 || echo -n 0; done)"
 echo "server_log_errors=$(grep -acE 'ERROR|WARN|panic' /root/ext_streams_server.log || true)"
+if [ -n "${EXTREME_API_BENCH:-}" ]; then
+  # Compare full vs brief stream-table API while all streams are still alive.
+  for q in "/api/streams" "/api/streams?brief=1" "/api/summary"; do
+    for r in 1 2 3; do
+      curl -s -o /tmp/ext_api_bench.out -w "api_bench url='${q}' run=${r} time=%{time_total} size=%{size_download}\n" --max-time 15 "http://127.0.0.1:18080${q}" 2>/dev/null || true
+    done
+  done
+fi
 kill "$SAMPLER" "${PIDS[@]}" "$PID" 2>/dev/null || true
 sleep 2
 pkill -f flv_pull_load 2>/dev/null || true

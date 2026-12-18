@@ -2,6 +2,23 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.23.0] - 2026-12-18
+
+### Monitoring API optimization after the 8K-stream threshold
+- StreamManager::stats() O(streams) atomic aggregate (no JSON Value per stream); /api/summary now uses it
+  instead of list(); subscriber_count() reads atomics directly instead of s.json()["subscribers"].
+- Added Stream::brief_json() / StreamManager::brief_list() and GET /api/streams?brief=1
+  (rief=true/lite=1/lite=true): 8 compact fields (key/app/name/subscribers/bytes/video_codec/audio_codec/
+  cached_tags), sorted by key; default /api/streams response unchanged.
+- Tests: new 	ests/stream_brief.rs (3 tests) → suite **379 passed**.
+- Bench at 8,000 streams + 8,000 viewers (80 groups all 100/100, 0 errors, RSS peak 655,740 KB, fd 8,020,
+  CPU 2,142, load≈10.9): default /api/streams median 398.5 ms / 1,614,431 B; ?brief=1 median
+  **336.6 ms (-15.5%)** / **1,038,444 B (-35.7%)**; /api/summary median **20.53 ms (~19× faster)** / 125 B
+  (first run 2.39 ms; old path built the full list ~0.4 s class).
+- 	ools/extreme_streams_kiri.sh: EXTREME_API_BENCH=1 measures the three endpoints (3 runs each).
+- Docs: docs/OPTIMIZATION_1_23_0_2026-12-18.md, RELEASE_NOTES_1_23_0.md, DELIVERY_1_23_0.md;
+  THRESHOLD_1_22_0 appendix, README, CHANGELOG, docs index updated.
+
 ## [1.22.0] - 2026-12-18
 
 ### Full business stress + per-device threshold tests + README rewrite

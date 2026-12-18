@@ -6891,12 +6891,9 @@ where
             }})
         }
         "/api/summary" => {
-            let list = state.streams.list();
-            let subscribers: u64 = list
-                .iter()
-                .map(|s| s["subscribers"].as_u64().unwrap_or(0))
-                .sum();
-            let bytes: u64 = list.iter().map(|s| s["bytes"].as_u64().unwrap_or(0)).sum();
+            // Atomic aggregate: no per-stream JSON Values (important at 8K streams;
+            // /api/summary is polled frequently by dashboards/health checks).
+            let (stream_count, subscribers, bytes) = state.streams.stats();
             let pull_proxies = crate::pull_proxy::list().len();
             let push_proxies = crate::push_proxy::list().len();
             let records = crate::meta_db::global()
@@ -6904,9 +6901,24 @@ where
                 .map(|r| r.len())
                 .unwrap_or(0);
             let alarms = crate::alarms::list().len();
-            json!({"code":0,"data":{"streams":list.len(),"subscribers":subscribers,"bytes":bytes,"pull_proxies":pull_proxies,"push_proxies":push_proxies,"records":records,"alarms":alarms}})
+            json!({"code":0,"data":{"streams":stream_count,"subscribers":subscribers,"bytes":bytes,"pull_proxies":pull_proxies,"push_proxies":push_proxies,"records":records,"alarms":alarms}})
         }
-        "/api/streams" => json!({"code":0,"data":{"streams":state.streams.list()}}),
+        "/api/streams" => {
+            // High-frequency monitoring on large stream tables (e.g. 8K streams):
+            // `?brief=1` returns a compact per-stream view (no latency sampling),
+            // keeping the full default response unchanged for existing clients.
+            let brief = target
+                .split_once('?')
+                .map(|(_, q)| q)
+                .unwrap_or("")
+                .split('&')
+                .any(|kv| matches!(kv, "brief=1" | "brief=true" | "lite=1" | "lite=true"));
+            if brief {
+                json!({"code":0,"data":{"streams":state.streams.brief_list(),"brief":true}})
+            } else {
+                json!({"code":0,"data":{"streams":state.streams.list()}})
+            }
+        }
         "/api/admin/overview" => {
             let plugins = crate::plugins::list();
             let enabled = plugins["plugins"]
