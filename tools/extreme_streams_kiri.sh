@@ -7,7 +7,10 @@ PUSH=/root/m7s-target/release/examples/rtmp_push_load
 LOAD=/root/m7s-target/release/examples/flv_pull_load
 ulimit -n 300000 2>/dev/null || true
 NGROUPS=${EXTREME_GROUPS:-5}
-PREFIXES=(a b c d e f g h i j k l m n o p q r s t)
+PREFIXES=()
+for i in $(seq 0 $((NGROUPS - 1))); do
+  PREFIXES+=("$(printf 'g%02d' "$i")")
+done
 pkill -f 'm7s-target/release/m7s-rs' 2>/dev/null || true
 pkill -f rtmp_push_load 2>/dev/null || true
 pkill -f flv_pull_load 2>/dev/null || true

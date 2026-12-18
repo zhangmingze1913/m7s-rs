@@ -1,103 +1,167 @@
 # m7s-rs
 
-**Rust 流媒体服务器引擎**：RTMP / RTSP / HTTP-FLV / HLS / WebRTC / SRT / GB28181 / WebTransport，
-内置零拷贝 RingBuffer、分片 Dispatcher、Origin/Edge QUIC 集群、录制、截图、转码、房间与 Web SDK。
+**Rust 流媒体服务器引擎**：一个二进制提供 RTMP/RTMPS、RTSP、HTTP-FLV/WS-FLV、HLS、WebRTC
+（WHIP/WHEP）、SRT、GB28181、WebTransport、RTP/PS 等协议，内置零拷贝 RingBuffer、分片 Dispatcher、
+Origin/Edge QUIC 集群、录制、截图、转码、房间 IM、Agora/Zego 兼容适配层、完整 REST API 与运维能力。
 
-> **版本：v1.21.0（2026-12-17）**
-> 24 h soak（100 推 + 1,000 拉）通过；与 Monibuca v6.0.0 beta 同机对标 CPU/RSS 均显著更低；
-> 376 项全量测试通过；release gate READY。详见 [最新优化与复测](docs/OPTIMIZATION_1_21_0_2026-12-17.md)。
+> **版本：v1.22.0（2026-12-18）** · MIT · Rust 1.94+ / edition 2024
+> 376 项全量测试通过 · 适配层 Node 44 assertions · 真实 Chromium E2E `errors: []`
+> 30K 观众 **421 MB** · 独立压测机 50K 全量 **789 MB** · 高码率扇出最高 **9.46 Gbps / 24K 观众**（本机阈值）
+> 详见 [全场景基准](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md) 与 [全业务阈值报告](docs/THRESHOLD_1_22_0_2026-12-18.md)。
+
+## 目录
+
+- [与 Monibuca 的关系](#与-monibuca-的关系)
+- [能力总览](#能力总览)
+- [架构与数据面](#架构与数据面)
+- [性能与设备容量阈值](#性能与设备容量阈值)
+- [快速开始](#快速开始)
+- [端口](#端口)
+- [配置](#配置)
+- [API 与兼容性](#api-与兼容性)
+- [WebRTC 与 Agora/Zego 适配层](#webrtc-与-agorazego-适配层)
+- [验证与稳定性](#验证与稳定性)
+- [已知限制](#已知限制)
+- [仓库结构](#仓库结构)
+- [文档与发布](#文档与发布)
+- [开发与测试](#开发与测试)
+- [许可](#许可)
 
 ## 与 Monibuca 的关系
 
-本仓库是**独立的 MIT 许可 Rust 实现**，参考 [monibuca.com](https://monibuca.com/) 公开文档与
-v5 接口行为，同时兼容 v6 REST / 配置框架，**不是** Monibuca 官方源码或发行版。
+本仓库是**独立的 MIT 许可 Rust 实现**：参考 [monibuca.com](https://monibuca.com/) 的公开文档、
+v5 接口与 v6 REST/配置行为，并兼容 v6 的常用路由与快速上手写法；**不是** Monibuca 官方源码或发行版。
 Monibuca v6 为闭源商业产品，其源码/官方 Admin 前端不在本仓库中。
 
-已在本机实机运行官方 `monibuca_v6_linux_amd64`（beta `6.0.0`）并做同机对照，见
-[MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)。
+已在本机实机运行官方 `monibuca_v6_linux_amd64`（beta 6.0.0）做同机对照（默认 30 插件 vs 本仓库默认配置），
+见 [MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)。
 
-## 亮点
+## 能力总览
 
-- **8+ 协议**：RTMP/RTMPS、RTSP（TCP/UDP/组播/backchannel）、HTTP-FLV/WS-FLV、
-  HLS（TS/fMP4/LL-HLS/AES/ABR/DVR）、WebRTC（WHIP/WHEP/BatchV2）、SRT、GB28181、WebTransport；
-- **高性能数据面**：HTTP-FLV/WS-FLV 连接快速路径（`handle` future 77 KB→**1.7 KB**、`serve` 9.3 KB→**592 B**、普通 FLV 在途 **~2.3 KB**）+ SPMC RingBuffer + `Arc` 零拷贝 + 每流 hub 批量写 + 共享 backlog 快照 + **按码率自适应慢观众上限（16–256 KB）与 out 缓冲对象池**；
-  （借鉴 Monibuca RingBuffer/Dispatcher 零拷贝原则）+ 无每观众读任务（hub `poll_read` 检测断连）
-  + 自适应慢观众上限（16–256 KB，按码率）+ 分片 Dispatcher（`dispatcher_workers=0` 自动）；
-- **高并发**：HTTP-FLV **30,000 观众全量成功**（峰值 RSS **410 MB**）、
-  **50,000 观众全量成功**（含 **独立 Windows 压测机 → Kiri 服务端 50,000/50,000、峰值 789 MB**，0 错误）；
-  80K/100K 尝试约 **64–65K 连接**（本机共置天花板、服务端 0 错误）；
-  4,000 观众高码率扇出 **3.12 Gbps**；1,000 流 + 1,000 观众；24 h soak 1,000 观众稳定；
-- **WaitQueue**：`[server] wait_timeout` 支持订阅先于发布（HTTP-FLV / WS-FLV / HLS `.m3u8`；
-  HLS 等待超时后返回 404；默认 0 保持旧行为）；
-- **Agora/Zego 兼容**：`web/adapters/` 浏览器适配包 + 服务端内嵌同源 `/adapters/{adapter_common,zego,agora}.js`；
-  **真实 Chromium E2E 通过**（Zego WHEP 320×240 + WHIP 发布；Agora subscribe/play 320×240；流事件/质量事件）；
-  Node 测试 44 assertions；WebRTC ICE 过滤 link-local 地址（`M7S_WEBRTC_IPV6=1` 可关）；
-- **完整 API**：v5/Apifox 125 路由 + v6 REST（streams/proxies/tasks/system/plugins/aliases/secret）
-  + `/config/` 配置框架 + RTP/PS + 内置 stress API；
-- **可运维**：`/metrics`、告警、事件 SSE、RBAC/审计、JWT/API token/签名 URL、
-  TOML+Env 配置与热重载、Docker/K8s、CLI 发布门禁。
+### 协议
 
-## 性能对标（Kiri 4 vCPU，同机同压测工具，各 3 轮中位）
-
-| 场景 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs v1.18.0 | 对比 |
-|---|---|---|---|
-| 100 推 + 100 拉（20 s） | CPU 984 ticks、RSS 峰值 444 MB、100/100 | CPU **291** ticks、RSS **142 MB**、100/100 | CPU 3.38× 低、RSS 3.12× 低 |
-| 1,000 观众（100 推 30 s + 拉 12 s） | CPU 3724 ticks、RSS 峰值 544 MB、1000/1000 | CPU **802** ticks、RSS **143 MB**、1000/1000 | CPU 4.64× 低、RSS 3.81× 低 |
-| 5K / 10K 观众 | 默认 `max_connections=1000` 限制 | 5000/5000、10000/10000，0 错误 | 默认可承载更高并发 |
-
-说明：v6 为官网 beta 默认配置（30 插件，未调优）；m7s-rs 为仓库默认配置（GB/ONVIF/录制关闭，
-其余协议开启）。这是默认开箱对照，不是引擎极限对比。最新优化评估/全场景复测见
-[OPTIMIZATION_1_21_0_2026-12-17.md](docs/OPTIMIZATION_1_21_0_2026-12-17.md)、[OPTIMIZATION_1_20_1_2026-12-17.md](docs/OPTIMIZATION_1_20_1_2026-12-17.md)、[OPTIMIZATION_1_20_0_2026-12-17.md](docs/OPTIMIZATION_1_20_0_2026-12-17.md)、[OPTIMIZATION_1_19_0_2026-12-17.md](docs/OPTIMIZATION_1_19_0_2026-12-17.md)、[OPTIMIZATION_1_18_0_2026-12-17.md](docs/OPTIMIZATION_1_18_0_2026-12-17.md)、
-[OPTIMIZATION_1_17_0_2026-12-17.md](docs/OPTIMIZATION_1_17_0_2026-12-17.md)；适配层见 [ADAPTERS.md](docs/ADAPTERS.md)；
-极限测试见 [EXTREME_1_7_4_2026-12-16.md](docs/EXTREME_1_7_4_2026-12-16.md)；
-全链路见 [FULLCHAIN_1_7_3_2026-12-16.md](docs/FULLCHAIN_1_7_3_2026-12-16.md)。
-
-## 协议支持
-
-| 协议 | 推流 | 拉流 | 说明 |
+| 协议 | 推流 | 拉流 | 实现要点 |
 |---|---:|---:|---|
-| RTMP | ✅ | ✅ | 握手、chunk、AMF0、鉴权、GOP 缓存、RTMPS |
-| RTSP | ✅ | ✅ | TCP/UDP、Digest、multicast、backchannel、H.264/H.265/AAC |
-| HTTP-FLV | — | ✅ | HTTP / WebSocket-FLV；keyframe 门控；10K 并发 |
-| HLS | — | ✅ | TS/fMP4、LL-HLS、AES-128、ABR、DVR/VoD、keyframe 对齐 + config 注入 |
-| WebRTC | ✅ WHIP | ✅ WHEP | 独立 8082/8081；BatchV2、NACK/PLI、ICE UDP、TURN 配置 |
+| RTMP / RTMPS | ✅ | ✅ | 握手、chunk、AMF0、鉴权、GOP 缓存；RTMPS (`rtmps_bind`) |
+| RTSP | ✅ | ✅ | TCP/UDP、Digest、组播、backchannel、H.264/H.265/AAC |
+| HTTP-FLV / WS-FLV | — | ✅ | 快速路径；keyframe 门控；WaitQueue；自适应慢观众上限 |
+| HLS | — | ✅ | TS/fMP4、LL-HLS、AES-128、ABR、DVR/VoD、keyframe 对齐、config 注入 |
+| WebRTC | ✅ WHIP | ✅ WHEP | 独立 8081/8082；v6 8180 路由；BatchV2；NACK/PLI；ICE UDP；TURN |
 | SRT | ✅ | ✅ | HSv5、streamid、TS 解复用、egress、AES；默认 6000 |
-| GB28181 | ✅ | ✅ | SIP UDP/TCP、Catalog、INVITE/Playback、RTP/PS、PTZ、级联、管理 API；真机未联调 |
+| GB28181 | ✅ | ✅ | SIP UDP/TCP、Catalog、INVITE/Playback、RTP/PS、PTZ、级联、管理 API（真机未联调） |
 | WebTransport | ✅ | ✅ | QUIC/HTTP3 datagram/stream 入流 + egress |
 | RTP/PS API | ✅ | ✅ | `/rtp/send/ps`、`/rtp/receive/ps`、`/rtp/ps/list|stop` |
-| ONVIF | — | ✅ | Device/Media2/PTZ/Events、WS-Security、Discovery、客户端、自动拉流 |
+| ONVIF | — | ✅ | Device/Media2/PTZ/Events、WS-Security、Discovery、自动拉流（真机未联调） |
 
-## 架构
+### 功能
+
+- **数据面**：SPMC RingBuffer（`ArcSwap` 交换、`Arc` 零拷贝）、分片 Dispatcher、每流 HTTP-FLV hub
+  （单次读取 + 批量 `poll_write` 直写；无每观众读任务）、共享 backlog 快照、**按码率自适应慢观众上限
+  （16–256 KB）**、`out` 缓冲对象池、连接 future 瘦身（`handle` 1.7 KB / `serve` 592 B，普通 FLV 在途 ~2.3 KB）；
+- **订阅先于发布（WaitQueue）**：`[server] wait_timeout`（env `M7S_WAIT_TIMEOUT`）支持 HTTP-FLV / WS-FLV /
+  HLS `.m3u8` 等待；HLS 缺失流等待超时返回 404；RTMP 播放天然支持（`try_get_or_create` + `play_loop`）；
+- **鉴权**：API token / JWT（`M7S_JWT_SECRET`）/ `publish_key` / 签名 URL（`secret`+`expire`）/
+  租户（`tenant`）/ admin 角色；HTTP-FLV/WS-FLV 观众走 `resolve_auth` 快速路径；
+- **运维**：`/metrics`、告警、事件 SSE、RBAC/审计、TOML + Env 配置与热重载、Docker/K8s 部署清单、
+  内置 stress API、CLI 发布门禁；
+- **Web/适配层**：`/player` 播放器、`/admin` 管理页、`web/sdk.js`；`web/adapters/` 提供
+  `@monibuca/adapter-zego` / `@monibuca/adapter-agora` 兼容层，并由服务端内嵌同源 `/adapters/*.js`；
+- **插件化**：31 个 workspace crate（协议/房间/录制/截图/转码/直播/GB28181/ONVIF/SRT/WebTransport 等）；
+  动态/WASM 插件。
+
+## 架构与数据面
 
 ```text
 Publisher → 协议解析 → Stream
-                         ├─ RingBuffer (SPMC, Arc 零拷贝, 固定容量)
-                         ├─ Dispatcher (单读广播; 分片 worker 池, 默认 auto)
+                         ├─ RingBuffer (SPMC, Arc 零拷贝, 固定容量, gop_cache 默认 256 tag)
+                         ├─ Dispatcher (单读广播; 分片 worker 池, dispatcher_workers=0 自动 CPU 核数)
                          └─ GOP/config 缓存
-Subscriber ← 协议编码 ← HTTP-FLV / HLS / RTMP / RTSP / WebRTC / SRT / GB28181
+Subscriber ← 协议编码 ← HTTP-FLV / HLS / RTMP / RTSP / WebRTC / SRT / GB28181 / WebTransport
 ```
 
-- **RingBuffer**：`ArcSwap` 交换帧引用，写入不阻塞读取；`gop_cache` 默认 256 tag；
-- **Dispatcher**：`server.dispatcher_workers=0` 自动 = CPU 核数（上限 16）；`N` = 指定 worker 数；
-  每流预计算分片索引；队列满回退内联广播；
+- **RingBuffer**：`ArcSwap` 交换帧引用，写入不阻塞读取；`for_each_recent` 无分配扫描最近窗口；
+- **Dispatcher**：每流预计算分片索引；队列满回退内联广播；`dispatcher_workers=0` 自动（上限 16），
+  `N` 指定 worker 数（`1` = 单线程分发）；
 - **HTTP-FLV hub**：每流一个 hub，单次读取 + 批量 `poll_write` 直写各观众；慢客户端丢帧不阻塞；
+  每 hub 计算近期码率 EMA（α=0.5），慢观众上限 `clamp(rate*3, 16 KiB, 256 KiB)`，可用
+  `M7S_FLV_HUB_MAX_BUFFER` 固定覆盖；`out` 缓冲按 hub 局部池（≤8 个、容量 ≤64 KB）复用；
 - **Keyframe 启动**：HTTP-FLV/HLS 等待关键帧；HLS 分片从关键帧开始并注入 SPS/PPS/config；
-- **流生命周期**：`idle_timeout=30 s` 清理无观众且无新帧的流，保护 paused 流；
-- **插件化**：31 个 workspace crate；动态/WASM 插件。
+- **流生命周期**：`idle_timeout=30 s` 清理无观众且无新帧的流（保护 paused 流）；
+- **WebRTC**：WHEP/WHIP 可独立端口或经 8180 `/webrtc/*` 代理；ICE 默认只收集默认路由接口（Linux
+  `/proc/net/route`；`M7S_WEBRTC_INTERFACE=eth0,eth1` 覆盖）、过滤 link-local、默认 UDP4；
+  `M7S_WEBRTC_PUBLIC_IP` 非空时才启用 NAT 1:1（`M7S_WEBRTC_IPV6=1` 恢复 UDP6）。
+
+## 性能与设备容量阈值
+
+> 环境：Kiri WSL2 Alpine，**4 vCPU / 3.9 GB RAM**（2026-12-18 重建），同机共置服务端 + 压测客户端；
+> Windows 宿主 i5-4210M（2C4T/12 GB）。完整方法/原始数据见 [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md)
+> 与 [FINAL_BENCHMARK_1_19_0_2026-12-17.md](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)。
+> 共置压测时压测客户端本身消耗 CPU/端口/内存，阈值低于“独立压测机 → 服务端”的结果。
+
+### 设备容量速查（本轮实测）
+
+| 场景 | 舒适/安全 | 已验证上限（干净） | 失败/退化边界 | 主要瓶颈 |
+|---|---|---|---|---|
+| HTTP-FLV 低码率观众（100 路 × 200 B/500 ms，60 s 建连） | **30,000**（11.3 s、421 MB） | **50,000**（0 错误、57.6 s 接近窗口上限） | 60,000 目标：仅 26,222 连接完成 | 同机压测客户端/连接风暴（服务端 CPU 13–15%、0 错误、API 1.4 ms） |
+| 高码率扇出（100 路 × 4,000 B/40 ms ≈ 10 MB/s 入流，20 s） | **12,000–16,000**（8.8–9.5 Gbps） | **24,000 @ 9.46 Gbps**、0 错误、1.8 s | 30,000：`read_errors=4,004`、交付跌至 6.62 Gbps、峰值 RSS 1.41 GB | loopback/CPU 综合上限 ~9.5 Gbps |
+| 流数 × 观众（每流 1 观众，RTMP 推 + HTTP-FLV 拉） | **≤4,000**（RSS 313 MB、API 86 ms） | **8,000 流 + 8,000 观众**（0 错误、0 读错误、632 MB、API 247 ms） | 本轮未触及 8K 上限（fd 8020） | fd（流数 +20）、`/api/streams` 大流表延迟 |
+| 并发阶梯（100 流） | 10,000 观众（峰值 35.8 MB） | 10,000 全量、0 错误（max 742 ms） | 未测更高 | 连接数 |
+| 独立压测机 50K | — | **50,000/50,000**、峰值 787.5 MB、max 12.7–13.1 s | — | 独立主机端口池（55K 动态端口 + 等 1–2 min 生效） |
+
+### 详细结果
+
+**HTTP-FLV 观众规模（30K–60K）**
+
+| 目标 | 结果 | 峰值 RSS | max_connect | CPU ticks/61 s | API | 服务端错误 |
+|---:|---|---:|---:|---:|---:|---:|
+| 30,000 | 30,000/30,000、0 错误 | 421.5 MB | 11.27 s | 3,409 | 1.35 ms | 0 |
+| 40,000 | 40,000/40,000、0 错误 | 445.3 MB | 34.37 s | 3,685 | 1.56 ms | 0 |
+| 50,000 | 50,000/50,000、0 错误 | 350.0 MB | 57.61 s | 3,116 | 1.37 ms | 0 |
+| 60,000 | 26,222 connected / 13,110 headers、278 failed | 381.6 MB | 57.68 s | 2,614 | 1.49 ms | 0 |
+
+**高码率扇出（100 路 ~10 MB/s 入流，20 s）**
+
+| 观众 | 吞吐 | CPU ticks | max_connect | 峰值 RSS | read_errors |
+|---:|---:|---:|---:|---:|---:|
+| 4,000 | 3.14 Gbps | 2,731 | 325 ms | 149 MB | 0 |
+| 8,000 | 6.07 Gbps | 4,816 | 703 ms | 158 MB | 0 |
+| 12,000 | 8.76 Gbps | 4,738 | 981 ms | 288 MB | 0 |
+| 16,000 | 9.45 Gbps | 4,963 | 1.22 s | 166 MB | 0 |
+| 24,000 | 9.46 Gbps | 5,154 | 1.80 s | 169 MB | 0 |
+| 30,000 | 6.62 Gbps | 4,428 | 6.80 s | 1.41 GB | **4,004** |
+
+**流数 × 观众（每流 1 观众）**：1,000→91.9 MB/340 ticks/API 14.8 ms；2,000→168 MB/558/19.7 ms；
+4,000→321 MB/993/85.5 ms；8,000→632 MB/1,858/246.6 ms；全部 100% 成功、0 错误、fd=流数+20。
+
+### 与 Monibuca v6 同机对标（3 轮中位，v1.19 数据面）
+
+| 规模 | 指标 | Monibuca v6.0.0 beta（默认 30 插件） | m7s-rs | 对比 |
+|---|---|---:|---:|---:|
+| 100 推 + 100 拉 | CPU ticks | 955 | **280** | **3.41× 更少** |
+| 100 推 + 100 拉 | RSS 峰值 | 457.2 MB | **146.3 MB** | **3.12× 更少** |
+| 1,000 观众（100 推 30 s + 拉 12 s） | CPU ticks | 3,735 | **799** | **4.67× 更少** |
+| 1,000 观众 | RSS 峰值 | 559.6 MB | **148.5 MB** | **3.77× 更少** |
+
+双方拉流均 100/100、1000/1000 全量；v6 为官网 beta 默认配置（未调优），这是默认开箱对照，不是引擎极限对比。
 
 ## 快速开始
 
+要求：Rust 1.94+（edition 2024）；或 Docker。
+
 ```bash
-# 构建（Rust 1.94 / edition 2024）
+# 构建
 cargo build --release -p m7s-rs --bin m7s-rs
 ./target/release/m7s-rs --config config/server.toml
 
 # Docker
-docker build -t m7s-rs:1.7 .
+docker build -t m7s-rs:1.22.0 .
 docker compose up -d
+
+# 本地演示（内置演示流/压测/API）
+./target/release/m7s-rs --config config/server.toml --demo --duration 60
 ```
 
-推拉流示例：
+推拉流：
 
 ```bash
 # RTMP 推真实 H.264 + AAC
@@ -110,22 +174,16 @@ ffplay http://127.0.0.1:18080/flv/live/test.flv
 ffplay http://127.0.0.1:18080/hls/live/test/index.m3u8
 ffplay rtsp://127.0.0.1:8554/live/test
 ffplay "srt://127.0.0.1:6000?streamid=subscribe:/live/test"
-
-# WebRTC（WHEP 8081 / WHIP 8082；也兼容 v6 的 8180 路由）
-curl -X POST http://127.0.0.1:8081/whep/live/test -H 'Content-Type: application/sdp' --data-binary @offer.sdp
-ffmpeg -re -i input.mp4 -c:v libx264 -c:a opus -f whip http://127.0.0.1:8082/whip/live/test
-# v6 快速上手写法（按 [webrtc] whip_bind/whep_bind 转发，默认 8082/8081；另有路径形式 /webrtc/{whip,whep}/live/test）
-curl -X POST 'http://127.0.0.1:18080/webrtc/whip?app=live&stream=test' -H 'Content-Type: application/sdp' --data-binary @offer.sdp
-curl -X POST 'http://127.0.0.1:18080/webrtc/whep?app=live&stream=test' -H 'Content-Type: application/sdp' --data-binary @offer.sdp
 ```
 
-本地冒烟（含演示流/压测/内置 API）：
+负载测试（内置压测客户端）：
 
 ```bash
-./target/release/m7s-rs --config config/server.toml --demo --duration 60
 cargo build --release --example rtmp_push_load --example flv_pull_load
-./target/release/examples/rtmp_push_load 'rtmp://127.0.0.1:1935/live/chain%d' 100 20 4000 40
-./target/release/examples/flv_pull_load 'http://127.0.0.1:18080/flv/live/chain0.flv' 1000 12
+# 100 路推流（4 KB/40 ms），1000 个 HTTP-FLV 观众拉 20 s
+./target/release/examples/rtmp_push_load 'rtmp://127.0.0.1:1935/live/chain%d' 100 20 4000 40 &
+./target/release/examples/flv_pull_load 'http://127.0.0.1:18080/flv/live/chain0.flv' 1000 20
+# 内置 stress API（上限 2000）
 curl 'http://127.0.0.1:18080/stress/api/push/rtmp/3?prefix=live/st_'
 curl 'http://127.0.0.1:18080/stress/api/pull/flv/10?stream=live/st_0'
 ```
@@ -134,23 +192,22 @@ curl 'http://127.0.0.1:18080/stress/api/pull/flv/10?stream=live/st_0'
 
 | 端口 | 协议 | 配置 |
 |---|---|---|
-| 8180 | HTTP / API / FLV / HLS / Admin | `server.http_bind` |
+| 8180 | HTTP / API / FLV / HLS / Admin / 适配层资源 | `server.http_bind` |
 | 1935 | RTMP / RTMPS | `server.rtmp_bind` / `rtmps_bind` |
 | 8554 | RTSP | `rtsp.bind` |
 | 6000/udp | SRT | `srt.listen`（与 WebRTC 错开） |
 | 9000–9100/udp | WebRTC ICE 媒体 | `webrtc.port_range` |
 | 8081 / 8082 | WHEP / WHIP | `webrtc.whep_bind` / `whip_bind` |
 | 4443 | WebTransport | `webtransport.listen` |
-| 50051 | gRPC | 固定 `0.0.0.0:50051`（gRPC 插件启用时；TLS 见 `tls.grpc`） |
+| 50051 | gRPC | 固定 `0.0.0.0:50051`（TLS 见 `tls.grpc`） |
 | 9443/udp | QUIC 集群 | `M7S_QUIC_BIND`（默认 `0.0.0.0:9443`） |
-| 8083 | ONVIF | 固定 `0.0.0.0:8083`（`M7S_ONVIF_ENABLED=0` 可关闭） |
-| 5060/udp | GB28181 SIP | `gb28181.bind`（示例配置关闭；`M7S_GB28181_ENABLED` 可覆盖） |
-| 30000/udp | GB28181 媒体端口 | `gb28181.media_port`（可配 `media_port_range`） |
+| 8083 | ONVIF | 固定 `0.0.0.0:8083`（`M7S_ONVIF_ENABLED=0` 关闭） |
+| 5060/udp、30000/udp | GB28181 SIP / 媒体 | `gb28181.bind`、`gb28181.media_port`（示例配置关闭） |
 | 10000–20000/udp | RTSP UDP RTP | `rtsp.udp_port_min/max` |
 
 ## 配置
 
-TOML（`config/server.toml`）+ `M7S_*` 环境变量覆盖；`POST /api/config/file/update` 与
+TOML（[config/server.toml](config/server.toml)）+ `M7S_*` 环境变量覆盖；`POST /api/config/file/update`、
 `PUT /config/{plugin}` 可校验并热重载（写回启动配置文件）。
 
 ```toml
@@ -159,126 +216,145 @@ http_bind = "0.0.0.0:8180"
 rtmp_bind = "0.0.0.0:1935"
 gop_cache = 256            # 约 10 s@25fps；长 GOP 请调大
 idle_timeout = 30          # 无观众且无新帧的流清理秒数；0 关闭
-wait_timeout = 0           # >0: 订阅先于发布时等待推流的秒数（WaitQueue）；0 关闭
-dispatcher_workers = 0     # 0=auto CPU cores；N=worker 线程数（1=单线程分发）
+wait_timeout = 0           # >0: 订阅先于发布时等待推流秒数（WaitQueue）；0 关闭
+dispatcher_workers = 0     # 0=auto CPU 核数；N=指定 worker 数
 backlog = 32768
 
 [srt]
-listen = "0.0.0.0:6000"    # 与 WebRTC 9000-9100 错开
+listen = "0.0.0.0:6000"
 
 [webrtc]
 whep_bind = "0.0.0.0:8081"
 whip_bind = "0.0.0.0:8082"
 port_range = "udp:9000-9100"
+# public_ip = ""           # 非空时启用 NAT 1:1 映射；默认公布真实接口 IP
 
 [auth]
 api_token = ""             # 生产必须设置
 publish_key = ""
 ```
 
-常用 env：`M7S_HTTP_BIND`、`M7S_RTMP_BIND`、`M7S_IDLE_TIMEOUT`、`M7S_DISPATCHER_WORKERS`、
-`M7S_GOP_CACHE`、`M7S_RECORD_ENABLED`、`M7S_RECORD_DIR`、`M7S_SRT_LISTEN`、
-`M7S_WAIT_TIMEOUT`、`M7S_GB28181_ENABLED`、`M7S_ONVIF_ENABLED`、`M7S_QUIC_BIND`、`M7S_MAX_CONNECTIONS`、
-`M7S_PLUGINS_DISABLED` 等。运维与调优见 [OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、
+常用 env：`M7S_HTTP_BIND`、`M7S_RTMP_BIND`、`M7S_IDLE_TIMEOUT`、`M7S_DISPATCHER_WORKERS`、`M7S_GOP_CACHE`、
+`M7S_RECORD_ENABLED`、`M7S_RECORD_DIR`、`M7S_SRT_LISTEN`、`M7S_WAIT_TIMEOUT`、`M7S_FLV_HUB_MAX_BUFFER`（固定
+慢观众上限，最小 16 KB；默认按码率自适应 16–256 KB）、`M7S_GB28181_ENABLED`、`M7S_ONVIF_ENABLED`、
+`M7S_QUIC_BIND`、`M7S_MAX_CONNECTIONS`、`M7S_PLUGINS_DISABLED`、`M7S_WEBRTC_PUBLIC_IP`、
+`M7S_WEBRTC_INTERFACE`、`M7S_WEBRTC_IPV6`。运维与调优详见 [OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、
 [FAQ.md](docs/FAQ.md)。
 
 ## API 与兼容性
 
 完整对照见 [COMPATIBILITY.md](docs/COMPATIBILITY.md)。
 
-- **v5/Apifox 125 路由**：`/api/*`（`{code,message,data}` 信封），评测见
+- **v5/Apifox 125 路由**：`/api/*`（`{code,message,data}` 信封），评估见
   [APIFOX_API_EVALUATION_2026-12-13.md](docs/APIFOX_API_EVALUATION_2026-12-13.md)；
 - **v6 REST**：`/v6/api/streams`（分页/详情/DELETE/subscribers/tracks/secret）、
-  `/v6/api/proxies/pull|push`（CRUD + start/stop/enable/disable）、
-  `/v6/api/tasks/tree` 与 `tasks/{id}/stop|restart`、`/v6/api/system/info|summary|health`、
-  `/v6/api/plugins`、`/v6/api/aliases`（含 enable/disable）、`/webrtc/whip|whep`（8180 兼容）；
-  未覆盖路径回退旧 `/api`；
+  `/v6/api/proxies/pull|push`（CRUD + start/stop/enable/disable）、`/v6/api/tasks/tree` 与
+  `tasks/{id}/stop|restart`、`/v6/api/system/info|summary|health`、`/v6/api/plugins`、`/v6/api/aliases`、
+  `/webrtc/whip|whep`（8180 兼容）；未覆盖路径回退旧 `/api`；
 - **配置框架**：`GET /config/`、`/config/global`、`/config/{plugin}`、`/config/schema/{plugin}`、
-  `PUT /config/{plugin}`、`POST /config/validate`、`POST /config/reset/{plugin}`、
-  `GET /config/debug`、`GET /config/page[/{plugin}]`；
+  `PUT /config/{plugin}`、`POST /config/validate`、`POST /config/reset/{plugin}`、`GET /config/debug`、
+  `GET /config/page[/{plugin}]`；
 - **RTP/PS**：`/rtp/send/ps`、`/rtp/receive/ps`、`/rtp/ps/list|stop`；
 - **内置 stress**：`/stress/api/push|pull|stop|count|status`（上限 2000；大规模请用外部 examples）；
-- **鉴权**：`Authorization: Bearer <api_token>` / `?token=`、JWT（`M7S_JWT_SECRET`）、
-  `publish_key`、签名 URL（`secret`/`expire`）、admin 角色限制；
-- **501**：仅 `/debug/api/tcpdump`（需主机抓包权限），见
-  [API_UNSUPPORTED_2026-12-13.md](docs/API_UNSUPPORTED_2026-12-13.md)。
+- **鉴权**：`Authorization: Bearer <api_token>` / `?token=`、JWT（`M7S_JWT_SECRET`）、`publish_key`、
+  签名 URL（`secret`/`expire`）、租户隔离、admin 角色限制；
+- **501**：仅 `/debug/api/tcpdump`（需主机抓包权限），见 [API_UNSUPPORTED_2026-12-13.md](docs/API_UNSUPPORTED_2026-12-13.md)。
+
+## WebRTC 与 Agora/Zego 适配层
+
+- **WHEP/WHIP**：独立 8081/8082，或 8180 兼容路由：
+  ```bash
+  curl -X POST 'http://127.0.0.1:18080/webrtc/whip?app=live&stream=test' -H 'Content-Type: application/sdp' --data-binary @offer.sdp
+  curl -X POST 'http://127.0.0.1:18080/webrtc/whep?app=live&stream=test' -H 'Content-Type: application/sdp' --data-binary @offer.sdp
+  ```
+- **Agora/Zego 适配层**（`web/adapters/`，对应官网客户端 npm 适配包；`@monibuca/adapter-zego` /
+  `@monibuca/adapter-agora`）：
+  - 服务端内嵌同源资源：`/adapters/adapter_common.js`、`/adapters/zego.js`、`/adapters/agora.js`；
+  - 房间 WS `/room/{room}/{user}` + `/api/streams` 轮询事件（`roomStreamUpdate`/`user-published`/...）；
+  - WHIP 推流 / WHEP 拉流、本地/远端 Track、设备枚举、广播消息、Zego `publishQualityUpdate`/
+    `playQualityUpdate`、可选 `prewarm()`；
+  - Node mock 测试 **44 assertions**；真实 Chromium headless E2E（ffmpeg 真实 H.264/AAC 推流 + fake
+    camera/mic）**`errors: []`**：Zego 解码 320×240 + WHIP 发布成功；Agora subscribe/play 320×240；
+    详见 [ADAPTERS.md](docs/ADAPTERS.md)；
+  - **已知**：本机 headless Chromium 的 **WHEP 每次连接约 15 s**（WHIP 连接 ~1–2.5 s；已排除 prewarm /
+    NAT / 接口 / 候选数量 / track 顺序；当前定位为 WHEP 方向特定 ICE 延迟，待继续分析 Pion/浏览器
+    STUN 时序）；适配层 WHEP/WHIP 信令超时 **30 s**、`waitConnected` 15 s 以容忍；Chromium 需
+    `--disable-features=WebRtcHideLocalIpsWithMdns`（见 [WEBRTC.md](docs/WEBRTC.md)）。
+- **WebTransport**：QUIC/HTTP3 datagram/stream；`web/player.html`、`web/sdk.js` 可用于浏览器播放。
 
 ## 验证与稳定性
 
 | 项目 | 结果 | 文档 |
 |---|---|---|
-| 24 h soak（100 推 + 1,000 拉） | 1000/1000、0 失败/0 读错误；RSS 峰值 38 MB；fd 1142；38.6 GB | [SOAK24_KIRI_2026-12-13.md](docs/SOAK24_KIRI_2026-12-13.md) |
-| 全链路 100 推 + 100 拉（v1.12.0） | 100/100、0 失败、0 读错误；CPU 295/298 ticks、RSS 峰值 146.1 MB、max 18/18 ms | [OPTIMIZATION_1_12_0_2026-12-17.md](docs/OPTIMIZATION_1_12_0_2026-12-17.md) |
-| 与 v6 同机对标（3 轮中位） | 100 推+100 拉 CPU 291 vs 984 ticks、RSS 142 vs 444 MB；1K CPU 802 vs 3724 ticks、RSS 143 vs 544 MB | [OPTIMIZATION_1_12_0_2026-12-17.md](docs/OPTIMIZATION_1_12_0_2026-12-17.md) |
-| v6 文档能力核对 | 简介/快速上手/端口/配置/性能/API 逐项核对；补齐 8180 WHIP/WHEP 路由 | [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) |
-| 并发阶梯（1K/5K/10K） | 1000/5000/10000 全部成功、0 失败/0 读错误；max 111/435/761 ms、CPU 120/531/1078 ticks；10K 峰值 RSS **43.4 MB** | [OPTIMIZATION_1_12_0_2026-12-17.md](docs/OPTIMIZATION_1_12_0_2026-12-17.md) |
-| 15 分钟全链路 soak（v1.7.3） | 100 推（4 KB/40 ms）+ 1,000 拉；0 失败；RSS 峰值 186.7 MB、fd 1120 | [FULLCHAIN_1_7_3_2026-12-16.md](docs/FULLCHAIN_1_7_3_2026-12-16.md) |
-| 10 分钟全链路 soak（v1.9.0） | 100 推 + 1,000 拉；20 次采样全部 ok；RSS 峰值 **146.1 MB**、fd 1120、CPU 26,814 ticks | [OPTIMIZATION_1_9_0_2026-12-16.md](docs/OPTIMIZATION_1_9_0_2026-12-16.md) |
-| 10 分钟全链路 soak（v1.10.0） | 20 次采样全部 ok；RSS 峰值 **147.7 MB**、结束 145.0 MB、fd 1120、CPU 27,694 ticks、0 错误 | [OPTIMIZATION_1_10_0_2026-12-16.md](docs/OPTIMIZATION_1_10_0_2026-12-16.md) |
-| 10 分钟全链路 soak（v1.11.0） | 20 次采样全部 ok；RSS 峰值 **148.1 MB**、结束 145.3 MB、fd 1120、CPU 25,988 ticks、0 错误 | [OPTIMIZATION_1_11_0_2026-12-17.md](docs/OPTIMIZATION_1_11_0_2026-12-17.md) |
-| 10 分钟全链路 soak（v1.12.0） | 20 次采样全部 ok；RSS 峰值 **147.0 MB**、结束 144.5 MB、fd 1120、CPU 27,936 ticks、0 错误 | [OPTIMIZATION_1_12_0_2026-12-17.md](docs/OPTIMIZATION_1_12_0_2026-12-17.md) |
-| 极限观众（v1.16.0） | **30,000/30,000**（峰值 RSS **410 MB**、max 19.67 s、CPU 4370）；**独立 Windows 压测机 50,000/50,000**（0 错误、峰值 RSS **789 MB**、max 11.3–12.5 s）；**100K 尝试**共置约 64–65K 连接（~65K 本机天花板） | [OPTIMIZATION_1_16_0_2026-12-17.md](docs/OPTIMIZATION_1_16_0_2026-12-17.md) |
-| 极限扇出/流数 | 100 推 + 4,000 观众：**3.12 Gbps**、0 错误、RSS 148 MB；1,000 流 + 1,000 观众：0 错误、RSS 91 MB、fd 1,020 | [OPTIMIZATION_1_12_0_2026-12-17.md](docs/OPTIMIZATION_1_12_0_2026-12-17.md) |
-| WaitQueue 订阅先于发布 | FLV：200/545,001 B、缺失流 404@15.01 s；HLS `.m3u8`：200 `#EXTM3U`@4.77 s、缺失流 **404@15.05 s**；RTMP 播放天然创建/等待流；单测 376 全过 | [OPTIMIZATION_1_14_0_2026-12-17.md](docs/OPTIMIZATION_1_14_0_2026-12-17.md) |
-| 认证/WS-FLV 快速路径 | `resolve_auth` 共享；token/JWT/租户/WS 观众走 `handle`**1,728 B** + `serve`592 B/`serve_ws`680 B（在途 ~2.3 KB，原始 79.3 KB → -97%）；租户 403/429、签名行为不变 | [OPTIMIZATION_1_15_0_2026-12-17.md](docs/OPTIMIZATION_1_15_0_2026-12-17.md) |
-| Agora/Zego 适配层 | `web/adapters/` + 内嵌同源 `/adapters/*.js`：房间 WS + `/api/streams` 事件 + WHIP/WHEP + Track/设备/广播；Node **40 assertions**；**真实 Chromium E2E 通过**（Zego 320×240 + WHIP 发布 + streamEvents；Agora subscribe/play 320×240 + user-published；Zego 质量事件；fake 设备） | [ADAPTERS.md](docs/ADAPTERS.md) |
-| FLV late-joiner 解码 | 真实 H.264/AAC 推流后加入：`frame=150` / `frame=125`；服务端 0 错误 | `tools/flv_latejoin_check_kiri.sh` |
-| 真实 H.264/AAC E2E | HLS/RTSP 解码、hls.js 320×240 实际播放、WHEP/WHIP/BatchV2/FLV | [REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md) |
-| 浏览器 E2E | WHEP/WHIP/BatchV2/FLV/HLS（含 soak 负载） | [BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md) |
-| 协议/故障/半真实 | SRT/HLS/RTSP、故障注入、GB28181 边界、许可证审计 | [docs/README.md](docs/README.md) |
-| v6 WHIP/WHEP 8180 E2E | ffmpeg WHIP 建流成功；Chromium WHEP 连接成功（142,893 B / 256 包） | [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) |
-| 全量测试 | **376 passed, 0 failed**；fmt/clippy/release gate 通过 | [DELIVERY_1_18_0.md](docs/DELIVERY_1_18_0.md)、[DELIVERY_1_17_0.md](docs/DELIVERY_1_17_0.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md) |
+| 全量 Rust 测试 | **376 passed, 0 failed**；fmt/clippy `-D warnings`；release gate READY | [DELIVERY_1_21_0.md](docs/DELIVERY_1_21_0.md)、[DELIVERY_1_22_0.md](docs/DELIVERY_1_22_0.md) |
+| 适配层 Node 测试 | **44 assertions passed**（common/zego/agora，含 prewarm/quality/事件） | [ADAPTERS.md](docs/ADAPTERS.md) |
+| 真实浏览器 E2E | `errors: []`；Zego 320×240 + WHIP 发布；Agora 320×240 + user-published；Chromium 158 headless | [OPTIMIZATION_1_21_0_2026-12-17.md](docs/OPTIMIZATION_1_21_0_2026-12-17.md) |
+| 30K / 40K / 50K / 60K 观众阈值 | 30K 全量 421 MB；50K 全量（57.6 s）；60K 仅 26,222 连接 → 共置阈值 ~50K | [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md) |
+| 高码率扇出阈值 | 24K 观众 **9.46 Gbps** 干净通过；30K `read_errors=4,004` 退化 | [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md) |
+| 流数 × 观众阈值 | 8,000 流 + 8,000 观众全量、0 错误、632 MB、API 247 ms | [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md) |
+| 独立 Windows 50K | **50,000/50,000**、峰值 787.5 MB、max 12.7–13.1 s、0 错误（首跑需等端口范围生效 1–2 min） | [FINAL_BENCHMARK_1_19_0_2026-12-17.md](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md) |
+| 并发阶梯（100 流） | 1K/5K/10K 全量、0 错误；10K 峰值 35.8 MB；max 100/399/742 ms | [FINAL_BENCHMARK_1_19_0_2026-12-17.md](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md) |
+| 全链路 100 推 + 100 拉 | 100/100、0 错误；RSS 峰值 142.6 MB；CPU 361 ticks；API 2.5→7.2 ms | [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md) |
+| WaitQueue | FLV `200`/797,668 B/20 s；HLS `200`/73 B/4.76 s；缺失流 FLV 404@15.03 s、HLS 404@15.05 s；0 错误 | [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md) |
+| HLS / SRT 真实推流解码 | HLS 320×240 解码 55 帧；SRT→FLV 解码 38 帧；0 错误 | [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md) |
+| 24 h soak（100 推 + 1,000 拉） | 1000/1000、0 失败/0 读错误；RSS 峰值 38 MB；38.6 GB 交付 | [SOAK24_KIRI_2026-12-13.md](docs/SOAK24_KIRI_2026-12-13.md) |
+| 15 分钟 / 10 分钟全链路 soak | 100 推 + 1,000 拉；0 失败；RSS 峰值 146–187 MB | [FULLCHAIN_1_7_3_2026-12-16.md](docs/FULLCHAIN_1_7_3_2026-12-16.md)、[OPTIMIZATION_1_9_0_2026-12-16.md](docs/OPTIMIZATION_1_9_0_2026-12-16.md) |
+| 浏览器/协议 E2E | WHEP/WHIP/BatchV2/FLV/HLS、hls.js 320×240 播放、RTSP/RTMP/FLV 解码、SRT、GB28181 边界 | [REAL_STREAM_E2E_2026-12-14.md](docs/REAL_STREAM_E2E_2026-12-14.md)、[BROWSER_E2E_2026-12-13.md](docs/BROWSER_E2E_2026-12-13.md)、[docs/README.md](docs/README.md) |
+| v6 文档/路由兼容 | 简介/快速上手/端口/配置/性能/API 逐项核对；补齐 8180 WHIP/WHEP 路由 | [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md) |
 
 ## 已知限制
 
-- `tcpdump` 为唯一 501 接口；
-- 未实现 JT1078、官方 Admin/三级上报运营大盘；Agora/Zego 兼容为浏览器适配包
-  `web/adapters/` + 服务端内嵌同源 `/adapters/*.js`（`@monibuca/adapter-zego` / `@monibuca/adapter-agora`，
-  房间 WS + WHIP/WHEP；Node 测试 44 assertions；**真实 Chromium E2E 通过**，fake camera/mic，
-  物理摄像头未连接）；Zego `publishQualityUpdate`/`playQualityUpdate` 已实现；细粒度错误码、
-  Web Audio 增益、真实物理设备/多浏览器 E2E 未覆盖；
-- WaitQueue 覆盖 HTTP-FLV/WS-FLV/HLS `.m3u8`（HLS 缺失流等待超时后返回 404，
-  `wait_timeout=0` 保持旧 200 空播放列表；HLS `.ts` 不等待）；RTMP 播放通过
-  `try_get_or_create` + `play_loop` **天然支持订阅先于发布**（无超时/404）；
-  自动 Opus→AAC 未实现（需编解码依赖/转码管线）；独立 IDR 列表评估后不引入（无分配扫描足够）；
-  `out` 缓冲对象池已实现（hub 局部，≤8 个/≤64 KB）；`wait_timeout` 默认 0；
-- 共置 4 vCPU 主机 80K/100K 尝试约 64–65K 连接（本机天花板）；**独立 Windows 压测机（i5-4210M 4 线程）
-  已验证 50,000/50,000 全量成功**；100K 全量需 ≥2 台独立压测机（本环境仅一台 Windows 主机 + 一个 WSL）；
-- 快速路径覆盖所有 GET HTTP-FLV / WS-FLV（含 token/JWT/租户/WS）；其它路由（API/HLS 等）仍走
-  `handle_inner`（约 77 KB future）；FLV 观众路径 `handle` **1,728 B** + `serve` 592 B / `serve_ws` 680 B
-  （在途 ~2.3 KB）；
-- WHEP 首答在本机多接口环境约 15 s：v1.18 已过滤 IPv4/IPv6 link-local（`M7S_WEBRTC_IPV6=1` 可关，fe80 WARN 消除），
-  但日志显示 `checking→connected` 本身 15 s（Pion ICE 重试/候选对），非 gather；适配层信令超时 30 s；
-  生产建议单栈 IPv4/`public_ip`/`port_range`；Chromium 需 `--disable-features=WebRtcHideLocalIpsWithMdns`；
-- jemalloc 未切换（musl 二进制、无 libjemalloc/离线 crate；30K 410 MB / 独立 50K 789 MB 已达标）；
-- v6 代理元数据（name/on_start/enabled）为运行时注册表，重启按既有 DB restore；
-- 配置为 TOML + Env + reload，不提供 Monibuca 的 YAML + DB 多层配置；
+- **WHEP 每次连接约 15 s**（本机 headless Chromium；WHIP ~1–2.5 s 含 gather）；已排除 prewarm、NAT 1:1、
+  多接口候选、track/transceiver 顺序；answer SDP 仅 `sendonly`/`recvonly` 方向不同；适配层 30 s 超时容忍；
+  下一步需抓包/全量 debug 日志对比 Pion 与浏览器 STUN 时序；真实桌面 Chrome/Edge 未验证；
+- **共置 50K 为饱和点**（建连 57.6 s）；60K 目标失败；100K 全量需 ≥2 台独立压测机（独立 Windows 50K 全量已验证）；
+- **高码率扇出 ~9.5 Gbps 为本机上限**（24K 干净、30K 退化）；
+- **8K 流时 `/api/streams` 延迟 ~247 ms**（大流表遍历/JSON）；更高流数需关注 fd 上限与 API 拉取频率；
+- `tcpdump` 为唯一 501 接口；未实现 JT1078、官方 Admin/三级上报运营大盘；Agora/Zego 为浏览器适配包
+  （Node 44 assertions + Chromium E2E，fake camera/mic；真实物理摄像头/多浏览器、细粒度错误码、
+  Web Audio 增益未覆盖）；
+- WaitQueue 覆盖 HTTP-FLV/WS-FLV/HLS `.m3u8`（HLS `.ts` 不等待）；RTMP 播放天然支持订阅先于发布；
+  `wait_timeout` 默认 0；
+- 自动 Opus→AAC 未实现（需编解码依赖/转码管线）；独立 IDR 列表评估后不引入（无分配扫描 256 槽足够）；
+  `out` 缓冲对象池已实现；jemalloc 未切换（musl 二进制，30K 421 MB / 独立 50K 789 MB 已达标）；
+- 快速路径覆盖所有 GET HTTP-FLV / WS-FLV（含 token/JWT/租户/WS）；其它路由仍走 `handle_inner`（约 77 KB future）；
 - GB28181/ONVIF 未真机联调；未覆盖 VLC/Safari；未做物理磁盘满/网络分区注入；
-- 未与官方 v6 做同配置（裁剪插件）极限对比；本报告为默认配置同机对照。
+- v6 代理元数据（name/on_start/enabled）为运行时注册表，重启按既有 DB restore；配置为 TOML + Env + reload，
+  不提供 Monibuca 的 YAML + DB 多层配置；未与官方 v6 做同配置（裁剪插件）极限对比，本报告为默认配置同机对照。
 
 ## 仓库结构
 
 ```text
-src/          引擎、HTTP/v6 API、集群、录制、监控、stress/RTP PS 等
-crates/       31 个协议/插件 crate
-examples/     压测与客户端示例
+src/          引擎、HTTP/v6 API、集群、录制、监控、stress/RTP PS、WebRTC 代理等
+crates/       31 个协议/插件 crate（rtmp/rtsp/hls/srt/webrtc/webtransport/gb28181/onvif/live/meeting/...）
+examples/     压测与客户端示例（rtmp_push_load、flv_pull_load、whep_client、quic_* 等）
 tests/        376 项单元/集成测试
-web/          Admin / 播放器 / Web SDK
-tools/        压测、E2E、探测、soak、对标脚本
-config/       示例配置（server / cluster / 性能）
-deploy/       K8s / Caddy / compose
-docs/         现行文档；历史报告归档在 docs/archive/
+web/          Admin / 播放器 / Web SDK / adapters（Agora/Zego 兼容层 + Node 测试）
+tools/        压测、阈值、E2E、探测、soak、v6 对标脚本与浏览器测试页面
+config/       示例配置（server.toml / cluster / 性能）
+deploy/       K8s / Caddy / compose 部署清单
+docs/         现行设计/优化/对标/阈值/运维文档；历史报告归档在 docs/archive/
 ```
 
-## 交付与文档
+## 文档与发布
 
-- 交付清单：[DELIVERY_1_21_0.md](docs/DELIVERY_1_21_0.md)、[DELIVERY_1_20_1.md](docs/DELIVERY_1_20_1.md)、[DELIVERY_1_20_0.md](docs/DELIVERY_1_20_0.md)、[DELIVERY_1_7_0.md](docs/DELIVERY_1_7_0.md)
-- 变更记录：[CHANGELOG.md](CHANGELOG.md)
-- 文档索引：[docs/README.md](docs/README.md)；优化评估：[OPTIMIZATION_1_21_0_2026-12-17.md](docs/OPTIMIZATION_1_21_0_2026-12-17.md)、[OPTIMIZATION_1_20_1_2026-12-17.md](docs/OPTIMIZATION_1_20_1_2026-12-17.md)、[OPTIMIZATION_1_20_0_2026-12-17.md](docs/OPTIMIZATION_1_20_0_2026-12-17.md)、[OPTIMIZATION_1_19_0_2026-12-17.md](docs/OPTIMIZATION_1_19_0_2026-12-17.md)、[OPTIMIZATION_1_18_0_2026-12-17.md](docs/OPTIMIZATION_1_18_0_2026-12-17.md)、[OPTIMIZATION_1_17_0_2026-12-17.md](docs/OPTIMIZATION_1_17_0_2026-12-17.md)；适配层：[ADAPTERS.md](docs/ADAPTERS.md)；极限压测：[EXTREME_1_7_4_2026-12-16.md](docs/EXTREME_1_7_4_2026-12-16.md)；最终对标：[FINAL_BENCHMARK_1_19_0_2026-12-17.md](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)
-- 官方 v6 上手/对标：[MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)
-- 兼容矩阵：[COMPATIBILITY.md](docs/COMPATIBILITY.md)
-- 运维/FAQ/发布：[OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、[FAQ.md](docs/FAQ.md)、[RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)
-- Release Notes：[RELEASE_NOTES_1_21_0.md](docs/RELEASE_NOTES_1_21_0.md)、[RELEASE_NOTES_1_20_1.md](docs/RELEASE_NOTES_1_20_1.md)、[RELEASE_NOTES_1_20_0.md](docs/RELEASE_NOTES_1_20_0.md)（历史版本见 `docs/archive/`）
+- **当前版本**：[RELEASE_NOTES_1_22_0.md](docs/RELEASE_NOTES_1_22_0.md) · [DELIVERY_1_22_0.md](docs/DELIVERY_1_22_0.md) ·
+  变更记录 [CHANGELOG.md](CHANGELOG.md)；
+- **本轮阈值报告**：[THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md)（设备容量/失败边界/调优建议）；
+- **全场景基线与 v6 对标**：[FINAL_BENCHMARK_1_19_0_2026-12-17.md](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)；
+- **优化评估系列**：[OPTIMIZATION_1_21_0](docs/OPTIMIZATION_1_21_0_2026-12-17.md)、
+  [1_20_1](docs/OPTIMIZATION_1_20_1_2026-12-17.md)、[1_20_0](docs/OPTIMIZATION_1_20_0_2026-12-17.md)、
+  [1_19_0](docs/OPTIMIZATION_1_19_0_2026-12-17.md)、[1_18_0](docs/OPTIMIZATION_1_18_0_2026-12-17.md)、
+  [1_16_0](docs/OPTIMIZATION_1_16_0_2026-12-17.md)（自适应上限/对象池）、
+  [1_15_0](docs/OPTIMIZATION_1_15_0_2026-12-17.md)（future 瘦身）、
+  [1_14_0](docs/OPTIMIZATION_1_14_0_2026-12-17.md)（认证/WS 快速路径）、
+  [1_12_0](docs/OPTIMIZATION_1_12_0_2026-12-17.md)（WaitQueue 等）；
+- **适配层**：[ADAPTERS.md](docs/ADAPTERS.md)（API 映射、真实 Chromium E2E、prewarm、边界与测试命令）；
+- **WebRTC**：[WEBRTC.md](docs/WEBRTC.md)；**兼容矩阵**：[COMPATIBILITY.md](docs/COMPATIBILITY.md)；
+- **运维/FAQ/发布**：[OPERATIONS_1_0.md](docs/OPERATIONS_1_0.md)、[FAQ.md](docs/FAQ.md)、[RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)；
+- **v6 上手与核对**：[MONIBUCA_V6_HANDS_ON_2026-12-15.md](docs/MONIBUCA_V6_HANDS_ON_2026-12-15.md)、
+  [MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md](docs/MONIBUCA_V6_DOC_VERIFICATION_2026-12-16.md)；
+- **全部文档索引**：[docs/README.md](docs/README.md)。
 
 ## 开发与测试
 
@@ -287,7 +363,18 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --offline -- -D warnings
 cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.21.0
+node web/adapters/test/adapters.test.cjs           # 44 assertions
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.22.0
+```
+
+压测/阈值脚本（Kiri WSL，脚本内路径为仓库约定；重建环境需先构建二进制与 `examples`）：
+
+```bash
+EXTREME_VIEWERS='30000:60' bash tools/extreme_viewers_kiri.sh
+EXTREME_FANOUT='4000 8000 12000 16000 24000 30000' bash tools/extreme_fanout_kiri.sh
+EXTREME_GROUPS=80 bash tools/extreme_streams_kiri.sh
+bash tools/wait_queue_e2e_kiri.sh
+bash tools/adapter_browser_e2e_kiri.sh
 ```
 
 贡献指南见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全策略见 [SECURITY.md](SECURITY.md)。

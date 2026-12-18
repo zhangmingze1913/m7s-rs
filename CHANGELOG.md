@@ -2,6 +2,30 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.22.0] - 2026-12-18
+
+### Full business stress + per-device threshold tests + README rewrite
+- Environment rebuilt (Kiri WSL2 Alpine 3.24, 4 vCPU / 3.9 GB; release binary built from current source with
+  Alpine Rust 1.96.1; load generator co-located). New report: docs/THRESHOLD_1_22_0_2026-12-18.md.
+- HTTP-FLV low-bitrate viewers (100 streams, 60 s connect window): 30K 30000/30000, 421.5 MB, 11.3 s;
+  40K 40000/40000, 445.3 MB, 34.4 s; 50K 50000/50000, 350 MB, **57.6 s** (co-located 60 s saturation point);
+  60K only 26,222 connected/13,110 headers (278 failed) → threshold ~50K co-located; server CPU only
+  13–15%, 0 errors, API 1.35–1.56 ms → bottleneck is same-host load client/connection storm.
+- High-bitrate fan-out (100 streams × 4 KB/40 ms): 4K 3.14, 8K 6.07, 12K 8.76, 16K 9.45, 20K 9.18,
+  **24K 9.46 Gbps** all clean (0 read errors, peak 169 MB); 30K → **read_errors 4,004**, delivery 6.62 Gbps,
+  peak RSS 1.41 GB → over-capacity boundary; clean upper bound 24K / ~9.5 Gbps on this device.
+- Streams × viewers (1 viewer/stream): 1K 91.9 MB / API 14.8 ms; 4K 320.8 MB / 85.5 ms; 8K **646.8 MB /
+  1,858 ticks / API 246.6 ms / fd 8,020**, all 100% success, 0 errors → verified upper bound 8,000 streams.
+- Other business paths: WaitQueue FLV 200/797,668 B/20 s, missing 404@15.03 s; HLS 200/73 B/4.76 s,
+  missing 404@15.05 s; HLS real decode 55 frames; SRT→FLV decode 38 frames; fullchain 100 push+100 pull
+  100/100, RSS peak 146,032 KB, CPU 361 ticks, API 2.5→7.2 ms; all 0 errors.
+- Tooling: extreme_streams_kiri.sh now generates dynamic group prefixes (g00..) for any EXTREME_GROUPS
+  (previous hard-coded a–t limited to 20 groups).
+- README.md fully rewritten from code/tests/features (capabilities, architecture/data path, threshold table,
+  quick start, ports/config, API, WebRTC + Agora/Zego adapters, validation, limitations, docs, dev/test).
+- No data-plane code change; no regression/leak/crash found in thresholds (no over-tuning for overload).
+- Suite 376 passed; Node adapters 44 assertions; fmt/clippy; release gate READY.
+
 ## [1.21.0] - 2026-12-17
 
 ### WHEP track/transceiver order experiment (15 s persists; E2E functional)
