@@ -188,6 +188,7 @@ pub fn attach_ingest(
         let rid = track.rid().to_string();
         let is_audio = track.kind() == webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Audio;
         let codec_mime = track.codec().capability.mime_type.to_ascii_lowercase();
+        let codec_pt = track.codec().payload_type;
         let key = key.clone();
         let selected = selected.clone();
         let stream = ingest.clone();
@@ -230,10 +231,30 @@ pub fn attach_ingest(
                 let stream = stream.clone();
                 let stop = stop_for_session.clone();
                 tokio::spawn(async move {
-                    if codec_mime.contains("opus") {
+                    // Some static-payload audio codecs (PCMU=0, PCMA=8) arrive
+                    // with an empty mime_type from TrackRemote.codec(); fall
+                    // back to the negotiated payload type.
+                    let is_opus =
+                        codec_mime.contains("opus") || (codec_mime.is_empty() && codec_pt == 111);
+                    let is_pcmu =
+                        codec_mime.contains("pcmu") || (codec_mime.is_empty() && codec_pt == 0);
+                    let is_pcma =
+                        codec_mime.contains("pcma") || (codec_mime.is_empty() && codec_pt == 8);
+                    let is_g711_static = codec_mime.is_empty() && (codec_pt == 0 || codec_pt == 8);
+                    if is_opus {
                         ingest_opus_audio(track, stream, stop).await;
+                    } else if is_pcmu {
+                        ingest_g711_audio(track, stream, stop, Some(false)).await;
+                    } else if is_pcma {
+                        ingest_g711_audio(track, stream, stop, Some(true)).await;
+                    } else if is_g711_static {
+                        // Static payload with empty mime: decide μ-law/A-law
+                        // from the RTP header payload type of the first packet.
+                        ingest_g711_audio(track, stream, stop, None).await;
                     } else {
-                        log::warn!("WHIP audio codec {codec_mime} not supported (Opus only)");
+                        log::warn!(
+                            "WHIP audio codec {codec_mime} (payload {codec_pt}) not supported (Opus/PCMU/PCMA only)"
+                        );
                     }
                 });
                 return;
@@ -508,6 +529,162 @@ async fn ingest_opus_audio(
     let _ = err_reader.await;
     let _ = child.wait().await;
     log::info!("WHIP Opus->AAC end: {rtp_count} Opus RTP packets");
+}
+
+/// G.711 (PCMU μ-law / PCMA A-law) RTP -> raw 8 kHz PCM -> ffmpeg AAC -> FLV AAC tags.
+async fn ingest_g711_audio(
+    track: Arc<webrtc::track::track_remote::TrackRemote>,
+    stream: Arc<dyn m7s_sdk::TagStream>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    alaw: Option<bool>,
+) {
+    use tokio::io::AsyncReadExt;
+    let codec = match alaw {
+        Some(true) => "pcma",
+        Some(false) => "pcmu",
+        None => "g711",
+    };
+    log::info!(
+        "WHIP G.711->AAC start ssrc={} codec={codec} mime={}",
+        track.ssrc(),
+        track.codec().capability.mime_type
+    );
+    let mut child = match tokio::process::Command::new(ffmpeg_bin())
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "warning",
+            "-f",
+            "s16le",
+            "-ar",
+            "8000",
+            "-ac",
+            "1",
+            "-i",
+            "pipe:0",
+            "-vn",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "64k",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            "-f",
+            "adts",
+            "pipe:1",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            log::warn!("WHIP G.711->AAC: cannot spawn ffmpeg ({e}); audio dropped");
+            return;
+        }
+    };
+    let mut stdin = match child.stdin.take() {
+        Some(s) => s,
+        None => return,
+    };
+    let mut stdout = match child.stdout.take() {
+        Some(s) => s,
+        None => return,
+    };
+    let stderr = child.stderr.take();
+    let reader_stream = stream.clone();
+    let reader = tokio::spawn(async move {
+        let mut buf: Vec<u8> = Vec::with_capacity(8192);
+        let mut asc_sent = false;
+        let mut n: u64 = 0;
+        let mut chunk = [0u8; 4096];
+        loop {
+            let k = match stdout.read(&mut chunk).await {
+                Ok(0) | Err(_) => break,
+                Ok(k) => k,
+            };
+            buf.extend_from_slice(&chunk[..k]);
+            for f in crate::ogg_opus::parse_adts(&mut buf) {
+                if !asc_sent {
+                    reader_stream.push_tag(8, 0, vec![0xAF, 0x00, f.asc[0], f.asc[1]]);
+                    asc_sent = true;
+                }
+                let ts = (n * 1024 * 1000 / 48_000) as u32;
+                let mut data = Vec::with_capacity(2 + f.payload.len());
+                data.push(0xAF);
+                data.push(0x01);
+                data.extend_from_slice(&f.payload);
+                reader_stream.push_tag(8, ts, data);
+                n += 1;
+            }
+        }
+        log::info!("WHIP G.711->AAC: {n} AAC frames encoded");
+    });
+    let err_reader = tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        if let Some(mut e) = stderr {
+            let mut buf = [0u8; 1024];
+            loop {
+                match e.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(k) => {
+                        let s = String::from_utf8_lossy(&buf[..k]);
+                        if !s.trim().is_empty() {
+                            log::warn!(
+                                "WHIP ffmpeg stderr: {}",
+                                s.trim().chars().take(500).collect::<String>()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    });
+    let mut rtp_count: u64 = 0;
+    let mut alaw_mode = alaw;
+    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+        match track.read_rtp().await {
+            Ok((pkt, _)) => {
+                if pkt.payload.is_empty() {
+                    continue;
+                }
+                rtp_count += 1;
+                if rtp_count <= 3 || rtp_count % 50 == 0 {
+                    log::info!(
+                        "WHIP G.711 RTP count={rtp_count} payload={} head={:02x?}",
+                        pkt.payload.len(),
+                        &pkt.payload[..pkt.payload.len().min(4)]
+                    );
+                }
+                let is_alaw = match alaw_mode {
+                    Some(v) => v,
+                    None => {
+                        let v = pkt.header.payload_type == 8;
+                        alaw_mode = Some(v);
+                        log::info!(
+                            "WHIP G.711 codec detected: {} (payload_type={})",
+                            if v { "pcma" } else { "pcmu" },
+                            pkt.header.payload_type
+                        );
+                        v
+                    }
+                };
+                let pcm = crate::g711::decode_payload(&pkt.payload, is_alaw);
+                if stdin.write_all(&pcm).await.is_err() {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    drop(stdin);
+    let _ = reader.await;
+    let _ = err_reader.await;
+    let _ = child.wait().await;
+    log::info!("WHIP G.711->AAC end: {rtp_count} RTP packets");
 }
 
 fn avc_config(sps: &[u8], pps: &[u8]) -> Vec<u8> {

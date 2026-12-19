@@ -22,7 +22,7 @@ chromium --headless=new --no-sandbox --disable-gpu \
   --use-fake-device-for-media-stream --use-fake-ui-for-media-stream \
   --autoplay-policy=no-user-gesture-required --disable-web-security \
   --remote-debugging-port=9222 --user-data-dir=/tmp/bopus-profile \
-  "http://127.0.0.1:18081/browser_opus_whip.html" >/root/bopus_chrome.log 2>&1 &
+ "http://127.0.0.1:18081/browser_opus_whip.html?audio=${AUDIO:-opus}" >/root/bopus_chrome.log 2>&1 &
 CH=$!
 sleep 10
 echo "=== streams (while publishing) ==="

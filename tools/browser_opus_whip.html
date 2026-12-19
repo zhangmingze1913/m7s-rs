@@ -16,12 +16,22 @@
         if (tr.sender && tr.sender.track && tr.sender.track.kind === 'video') tr.setCodecPreferences(h264);
       }
     } catch (e) { log({ codecPrefError: String(e) }); }
+    const audioMode = (new URLSearchParams(location.search).get('audio') || 'opus').toLowerCase();
+    if (audioMode === 'pcmu' || audioMode === 'pcma') {
+      try {
+        const want = (RTCRtpSender.getCapabilities('audio').codecs || []).filter((c) => new RegExp(audioMode, 'i').test(c.mimeType || ''));
+        if (want.length) for (const tr of pc.getTransceivers()) {
+          if (tr.sender && tr.sender.track && tr.sender.track.kind === 'audio') tr.setCodecPreferences(want);
+        }
+        log({ audioMode, audioPrefs: want.map((c) => c.mimeType) });
+      } catch (e) { log({ audioPrefError: String(e) }); }
+    }
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await new Promise((r) => { const t = setTimeout(r, 2500); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } }; });
     const res = await fetch('http://127.0.0.1:18080/webrtc/whip?app=live&stream=browser-opus', { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
     const text = await res.text();
-    log({ step: 'whip', status: res.status, bytes: text.length, tracks: stream.getTracks().map((t) => t.kind), offerAudio: pc.localDescription.sdp.includes('m=audio'), answerAudio: text.includes('m=audio'), answerHasOpus: text.includes('opus'), answerMid: (text.match(/^m=.*$/gm) || []).join('|') });
+    log({ step: 'whip', status: res.status, bytes: text.length, tracks: stream.getTracks().map((t) => t.kind), offerAudio: pc.localDescription.sdp.includes('m=audio'), answerAudio: text.includes('m=audio'), answerHasOpus: text.includes('opus'), answerHasPcmu: /PCMU/i.test(text), answerHasPcma: /PCMA/i.test(text), answerMid: (text.match(/^m=.*$/gm) || []).join('|') });
     if (res.ok) {
       await pc.setRemoteDescription({ type: 'answer', sdp: text });
       pc.onconnectionstatechange = () => log({ step: 'state', state: pc.connectionState });

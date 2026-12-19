@@ -380,3 +380,8 @@ WHEP-direction specific, not a general browser cold start (OPTIMIZATION_1_20_1_2
 - **WHEP 15 s 根因**：WHEP HTTP handler 写完 201 后仍等待 ICE Connected（≤20 s）才退出，/webrtc/whep 代理对 `Connection: close` 响应等 EOF 才转发；浏览器 ~15 s 后才收到 answer。已把连接后等待与音视频 feed 移入后台任务（whep.rs），2026-12-19 实测全新 WHEP 2,659 ms（fetch-done 146 ms）、WHIP-first 后 WHEP 152 ms；适配层 E2E：prewarm 165 / play 155 / subscribe 142 ms，`errors: []`；RAW_WHEP 9 ms。此前 v1.18–v1.23 的 15 s 分析属于历史记录，根因以 v1.25 为准。
 - **浏览器 WHIP**：`whipPublish` 改用 `RTCRtpSender.getCapabilities("video")` + `setCodecPreferences(H264)`，Chromium fake camera 发布 H.264 视频 + Opus 音频（服务端自动 Opus→AAC）；实测 FLV 解码 H.264 640×480 20fps + AAC-LC 48000 Hz stereo。直接 POST SDP 仅协商 VP8 的视频仍不在 ingest 支持范围。
 - 详见 `docs/OPTIMIZATION_1_25_0_2026-12-19.md` 与 `RELEASE_NOTES_1_25_0.md`。
+## v1.26.0 更新：WHIP G.711 PCMU/PCMA→AAC
+
+- WHIP 音频现支持 Opus（默认）、PCMU（payload 0，μ-law）、PCMA（payload 8，A-law）；G.711 经 `g711.rs` 解码为 s16le 8 kHz mono，再由 ffmpeg 编码 AAC 48 kHz stereo 推入 FLV AAC 标签（ASC 0x11 0x90）。
+- 实测 Chromium fake mic 强制 PCMU/PCMA：`video=h264 audio=aac`，FLV ffmpeg 解码 `Audio: aac (LC), 48000 Hz, stereo`；Opus 路径回归通过。
+- 注意：PCMU 在 webrtc-rs `TrackRemote.codec()` 的 mime 可能为空，已按 payload_type（0/8/111）回退；视频仍只解 H.264，直接 POST SDP 只协商 VP8 的视频不支持。

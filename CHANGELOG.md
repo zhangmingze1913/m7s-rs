@@ -2,6 +2,26 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.26.0] - 2026-12-19
+
+### WHIP PCMU/PCMA→AAC + capacity regression
+- **G.711 → AAC**: new `crates/m7s-plugin-webrtc/src/g711.rs` decodes μ-law/A-law to s16le PCM;
+  `whip.rs` routes `audio/pcmu` / `audio/pcma` (by mime or payload type 0/8; PCMU's TrackRemote mime was
+  observed empty so payload-type fallback and first-RTP-packet detection are supported) into ffmpeg raw PCM
+  → AAC 48 kHz stereo → ADTS→FLV AAC (ASC 0x11 0x90). 3 unit tests (known values/symmetry/payload).
+- **E2E** (Chromium fake mic/camera, default v1.26 binary): PCMU `video=h264 audio=aac bytes=177279 idr=5`,
+  PCMA `video=h264 audio=aac bytes=164419 idr=4`; FLV ffmpeg decode `H.264 640x480 + AAC-LC 48000 Hz stereo`;
+  Opus regression `video=h264 audio=aac bytes=168419 idr=5`.
+- **Benchmarks re-run with v1.26 default binary** (Kiri 4 vCPU/3.9 GB): 30K viewers `30000/30000`, 0 errors,
+  peak 444,084 KB, CPU 4,270 ticks, API 2.786 ms; 8K streams + 8K viewers all 80 groups 100/100, 0 errors,
+  peak 688,208 KB, fd 8020; 24K high-bitrate fanout `24000/24000`, 0 errors, 20.69 GB delivered, peak
+  706,368 KB. WebRTC/adapter regression: WHEP 169 ms / WHIP 398 ms (fresh-browser probe), adapter E2E
+  prewarm 171/play 162/subscribe 168 ms, `errors: []`; feature_1_24 regression passes (known ICE WARNs only).
+- Tests: 392 passed (389+3), Node 55 assertions; docs OPTIMIZATION_1_26_0_2026-12-19.md,
+  RELEASE_NOTES_1_26_0.md, DELIVERY_1_26_0.md; README/CHANGELOG/docs index updated.
+- Out of scope: physical camera/multi-browser (Firefox install failed on Alpine mirror TLS; only Chromium
+  headless fake device), direct-SDP VP8 WHIP video, 50K/60K/100K multi-host capacity limits.
+
 ## [1.25.0] - 2026-12-19
 
 ### WHEP 15 s root-cause fix + browser WHIP H.264/Opus→AAC end-to-end
