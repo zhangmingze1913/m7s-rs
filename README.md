@@ -4,10 +4,10 @@
 （WHIP/WHEP）、SRT、GB28181、WebTransport、RTP/PS 等协议，内置零拷贝 RingBuffer、分片 Dispatcher、
 Origin/Edge QUIC 集群、录制、截图、转码、房间 IM、Agora/Zego 兼容适配层、完整 REST API 与运维能力。
 
-> **版本：v1.31.0（2026-12-19）** · MIT · Rust 1.94+ / edition 2024
-> 394 项全量测试通过 · 适配层 Node 55 assertions · 真实 Chromium + Firefox 160 全音视频 E2E
+> **版本：v1.32.0（2026-12-19）** · MIT · Rust 1.94+ / edition 2024
+> 396 项全量测试通过 · 适配层 Node 55 assertions · 真实 Chromium + Firefox 160 全音视频 E2E
 > 30K 观众 **433.7 MB** · 共置 **50K 全量 640.5 MB / 60K 全量 580.9 MB（放宽压测端口）** · 独立压测机 50K 全量 **789 MB** · 高码率扇出最高 **9.46 Gbps / 24K 观众**（本机阈值）
-> 详见 [全场景基准](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)、[v1.29 阈值复测](docs/THRESHOLD_1_29_0_2026-12-19.md)、[v1.22 阈值报告](docs/THRESHOLD_1_22_0_2026-12-18.md)、[v1.25 WHEP 15s 根因修复](docs/OPTIMIZATION_1_25_0_2026-12-19.md)、[v1.26 G.711→AAC + 回归对标](docs/OPTIMIZATION_1_26_0_2026-12-19.md)、[v1.27 WHIP 服务端码本收敛](docs/OPTIMIZATION_1_27_0_2026-12-19.md)、[v1.28 Firefox 多浏览器 E2E](docs/OPTIMIZATION_1_28_0_2026-12-19.md)、[v1.30 Firefox H264 全 A/V E2E](docs/OPTIMIZATION_1_30_0_2026-12-19.md) 与 [v1.31 WHIP VP8→H264](docs/OPTIMIZATION_1_31_0_2026-12-19.md)。
+> 详见 [全场景基准](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)、[v1.29 阈值复测](docs/THRESHOLD_1_29_0_2026-12-19.md)、[v1.22 阈值报告](docs/THRESHOLD_1_22_0_2026-12-18.md)、[v1.25 WHEP 15s 根因修复](docs/OPTIMIZATION_1_25_0_2026-12-19.md)、[v1.26 G.711→AAC + 回归对标](docs/OPTIMIZATION_1_26_0_2026-12-19.md)、[v1.27 WHIP 服务端码本收敛](docs/OPTIMIZATION_1_27_0_2026-12-19.md)、[v1.28 Firefox 多浏览器 E2E](docs/OPTIMIZATION_1_28_0_2026-12-19.md)、[v1.30 Firefox H264 全 A/V E2E](docs/OPTIMIZATION_1_30_0_2026-12-19.md)、[v1.31 WHIP VP8→H264](docs/OPTIMIZATION_1_31_0_2026-12-19.md) 与 [v1.32 `/api/streams` 直写序列化](docs/OPTIMIZATION_1_32_0_2026-12-19.md)。
 
 ## 目录
 
@@ -256,8 +256,9 @@ publish_key = ""
   `GET /config/page[/{plugin}]`；
 - **RTP/PS**：`/rtp/send/ps`、`/rtp/receive/ps`、`/rtp/ps/list|stop`；
 - **内置 stress**：`/stress/api/push|pull|stop|count|status`（上限 2000；大规模请用外部 examples）；
-- **大流数监控 API**：`GET /api/summary`（原子聚合 `stats()`，8K 流中位 ~20 ms）与
-  `GET /api/streams?brief=1`（8 字段精简流表，8K 流 1.04 MB/中位 ~337 ms）；默认 `/api/streams` 完整响应不变；
+- **大流数监控 API（v1.32 直写字节优化）**：`GET /api/summary`（原子聚合 `stats()`，8K 流 ~3–11 ms/125 B）、
+  `GET /api/streams?brief=1`（8K 流中位 **34.8 ms**/1.16 MB）与默认 `/api/streams`（8K 流中位 **82.6 ms**/1.89 MB，
+  较 v1.23 的 337/399 ms 分别快 ~9.7×/~4.8×；输出 JSON **逐字节不变**）；
   流 JSON 新增独立 IDR 索引字段 `idr_count`/`last_idr_ms`（brief 含 `idr_count`）；
 - **鉴权**：`Authorization: Bearer <api_token>` / `?token=`、JWT（`M7S_JWT_SECRET`）、`publish_key`、
   签名 URL（`secret`/`expire`）、租户隔离、admin 角色限制；
@@ -315,7 +316,7 @@ publish_key = ""
 
 | 项目 | 结果 | 文档 |
 |---|---|---|
-| 全量 Rust 测试 | **394 passed, 0 failed**；fmt/clippy `-D warnings`；release gate READY | [DELIVERY_1_31_0.md](docs/DELIVERY_1_31_0.md)、[DELIVERY_1_30_0.md](docs/DELIVERY_1_30_0.md) |
+| 全量 Rust 测试 | **396 passed, 0 failed**；fmt/clippy `-D warnings`；release gate READY | [DELIVERY_1_32_0.md](docs/DELIVERY_1_32_0.md)、[DELIVERY_1_31_0.md](docs/DELIVERY_1_31_0.md) |
 | 适配层 Node 测试 | **55 assertions passed**（common/zego/agora，含 prewarm/quality/错误码/Web Audio 增益） | [ADAPTERS.md](docs/ADAPTERS.md) |
 | v1.25 WebRTC 修复 | **WHEP 15 s → 152 ms**（WHIP-first 后）/ 2.66 s（全新连接）；`fetch-done 146 ms`；适配层 prewarm165/play155/subscribe142 ms；浏览器 WHIP 音视频 FLV 解码 h264 640×480 + AAC LC 48k；FLV hub 保留 AAC ASC | [OPTIMIZATION_1_25_0_2026-12-19.md](docs/OPTIMIZATION_1_25_0_2026-12-19.md) |
 | v1.26 G.711 + 容量回归（默认分配器） | PCMU/PCMA→AAC 均实测 `video=h264 audio=aac`；30K `30000/30000` 0 错误（峰值 433.7 MB）、8K 流+8K 观众 80 组全 100/100（672 MB）、24K 高码率扇出 `24000/24000` 0 错误 20.69 GB（689.8 MB）；WHEP 169 ms；适配层 E2E `errors: []` | [OPTIMIZATION_1_26_0_2026-12-19.md](docs/OPTIMIZATION_1_26_0_2026-12-19.md) |
@@ -324,6 +325,7 @@ publish_key = ""
 | v1.29 全场景复测（默认分配器，4 vCPU / 10.9 GB） | 30K `30000/30000` 433.7 MB；**50K `50000/50000`** 640.5 MB / 49.0 s；**60K `60000/60000`**（压测机端口 1024-65535）580.9 MB / 71.9 s；默认端口下 60K 53,886/60,000 为客户端端口上限；8K 流 672 MB；24K 扇出 689.8 MB / 20.69 GB；全部 0 错误 | [THRESHOLD_1_29_0_2026-12-19.md](docs/THRESHOLD_1_29_0_2026-12-19.md) |
 | v1.30 Firefox 160 全音视频 E2E（OpenH264 GMP 2.6.0） | Firefox WHEP H264+AAC：201/connected，video `framesDecoded 64` 320×240、inbound 198,455 B/435 包；Firefox WHIP A/V：201/connected，answer H264 `126 105`，stream `video=h264 audio=aac bytes=65921`，FLV 解码 H264 320×240 30fps + AAC-LC 48k；无插件自动回退 audio-only | [OPTIMIZATION_1_30_0_2026-12-19.md](docs/OPTIMIZATION_1_30_0_2026-12-19.md) |
 | v1.31 WHIP VP8→H264 opt-in（`M7S_WHIP_VP8=1`） | Chrome VP8：answer `m=video ... 96` → stream `video=h264 audio=aac bytes=436216 idr=4`，FLV 解码 H264 640×480 + AAC-LC 48k；Firefox 无 OpenH264（VP8）：stream `bytes=20522`，FLV 解码 H264 320×240 30fps + AAC-LC 48k（185 帧/6.23s）；默认 H264 直通不变 | [OPTIMIZATION_1_31_0_2026-12-19.md](docs/OPTIMIZATION_1_31_0_2026-12-19.md) |
+| v1.32 `/api/streams` 直写序列化优化 | 同进程 8K 微基准 full 121.20→20.10 ms（-83.4%）、brief 56.09→8.91 ms（-84.1%），字节相同；真实 8K 流：`/api/streams` 中位 82.6 ms（4.8×）、`?brief=1` 34.8 ms（9.7×）、`/api/summary` 2.6–11 ms；峰值 RSS 664,668 KB（-3.4%）、CPU 2,021 ticks（-10.3%）、0 错误；新增 2 项逐字节对比测试 | [OPTIMIZATION_1_32_0_2026-12-19.md](docs/OPTIMIZATION_1_32_0_2026-12-19.md) |
 | v1.24 差异功能 | tcpdump 实测 8 包/1071 B pcap、二进制 pcap 200；IDR 索引 `idr_count/last_idr_ms`；WHIP Opus→AAC（浏览器 audio-only `audio_codec=aac`、ffmpeg WHIP 音视频 FLV 解码 `Audio: aac 48k`）；jemalloc 可选 feature | [OPTIMIZATION_1_24_0_2026-12-18.md](docs/OPTIMIZATION_1_24_0_2026-12-18.md) |
 | 真实浏览器 E2E | `errors: []`；Zego 320×240 + WHIP 发布；Agora 320×240 + user-published；Chromium 158 headless | [OPTIMIZATION_1_21_0_2026-12-17.md](docs/OPTIMIZATION_1_21_0_2026-12-17.md) |
 | 30K / 40K / 50K / 60K 观众阈值 | 30K 全量 421 MB；50K 全量（57.6 s）；60K 仅 26,222 连接 → 共置阈值 ~50K | [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md) |
@@ -345,8 +347,8 @@ publish_key = ""
   已改为后台任务，实测 152 ms–2.66 s）；真实桌面 Chrome/Edge 未验证；
 - **共置 50K 全量**（v1.29：49.0 s、640.5 MB）；**60K 全量**需压测/客户端侧放宽 `ip_local_port_range=1024 65535` + `tcp_tw_reuse=1` + ≥90 s 窗口（v1.29：71.9 s、580.9 MB）；默认 `15000-65000` 时 60K 停在 53,886/60K 属客户端本地端口上限（服务端 0 错误）；100K 全量需 ≥2 台独立压测机/多源 IP（独立 Windows 50K 全量已验证）；
 - **高码率扇出 ~9.5 Gbps 为本机上限**（24K 干净、30K 退化）；
-- **8K 流时 `/api/streams` 完整响应 ~0.4 s / 1.61 MB**（大流表遍历/JSON）；v1.23 提供 `/api/summary`（~20 ms）与
-  `?brief=1`（1.04 MB/~337 ms）；更高流数需关注 fd 上限与 API 拉取频率；
+- **8K 流时 `/api/streams` 完整响应 v1.32 实测中位 82.6 ms / 1.89 MB**（v1.23 为 399 ms/1.61 MB；差异含 v1.24 新增
+  IDR 字段）；`?brief=1` 34.8 ms / 1.16 MB；`/api/summary` ~3–11 ms/125 B；更高流数仍需关注 fd 上限与 API 拉取频率；
 - 未实现 JT1078、官方 Admin/三级上报运营大盘；Agora/Zego 为浏览器适配包（Node 55 assertions + Chromium E2E）；
   **多浏览器 E2E** 已覆盖 Firefox 160 headless 全音视频：安装 Cisco OpenH264 GMP 2.6.0 插件后，Firefox WHEP 解码
   H264（实测 64 帧 320×240）+ AAC，Firefox WHIP 发布 H264 320×240 + Opus→AAC（FLV 可解码）；无插件时自动回退
@@ -372,7 +374,7 @@ publish_key = ""
 src/          引擎、HTTP/v6 API、集群、录制、监控、stress/RTP PS、WebRTC 代理等
 crates/       31 个协议/插件 crate（rtmp/rtsp/hls/srt/webrtc/webtransport/gb28181/onvif/live/meeting/...）
 examples/     压测与客户端示例（rtmp_push_load、flv_pull_load、whep_client、quic_* 等）
-tests/        394 项单元/集成测试
+tests/        396 项单元/集成测试
 web/          Admin / 播放器 / Web SDK / adapters（Agora/Zego 兼容层 + Node 测试）
 tools/        压测、阈值、E2E、探测、soak、v6 对标脚本与浏览器测试页面
 config/       示例配置（server.toml / cluster / 性能）
@@ -382,8 +384,9 @@ docs/         现行设计/优化/对标/阈值/运维文档；历史报告归�
 
 ## 文档与发布
 
-- **当前版本**：[RELEASE_NOTES_1_31_0.md](docs/RELEASE_NOTES_1_31_0.md) · [DELIVERY_1_31_0.md](docs/DELIVERY_1_31_0.md) ·
+- **当前版本**：[RELEASE_NOTES_1_32_0.md](docs/RELEASE_NOTES_1_32_0.md) · [DELIVERY_1_32_0.md](docs/DELIVERY_1_32_0.md) ·
   变更记录 [CHANGELOG.md](CHANGELOG.md)；
+- **v1.32 `/api/streams` 直写序列化优化**：[OPTIMIZATION_1_32_0_2026-12-19.md](docs/OPTIMIZATION_1_32_0_2026-12-19.md)（直写 JSON 字节、逐字节不变测试、8K 微基准/HTTP 实测：4.8×/9.7×）；
 - **v1.31 WHIP VP8→H264**：[OPTIMIZATION_1_31_0_2026-12-19.md](docs/OPTIMIZATION_1_31_0_2026-12-19.md)（VP8 RTP→IVF→libx264→FLV、Chrome/Firefox 无插件实测、`M7S_WHIP_VP8=1`、默认 H264 直通不变）；
 - **v1.30 Firefox 160 全音视频 E2E**：[OPTIMIZATION_1_30_0_2026-12-19.md](docs/OPTIMIZATION_1_30_0_2026-12-19.md)（OpenH264 GMP 2.6.0、Firefox WHEP 解码 64 帧 H264、Firefox WHIP H264+Opus→AAC、audio-only 回退）；
 - **v1.29 全场景复测与阈值更新**：[THRESHOLD_1_29_0_2026-12-19.md](docs/THRESHOLD_1_29_0_2026-12-19.md)（30K/50K/60K 观众、8K 流、24K 扇出；60K 客户端端口上限分析）；
@@ -418,7 +421,7 @@ cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
 node web/adapters/test/adapters.test.cjs           # 55 assertions
 cargo build --release --features jemalloc -p m7s-rs --bin m7s-rs   # 可选 jemalloc（Linux，需 libjemalloc）
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.31.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.32.0
 ```
 
 压测/阈值脚本（Kiri WSL，脚本内路径为仓库约定；重建环境需先构建二进制与 `examples`）：

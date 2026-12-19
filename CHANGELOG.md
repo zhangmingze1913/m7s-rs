@@ -2,6 +2,30 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.32.0] - 2026-12-19
+
+### `/api/streams` direct byte serialization (4.8x full / 9.7x brief at 8K streams; byte-identical JSON)
+- `Stream::codec_names()`: single configs read lock -> (&'static str, &'static str); `video_codec()/audio_codec()`
+  keep their String-returning signatures; `json()/brief_json()` reuse it and borrow `self.key.as_str()`.
+- `Stream::write_json_to(out, brief)`: writes each stream object directly to bytes (field order matches
+  serde_json's alphabetical BTreeMap order; strings escaped via serde_json::to_writer, numbers via write!);
+  avoids per-stream Value/BTreeMap, key clone, codec String allocations and repeated atomic loads.
+- `StreamManager::streams_json(brief)`: one read lock, sort `Vec<&Arc<Stream>>` by key, preallocate and emit
+  `{"code":0,"data":{"streams":[...]}}` (or `{"code":0,"data":{"brief":true,"streams":[...]}}`).
+- `src/http.rs` `/api/streams`: responds with `respond_bytes(200, "application/json", &bytes)` directly (same
+  status/headers/Connection close as before). `list()/brief_list()` also sort stream references by key before
+  building Values (same order for MCP/legacy consumers).
+- New `tests/stream_json_fast.rs` (2): empty + multi-stream (unicode/quotes/`<&>`, codecs, keyframes, latency)
+  full and brief bodies are **byte-identical** to the old `json!` serialization; full suite **396 passed**.
+- New `examples/stream_json_bench.rs` (8K synthetic, 5-round best): old full 121.20 ms -> new 20.10 ms (-83.4%);
+  old brief 56.09 ms -> new 8.91 ms (-84.1%); identical byte sizes 2,048,031 / 1,304,044.
+- Real 8K streams + 8K viewers (`EXTREME_GROUPS=80 EXTREME_API_BENCH=1`, default features): all 80 groups
+  100/100, 0 failed/read errors, server_log_errors 0; peak RSS 664,668 KB (was 688,208, -3.4%), CPU 2,021 ticks
+  (was 2,252, -10.3%), fd 8,020, api_s 0.130 s (was 0.638 s); `/api/streams` 82.59/61.58/122.39 ms (median 82.6,
+  v1.23 398.5 ms -> 4.8x), `?brief=1` 33.23/34.82/35.21 ms (median 34.8, v1.23 336.6 ms -> 9.7x),
+  `/api/summary` 2.62/11.00/4.49 ms; body sizes 1,894,431 / 1,158,444 (extra IDR fields since v1.24).
+- Docs: OPTIMIZATION_1_32_0_2026-12-19.md, RELEASE_NOTES_1_32_0.md, DELIVERY_1_32_0.md; README/CHANGELOG/docs index.
+
 ## [1.31.0] - 2026-12-19
 
 ### Opt-in WHIP VP8->H264 transcoding (`M7S_WHIP_VP8=1`)

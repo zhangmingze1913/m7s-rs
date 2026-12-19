@@ -6974,17 +6974,16 @@ where
             // High-frequency monitoring on large stream tables (e.g. 8K streams):
             // `?brief=1` returns a compact per-stream view (no latency sampling),
             // keeping the full default response unchanged for existing clients.
+            // Both variants are serialized directly to bytes (sorted by key) to
+            // avoid an 8K-element serde_json::Value tree and BTreeMap sorting.
             let brief = target
                 .split_once('?')
                 .map(|(_, q)| q)
                 .unwrap_or("")
                 .split('&')
                 .any(|kv| matches!(kv, "brief=1" | "brief=true" | "lite=1" | "lite=true"));
-            if brief {
-                json!({"code":0,"data":{"streams":state.streams.brief_list(),"brief":true}})
-            } else {
-                json!({"code":0,"data":{"streams":state.streams.list()}})
-            }
+            let bytes = state.streams.streams_json(brief);
+            return respond_bytes(&mut socket, 200, "application/json", &bytes).await;
         }
         "/api/admin/overview" => {
             let plugins = crate::plugins::list();

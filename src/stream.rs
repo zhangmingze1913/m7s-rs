@@ -512,51 +512,107 @@ impl Stream {
             .clone()
     }
 
-    pub fn video_codec(&self) -> String {
+    /// Both codec names with a single configs lock and no String allocations.
+    fn codec_names(&self) -> (&'static str, &'static str) {
         let configs = self.configs.read().unwrap_or_else(|e| e.into_inner());
-        let Some(tag) = configs.iter().find(|t| t.tag_type == 9) else {
-            return String::new();
-        };
-        if tag.data.len() >= 5 && tag.data[0] & 0x80 != 0 {
-            return match &tag.data[1..5] {
-                b"hvc1" | b"hev1" => "h265".to_string(),
-                b"av01" => "av1".to_string(),
-                b"vp09" => "vp9".to_string(),
-                _ => "unknown".to_string(),
+        let mut video = "";
+        let mut audio = "";
+        if let Some(tag) = configs.iter().find(|t| t.tag_type == 9) {
+            video = if tag.data.len() >= 5 && tag.data[0] & 0x80 != 0 {
+                match &tag.data[1..5] {
+                    b"hvc1" | b"hev1" => "h265",
+                    b"av01" => "av1",
+                    b"vp09" => "vp9",
+                    _ => "unknown",
+                }
+            } else {
+                match tag.data.first().map(|b| b & 0x0f).unwrap_or(0) {
+                    7 => "h264",
+                    12 => "h265",
+                    _ => "unknown",
+                }
             };
         }
-        match tag.data.first().map(|b| b & 0x0f).unwrap_or(0) {
-            7 => "h264".to_string(),
-            12 => "h265".to_string(),
-            _ => "unknown".to_string(),
+        if let Some(tag) = configs.iter().find(|t| t.tag_type == 8) {
+            audio = match tag.data.first().map(|b| b >> 4).unwrap_or(0) {
+                10 => "aac",
+                7 => "alaw",
+                8 => "ulaw",
+                2 => "mp3",
+                _ => "unknown",
+            };
         }
+        (video, audio)
+    }
+
+    pub fn video_codec(&self) -> String {
+        self.codec_names().0.to_string()
     }
 
     pub fn audio_codec(&self) -> String {
-        let configs = self.configs.read().unwrap_or_else(|e| e.into_inner());
-        let Some(tag) = configs.iter().find(|t| t.tag_type == 8) else {
-            return String::new();
-        };
-        match tag.data.first().map(|b| b >> 4).unwrap_or(0) {
-            10 => "aac".to_string(),
-            7 => "alaw".to_string(),
-            8 => "ulaw".to_string(),
-            2 => "mp3".to_string(),
-            _ => "unknown".to_string(),
+        self.codec_names().1.to_string()
+    }
+
+    fn push_json_str(out: &mut Vec<u8>, s: &str) {
+        let _ = serde_json::to_writer(&mut *out, s);
+    }
+
+    /// Append this stream's JSON object directly to `out`, avoiding a
+    /// per-stream `serde_json::Value` (and its BTreeMap/strings) for the hot
+    /// `/api/streams` endpoint. Key order matches `serde_json::to_string(&json!())`
+    /// (alphabetical, default Map): the fast test compares byte-for-byte.
+    pub fn write_json_to(&self, out: &mut Vec<u8>, brief: bool) {
+        use std::io::Write as _;
+        let (video, audio) = self.codec_names();
+        let subscribers = self.subscribers.load(Ordering::Relaxed);
+        let bytes = self.bytes.load(Ordering::Relaxed);
+        let cached_tags = self.ring.len().min(self.gop_cache);
+        let idr_count = self.idr_count.load(Ordering::Relaxed);
+        out.extend_from_slice(b"{\"app\":");
+        Self::push_json_str(out, &self.app);
+        out.extend_from_slice(b",\"audio_codec\":");
+        Self::push_json_str(out, audio);
+        out.extend_from_slice(b",\"bytes\":");
+        let _ = write!(out, "{bytes}");
+        out.extend_from_slice(b",\"cached_tags\":");
+        let _ = write!(out, "{cached_tags}");
+        out.extend_from_slice(b",\"idr_count\":");
+        let _ = write!(out, "{idr_count}");
+        out.extend_from_slice(b",\"key\":");
+        Self::push_json_str(out, &self.key);
+        if !brief {
+            out.extend_from_slice(b",\"last_idr_ms\":");
+            let _ = write!(out, "{}", self.last_idr_ts.load(Ordering::Relaxed));
+            out.extend_from_slice(b",\"latency_p99_us\":");
+            let _ = write!(out, "{}", self.latency_p99());
+            out.extend_from_slice(b",\"latency_samples\":");
+            let _ = write!(out, "{}", self.latencies.len());
         }
+        out.extend_from_slice(b",\"name\":");
+        Self::push_json_str(out, &self.name);
+        if !brief {
+            out.extend_from_slice(b",\"started\":");
+            Self::push_json_str(out, &rfc3339(self.started_ms));
+        }
+        out.extend_from_slice(b",\"subscribers\":");
+        let _ = write!(out, "{subscribers}");
+        out.extend_from_slice(b",\"video_codec\":");
+        Self::push_json_str(out, video);
+        out.push(b'}');
     }
 
     pub fn json(&self) -> Value {
+        let (video_codec, audio_codec) = self.codec_names();
         json!({
             "app": self.app,
             "name": self.name,
-            "key": self.key(),
+            "key": self.key.as_str(),
             "subscribers": self.subscribers.load(Ordering::Relaxed),
             "bytes": self.bytes.load(Ordering::Relaxed),
             "started": rfc3339(self.started_ms),
             "cached_tags": self.ring.len().min(self.gop_cache),
-            "video_codec": self.video_codec(),
-            "audio_codec": self.audio_codec(),
+            "video_codec": video_codec,
+            "audio_codec": audio_codec,
             "latency_p99_us": self.latency_p99(),
             "latency_samples": self.latencies.len(),
             "idr_count": self.idr_count.load(Ordering::Relaxed),
@@ -568,14 +624,15 @@ impl Stream {
     /// Omits latency samples/p99 (which force per-stream atomic sampling) and keeps
     /// the fields dashboards/load-balancers actually poll.
     pub fn brief_json(&self) -> Value {
+        let (video_codec, audio_codec) = self.codec_names();
         json!({
-            "key": self.key(),
+            "key": self.key.as_str(),
             "app": self.app,
             "name": self.name,
             "subscribers": self.subscribers.load(Ordering::Relaxed),
             "bytes": self.bytes.load(Ordering::Relaxed),
-            "video_codec": self.video_codec(),
-            "audio_codec": self.audio_codec(),
+            "video_codec": video_codec,
+            "audio_codec": audio_codec,
             "cached_tags": self.ring.len().min(self.gop_cache),
             "idr_count": self.idr_count.load(Ordering::Relaxed),
         })
@@ -772,15 +829,10 @@ impl StreamManager {
     }
 
     pub fn list(&self) -> Vec<Value> {
-        let mut out: Vec<Value> = self
-            .streams
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-            .map(|s| s.json())
-            .collect();
-        out.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
-        out
+        let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
+        let mut refs: Vec<&Arc<Stream>> = streams.values().collect();
+        refs.sort_unstable_by(|a, b| a.key.cmp(&b.key));
+        refs.into_iter().map(|s| s.json()).collect()
     }
 
     pub fn count(&self) -> usize {
@@ -790,14 +842,34 @@ impl StreamManager {
     /// Sorted lightweight list: `Stream::brief_json` for every stream.
     /// Used by `GET /api/streams?brief=1` to keep large stream-table polling cheap.
     pub fn brief_list(&self) -> Vec<Value> {
-        let mut out: Vec<Value> = self
-            .streams
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-            .map(|s| s.brief_json())
-            .collect();
-        out.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
+        let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
+        let mut refs: Vec<&Arc<Stream>> = streams.values().collect();
+        refs.sort_unstable_by(|a, b| a.key.cmp(&b.key));
+        refs.into_iter().map(|s| s.brief_json()).collect()
+    }
+
+    /// Serialize the full `/api/streams` response body (or its `brief` variant)
+    /// directly to bytes: sort stream references by key, then hand-write each
+    /// object. This replaces 8K `Value` trees + BTreeMap key sorting + per-field
+    /// String allocations with one byte buffer. Output is byte-identical to the
+    /// previous `json!({"code":0,"data":...})` response (see tests/stream_json_fast.rs).
+    pub fn streams_json(&self, brief: bool) -> Vec<u8> {
+        let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
+        let mut list: Vec<&Arc<Stream>> = streams.values().collect();
+        list.sort_unstable_by(|a, b| a.key.cmp(&b.key));
+        let mut out = Vec::with_capacity(list.len().saturating_mul(230) + 64);
+        if brief {
+            out.extend_from_slice(b"{\"code\":0,\"data\":{\"brief\":true,\"streams\":[");
+        } else {
+            out.extend_from_slice(b"{\"code\":0,\"data\":{\"streams\":[");
+        }
+        for (i, s) in list.iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            s.write_json_to(&mut out, brief);
+        }
+        out.extend_from_slice(b"]}}");
         out
     }
 
