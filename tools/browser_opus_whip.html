@@ -7,9 +7,15 @@
   window.__log = [];
   const log = (m) => { window.__log.push(m); out.textContent = JSON.stringify(window.__log); };
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
     const pc = new RTCPeerConnection();
     for (const t of stream.getTracks()) pc.addTrack(t, stream);
+    try {
+      const h264 = (RTCRtpSender.getCapabilities('video').codecs || []).filter((c) => /h264/i.test(c.mimeType || ''));
+      if (h264.length) for (const tr of pc.getTransceivers()) {
+        if (tr.sender && tr.sender.track && tr.sender.track.kind === 'video') tr.setCodecPreferences(h264);
+      }
+    } catch (e) { log({ codecPrefError: String(e) }); }
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await new Promise((r) => { const t = setTimeout(r, 2500); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } }; });

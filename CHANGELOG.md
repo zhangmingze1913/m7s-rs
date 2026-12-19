@@ -2,6 +2,29 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.25.0] - 2026-12-19
+
+### WHEP 15 s root-cause fix + browser WHIP H.264/Opus→AAC end-to-end
+- **WHEP ~15 s delay fixed**: the HTTP handler returned/flushed 201 but kept the response socket open while
+  waiting up to 20 s for ICE Connected before spawning media feeds; the `/webrtc/whep` reverse proxy
+  forwards `Connection: close` responses only at EOF, so the browser received the answer ~15 s late and
+  could not start its own ICE checks (15 s fallback). Moved the post-connect wait + `audio_feed` + video
+  feed into `tokio::spawn`; handler now returns immediately. Measured: fresh WHEP 17,668 → 2,659 ms
+  (fetch-done 15,153 → 146 ms); WHIP-first→WHEP 15,129 → 152 ms; adapter E2E prewarm/play/subscribe
+  15,241/15,155/15,157 → 165/155/142 ms; RAW_WHEP 9 ms; `errors: []`.
+- **Browser WHIP A/V**: fixed codec preference to use `RTCRtpSender.getCapabilities("video")` (not the
+  nonexistent `RTCPeerConnection.getCapabilities`) in `whipPublish` and the test page; Chromium fake camera
+  now negotiates H.264 and server WHIP ingest pushes video while Opus audio is converted to AAC.
+- **HTTP-FLV hub config preservation**: when a video config tag arrives, rebuild `config_batch` from
+  `Stream::config_snapshot()` instead of keeping only the video config, preserving the AAC
+  AudioSpecificConfig for late joiners and mid-stream config refreshes. New tests `tests/config_snapshot.rs`
+  (2) → full suite **389 passed**.
+- Measured browser A/V FLV (`browser_opus_whip_kiri.sh`): `video=h264 audio=aac bytes=162674 idr=4`;
+  ffmpeg decode `Video: h264 640x480 20 fps` + `Audio: aac (LC), 48000 Hz, stereo`.
+- Docs: OPTIMIZATION_1_25_0_2026-12-19.md, RELEASE_NOTES_1_25_0.md, DELIVERY_1_25_0.md; README/ADAPTERS/
+  WEBRTC/FAQ/docs index updated. Still out of scope: physical camera/multi-browser E2E, direct-SDP VP8 WHIP
+  video, PCMU/PCMA→AAC, multi-host 100K capacity.
+
 ## [1.24.0] - 2026-12-18
 
 ### Implemented previously-listed gaps: tcpdump, IDR index, Opus→AAC, error codes/Web Audio, jemalloc

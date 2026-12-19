@@ -189,6 +189,23 @@
       try { stream.addTrack(track); } catch (_) {}
       try { pc.addTrack(track, stream); } catch (_) {}
     });
+    // Browser WHIP ingest only decodes H.264 video. Chromium would otherwise
+    // negotiate VP8 first; restrict the video transceiver to H.264 so the
+    // browser's H.264 encoder is used and FLV/HLS/RTMP subscribers get a
+    // decodable stream (audio remains Opus -> server-side AAC).
+    try {
+      if (root.RTCRtpSender && typeof root.RTCRtpSender.getCapabilities === "function" && pc.getTransceivers) {
+        const caps = root.RTCRtpSender.getCapabilities("video");
+        const h264 = (caps && caps.codecs ? caps.codecs : []).filter((c) => c && /h264/i.test(c.mimeType || ""));
+        if (h264.length) {
+          for (const tr of pc.getTransceivers()) {
+            if (tr && tr.sender && tr.sender.track && tr.sender.track.kind === "video" && typeof tr.setCodecPreferences === "function") {
+              try { tr.setCodecPreferences(h264); } catch (_) {}
+            }
+          }
+        }
+      }
+    } catch (_) {}
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await waitIce(pc, options.iceTimeoutMs || 3000);

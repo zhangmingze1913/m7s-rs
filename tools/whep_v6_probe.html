@@ -7,6 +7,8 @@
 (async () => {
   const log = { done: false };
   const t0 = performance.now();
+  log.events = [];
+  const ev = (name) => { try { log.events.push([name, Math.round(performance.now() - t0)]); } catch (_) {} };
   const finish = () => {
     log.ms = Math.round(performance.now() - t0);
     log.done = true;
@@ -14,8 +16,29 @@
   };
   try {
     const pc = new RTCPeerConnection();
-    pc.addTransceiver('video', { direction: 'recvonly' });
-    pc.addTransceiver('audio', { direction: 'recvonly' });
+    const offerDir = new URLSearchParams(location.search).get('offer') === 'sendrecv' ? 'sendrecv' : 'recvonly';
+    let localSend = null;
+    if (new URLSearchParams(location.search).get('send') === '1') {
+      localSend = await navigator.mediaDevices.getUserMedia({ video: true });
+      pc.addTrack(localSend.getVideoTracks()[0], localSend);
+      log.has_sender = true;
+    } else {
+      pc.addTransceiver('video', { direction: offerDir });
+    }
+    if (new URLSearchParams(location.search).get('dummy') === '1') {
+      const cv = document.createElement('canvas');
+      cv.width = 16; cv.height = 16;
+      const cx = cv.getContext('2d');
+      setInterval(() => { cx.fillStyle = '#123'; cx.fillRect(0, 0, 16, 16); }, 100);
+      const ds = cv.captureStream(2);
+      const dt = ds.getVideoTracks()[0];
+      pc.addTrack(dt, ds);
+      log.has_dummy_sender = true;
+    }
+    if (new URLSearchParams(location.search).get('only') !== 'video') {
+      pc.addTransceiver('audio', { direction: offerDir });
+    }
+    log.offer_dir = offerDir;
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     log.gather_before = pc.iceGatheringState;
@@ -27,6 +50,7 @@
         if (pc.iceGatheringState === 'complete') { clearTimeout(timer); resolve(); }
       };
     });
+    ev('gather-done');
     log.gather_after = pc.iceGatheringState;
     // Non-trickle WHEP sends the gathered local description (with candidates).
     const localSdp = pc.localDescription.sdp;
@@ -45,14 +69,28 @@
       headers: { 'Content-Type': 'application/sdp' },
       body: localSdp,
     });
+    ev('fetch-done');
     log.whep_status = res.status;
-    const answer = await res.text();
+    let answer = await res.text();
+    log.answer_len = answer.length;
+    log.sdp = answer;
+    log.answer_candidates = (answer.match(/a=candidate:.*/g) || []).map((x) => x.slice(0, 90));
+    log.answer_ice = (answer.match(/a=ice-(ufrag|pwd):[^\r\n]+/g) || []).map((x) => x.slice(0, 28));
     if (!res.ok) {
       log.error = answer.slice(0, 200);
       finish();
       return;
     }
+    const dirOverride = new URLSearchParams(location.search).get('dir');
+    if (dirOverride === 'sendrecv') {
+      answer = answer.replace(/a=sendonly/g, 'a=sendrecv');
+      log.dir_override = 'sendrecv';
+    }
+    ev('setRemote-start');
     await pc.setRemoteDescription({ type: 'answer', sdp: answer });
+    ev('setRemote-done');
+    pc.oniceconnectionstatechange = () => ev('ice:' + pc.iceConnectionState);
+    pc.onconnectionstatechange = () => ev('conn:' + pc.connectionState);
     let tracks = 0;
     pc.ontrack = () => { tracks += 1; log.tracks = tracks; };
     await new Promise((resolve, reject) => {
@@ -76,6 +114,7 @@
     log.inbound_bytes = bytes;
     log.inbound_packets = packets;
     pc.close();
+    if (localSend) localSend.getTracks().forEach((t) => t.stop());
     finish();
   } catch (e) {
     log.error = String(e);

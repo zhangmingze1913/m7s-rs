@@ -4,10 +4,10 @@
 （WHIP/WHEP）、SRT、GB28181、WebTransport、RTP/PS 等协议，内置零拷贝 RingBuffer、分片 Dispatcher、
 Origin/Edge QUIC 集群、录制、截图、转码、房间 IM、Agora/Zego 兼容适配层、完整 REST API 与运维能力。
 
-> **版本：v1.24.0（2026-12-18）** · MIT · Rust 1.94+ / edition 2024
-> 387 项全量测试通过 · 适配层 Node 55 assertions · 真实 Chromium E2E `errors: []`
+> **版本：v1.25.0（2026-12-19）** · MIT · Rust 1.94+ / edition 2024
+> 389 项全量测试通过 · 适配层 Node 55 assertions · 真实 Chromium E2E `errors: []`
 > 30K 观众 **421 MB** · 独立压测机 50K 全量 **789 MB** · 高码率扇出最高 **9.46 Gbps / 24K 观众**（本机阈值）
-> 详见 [全场景基准](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)、[全业务阈值报告](docs/THRESHOLD_1_22_0_2026-12-18.md)、[v1.23 监控 API 优化](docs/OPTIMIZATION_1_23_0_2026-12-18.md) 与 [v1.24 差异功能实现](docs/OPTIMIZATION_1_24_0_2026-12-18.md)。
+> 详见 [全场景基准](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)、[全业务阈值报告](docs/THRESHOLD_1_22_0_2026-12-18.md)、[v1.24 差异功能实现](docs/OPTIMIZATION_1_24_0_2026-12-18.md) 与 [v1.25 WHEP 15s 根因修复](docs/OPTIMIZATION_1_25_0_2026-12-19.md)。
 
 ## 目录
 
@@ -277,7 +277,9 @@ publish_key = ""
 - **WHIP 自动 Opus→AAC**：浏览器 WHIP 的 Opus 音频（`audio/opus`）自动经 Ogg Opus → ffmpeg AAC → FLV AAC
   标签写入流（`M7S_FFMPEG` 可指定 ffmpeg；非 Windows 优先 PATH 中的 `ffmpeg`，Windows 可用
   `node_modules/ffmpeg-static/ffmpeg.exe`）；RTMP/FLV/HLS 观众直接得到 AAC；`on_track` 按轨道 kind 分流，
-  不再把音频当 H264 处理；H.264 视频 ingest 保持（浏览器 WHIP 若协商 VP8 视频需改 H264 或由适配层/ffmpeg 推流）。
+ 不再把音频当 H264 处理；H.264 视频 ingest 保持；**适配层 `whipPublish` 通过 `RTCRtpSender.getCapabilities`
+  + `setCodecPreferences` 只保留 H264**，浏览器 fake camera 可发布 H.264 视频 + Opus→AAC 音频（v1.25 实测
+  FLV 解码 `Video: h264 640×480 + Audio: aac (LC) 48000 Hz`）；ffmpeg WHIP H264+Opus 同样可用。
 - **Agora/Zego 适配层**（`web/adapters/`，对应官网客户端 npm 适配包；`@monibuca/adapter-zego` /
   `@monibuca/adapter-agora`）：
   - 服务端内嵌同源资源：`/adapters/adapter_common.js`、`/adapters/zego.js`、`/adapters/agora.js`；
@@ -290,18 +292,22 @@ publish_key = ""
   - Node mock 测试 **55 assertions**；真实 Chromium headless E2E（ffmpeg 真实 H.264/AAC 推流 + fake
     camera/mic）**`errors: []`**：Zego 解码 320×240 + WHIP 发布成功；Agora subscribe/play 320×240；
     详见 [ADAPTERS.md](docs/ADAPTERS.md)；
-  - **已知**：本机 headless Chromium 的 **WHEP 每次连接约 15 s**（WHIP 连接 ~1–2.5 s；已排除 prewarm /
-    NAT / 接口 / 候选数量 / track 顺序；当前定位为 WHEP 方向特定 ICE 延迟，待继续分析 Pion/浏览器
-    STUN 时序）；适配层 WHEP/WHIP 信令超时 **30 s**、`waitConnected` 15 s 以容忍；Chromium 需
-    `--disable-features=WebRtcHideLocalIpsWithMdns`（见 [WEBRTC.md](docs/WEBRTC.md)）。
+  - **WHEP 15 s 延迟已修复（v1.25）**：根因是 WHEP HTTP handler 在返回 `201` 后仍等待 ICE `Connected`
+    （最多 20 s）才退出；`/webrtc/whep` 反向代理对 `Connection: close` 响应要等 EOF 才转发，导致浏览器
+    15 s 后才收到 answer，再触发其 ICE 回退计时。现把连接后等待与音视频 feed 全部移到后台任务，HTTP
+    连接立即关闭；实测全新浏览器 WHEP `totalMs 2659`（原 17,668）、WHIP-first 后 WHEP `totalMs 152`
+    （原 15,129），适配层 `prewarmMs 165 / playMs 155 / subscribeMs 142`（原 15,241/15,155/15,157），
+    原始 `/webrtc/whep` `ms 9`、`errors: []`。Chromium 需 `--disable-features=WebRtcHideLocalIpsWithMdns`
+    （见 [WEBRTC.md](docs/WEBRTC.md)、[OPTIMIZATION_1_25_0_2026-12-19.md](docs/OPTIMIZATION_1_25_0_2026-12-19.md)）。
 - **WebTransport**：QUIC/HTTP3 datagram/stream；`web/player.html`、`web/sdk.js` 可用于浏览器播放。
 
 ## 验证与稳定性
 
 | 项目 | 结果 | 文档 |
 |---|---|---|
-| 全量 Rust 测试 | **387 passed, 0 failed**；fmt/clippy `-D warnings`；release gate READY | [DELIVERY_1_24_0.md](docs/DELIVERY_1_24_0.md)、[DELIVERY_1_23_0.md](docs/DELIVERY_1_23_0.md) |
+| 全量 Rust 测试 | **389 passed, 0 failed**；fmt/clippy `-D warnings`；release gate READY | [DELIVERY_1_25_0.md](docs/DELIVERY_1_25_0.md)、[DELIVERY_1_24_0.md](docs/DELIVERY_1_24_0.md) |
 | 适配层 Node 测试 | **55 assertions passed**（common/zego/agora，含 prewarm/quality/错误码/Web Audio 增益） | [ADAPTERS.md](docs/ADAPTERS.md) |
+| v1.25 WebRTC 修复 | **WHEP 15 s → 152 ms**（WHIP-first 后）/ 2.66 s（全新连接）；`fetch-done 146 ms`；适配层 prewarm165/play155/subscribe142 ms；浏览器 WHIP 音视频 FLV 解码 h264 640×480 + AAC LC 48k；FLV hub 保留 AAC ASC | [OPTIMIZATION_1_25_0_2026-12-19.md](docs/OPTIMIZATION_1_25_0_2026-12-19.md) |
 | v1.24 差异功能 | tcpdump 实测 8 包/1071 B pcap、二进制 pcap 200；IDR 索引 `idr_count/last_idr_ms`；WHIP Opus→AAC（浏览器 audio-only `audio_codec=aac`、ffmpeg WHIP 音视频 FLV 解码 `Audio: aac 48k`）；jemalloc 可选 feature | [OPTIMIZATION_1_24_0_2026-12-18.md](docs/OPTIMIZATION_1_24_0_2026-12-18.md) |
 | 真实浏览器 E2E | `errors: []`；Zego 320×240 + WHIP 发布；Agora 320×240 + user-published；Chromium 158 headless | [OPTIMIZATION_1_21_0_2026-12-17.md](docs/OPTIMIZATION_1_21_0_2026-12-17.md) |
 | 30K / 40K / 50K / 60K 观众阈值 | 30K 全量 421 MB；50K 全量（57.6 s）；60K 仅 26,222 连接 → 共置阈值 ~50K | [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md) |
@@ -319,15 +325,16 @@ publish_key = ""
 
 ## 已知限制
 
-- **WHEP 每次连接约 15 s**（本机 headless Chromium；WHIP ~1–2.5 s 含 gather）；已排除 prewarm、NAT 1:1、
-  多接口候选、track/transceiver 顺序；answer SDP 仅 `sendonly`/`recvonly` 方向不同；适配层 30 s 超时容忍；
-  下一步需抓包/全量 debug 日志对比 Pion 与浏览器 STUN 时序；真实桌面 Chrome/Edge 未验证；
+- **WHEP 15 s 延迟已于 v1.25 修复**（根因：HTTP handler 等待 ICE 连接才关闭响应连接，代理等待 EOF；
+  已改为后台任务，实测 152 ms–2.66 s）；真实桌面 Chrome/Edge 未验证；
 - **共置 50K 为饱和点**（建连 57.6 s）；60K 目标失败；100K 全量需 ≥2 台独立压测机（独立 Windows 50K 全量已验证）；
 - **高码率扇出 ~9.5 Gbps 为本机上限**（24K 干净、30K 退化）；
 - **8K 流时 `/api/streams` 完整响应 ~0.4 s / 1.61 MB**（大流表遍历/JSON）；v1.23 提供 `/api/summary`（~20 ms）与
   `?brief=1`（1.04 MB/~337 ms）；更高流数需关注 fd 上限与 API 拉取频率；
 - 未实现 JT1078、官方 Admin/三级上报运营大盘；Agora/Zego 为浏览器适配包（Node 55 assertions + Chromium E2E，
   fake camera/mic；**真实物理摄像头/多浏览器 E2E 仍未覆盖**）；细粒度错误码与 Web Audio 增益已实现；
+- **浏览器 WHIP 视频**：适配层已强制 H.264（`setCodecPreferences`）并验证音视频 FLV 解码；若客户端直接
+  POST SDP 且只协商 VP8，WHIP 视频 ingest 仍只解 H.264（音频 Opus→AAC 不受影响）；PCMU/PCMA→AAC 未支持；
 - WaitQueue 覆盖 HTTP-FLV/WS-FLV/HLS `.m3u8`（HLS `.ts` 不等待）；RTMP 播放天然支持订阅先于发布；
   `wait_timeout` 默认 0；
 - 自动 **Opus→AAC 已实现**（WHIP 音频：Ogg Opus→ffmpeg AAC→FLV AAC；需 `ffmpeg` 在 PATH 或 `M7S_FFMPEG`）；
@@ -345,7 +352,7 @@ publish_key = ""
 src/          引擎、HTTP/v6 API、集群、录制、监控、stress/RTP PS、WebRTC 代理等
 crates/       31 个协议/插件 crate（rtmp/rtsp/hls/srt/webrtc/webtransport/gb28181/onvif/live/meeting/...）
 examples/     压测与客户端示例（rtmp_push_load、flv_pull_load、whep_client、quic_* 等）
-tests/        387 项单元/集成测试
+tests/        389 项单元/集成测试
 web/          Admin / 播放器 / Web SDK / adapters（Agora/Zego 兼容层 + Node 测试）
 tools/        压测、阈值、E2E、探测、soak、v6 对标脚本与浏览器测试页面
 config/       示例配置（server.toml / cluster / 性能）
@@ -355,8 +362,9 @@ docs/         现行设计/优化/对标/阈值/运维文档；历史报告归�
 
 ## 文档与发布
 
-- **当前版本**：[RELEASE_NOTES_1_24_0.md](docs/RELEASE_NOTES_1_24_0.md) · [DELIVERY_1_24_0.md](docs/DELIVERY_1_24_0.md) ·
+- **当前版本**：[RELEASE_NOTES_1_25_0.md](docs/RELEASE_NOTES_1_25_0.md) · [DELIVERY_1_25_0.md](docs/DELIVERY_1_25_0.md) ·
   变更记录 [CHANGELOG.md](CHANGELOG.md)；
+- **v1.25 WHEP 根因修复**：[OPTIMIZATION_1_25_0_2026-12-19.md](docs/OPTIMIZATION_1_25_0_2026-12-19.md)（15 s 延迟根因/STUN+事件证据/修复、浏览器 WHIP H264+AAC 端到端、FLV hub 配置保留）；
 - **v1.24 差异功能实现**：[OPTIMIZATION_1_24_0_2026-12-18.md](docs/OPTIMIZATION_1_24_0_2026-12-18.md)（tcpdump、独立 IDR 索引、Opus→AAC、错误码/Web Audio、jemalloc）；
 - **阈值报告**：[THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md)（设备容量/失败边界/调优建议）；
 - **v1.23 监控 API 优化**：[OPTIMIZATION_1_23_0_2026-12-18.md](docs/OPTIMIZATION_1_23_0_2026-12-18.md)（`/api/summary` 原子聚合、`?brief=1`、8K 流实测）；
@@ -384,7 +392,7 @@ cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
 node web/adapters/test/adapters.test.cjs           # 55 assertions
 cargo build --release --features jemalloc -p m7s-rs --bin m7s-rs   # 可选 jemalloc（Linux，需 libjemalloc）
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.24.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.25.0
 ```
 
 压测/阈值脚本（Kiri WSL，脚本内路径为仓库约定；重建环境需先构建二进制与 `examples`）：

@@ -165,3 +165,9 @@ browser per-process cold start; see `OPTIMIZATION_1_20_1_2026-12-17.md`.
 - AgoraTrack `setVolume(0..100)` 使用真实 Web Audio：AudioContext→MediaStreamAudioSourceNode→GainNode
   （gain=volume/100）；音频 play 时静音 `<audio>` 元素避免双声；无 AudioContext 回退 `el.volume`；close 释放节点；
 - Node 测试 55 assertions（新增错误码/HTTP 映射、Zego error、Agora exception、Web Audio 0.4/钳制/静音/清理）。
+
+## v1.25.0 更新：WHEP 15 s 已修复、浏览器 WHIP H.264 偏好
+
+- **WHEP 15 s 根因**：WHEP HTTP handler 写完 201 后仍等待 ICE Connected（≤20 s）才退出，/webrtc/whep 代理对 `Connection: close` 响应等 EOF 才转发；浏览器 ~15 s 后才收到 answer。已把连接后等待与音视频 feed 移入后台任务（whep.rs），2026-12-19 实测全新 WHEP 2,659 ms（fetch-done 146 ms）、WHIP-first 后 WHEP 152 ms；适配层 E2E：prewarm 165 / play 155 / subscribe 142 ms，`errors: []`；RAW_WHEP 9 ms。此前 v1.18–v1.23 的 15 s 分析属于历史记录，根因以 v1.25 为准。
+- **浏览器 WHIP**：`whipPublish` 改用 `RTCRtpSender.getCapabilities("video")` + `setCodecPreferences(H264)`，Chromium fake camera 发布 H.264 视频 + Opus 音频（服务端自动 Opus→AAC）；实测 FLV 解码 H.264 640×480 20fps + AAC-LC 48000 Hz stereo。直接 POST SDP 仅协商 VP8 的视频仍不在 ingest 支持范围。
+- 详见 `docs/OPTIMIZATION_1_25_0_2026-12-19.md` 与 `RELEASE_NOTES_1_25_0.md`。

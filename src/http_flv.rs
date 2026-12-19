@@ -218,6 +218,7 @@ fn start_tag_allowed(tag: &crate::flv::FlvTag, need_keyframe: &mut bool) -> bool
 /// Append a tag to the current hub batch while maintaining the keyframe
 /// backlog used by viewers that join mid-GOP.
 fn push_hub_start_tag(
+    stream: &crate::stream::Stream,
     tag: &crate::flv::FlvTag,
     batch: &mut Vec<u8>,
     key_batch: &mut Vec<u8>,
@@ -225,8 +226,16 @@ fn push_hub_start_tag(
     need_keyframe: &mut bool,
 ) {
     if tag.is_video_config() {
+        // Rebuild from the stream's cached configs instead of keeping only the
+        // latest video config: audio-only or A/V streams must keep the AAC
+        // AudioSpecificConfig when a video config is (re)sent mid-stream.
         config_batch.clear();
-        tag.write_to(config_batch);
+        for c in stream.config_snapshot() {
+            c.write_to(config_batch);
+        }
+        if config_batch.is_empty() {
+            tag.write_to(config_batch);
+        }
     }
     if !start_tag_allowed(tag, need_keyframe) {
         return;
@@ -718,6 +727,7 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                 // turns a wakeup per tag into one write burst per client.
                 batch.clear();
                 push_hub_start_tag(
+                    &stream,
                     &tag,
                     &mut batch,
                     &mut key_batch,
@@ -726,6 +736,7 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                 );
                 while let Some(t) = reader.try_next() {
                     push_hub_start_tag(
+                        &stream,
                         &t,
                         &mut batch,
                         &mut key_batch,
@@ -738,6 +749,7 @@ async fn run_hub(stream: Arc<crate::stream::Stream>, mut rx: mpsc::Receiver<HubM
                     tokio::time::sleep(std::time::Duration::from_micros(batch_us)).await;
                     while let Some(t) = reader.try_next() {
                         push_hub_start_tag(
+                            &stream,
                             &t,
                             &mut batch,
                             &mut key_batch,
@@ -958,7 +970,10 @@ mod tests {
         let mut key_batch = Vec::new();
         let mut config_batch = Vec::new();
         let mut need = true;
+        let mgr = crate::stream::StreamManager::new(16);
+        let stream = mgr.get_or_create("live", "hub-key-batch");
         push_hub_start_tag(
+            &stream,
             &config,
             &mut batch,
             &mut key_batch,
@@ -966,6 +981,7 @@ mod tests {
             &mut need,
         );
         push_hub_start_tag(
+            &stream,
             &inter,
             &mut batch,
             &mut key_batch,
@@ -973,6 +989,7 @@ mod tests {
             &mut need,
         );
         push_hub_start_tag(
+            &stream,
             &key,
             &mut batch,
             &mut key_batch,
@@ -980,6 +997,7 @@ mod tests {
             &mut need,
         );
         push_hub_start_tag(
+            &stream,
             &inter,
             &mut batch,
             &mut key_batch,

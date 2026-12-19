@@ -379,60 +379,69 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
         &format!("/whep/{app}/{name}/{session_id}"),
     )
     .await?;
-    for _ in 0..200 {
-        if pc.connection_state() == RTCPeerConnectionState::Connected {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    if let Some(audio) = audio_track {
-        let audio_stream = stream.clone();
-        tokio::spawn(audio_feed(audio_stream, audio, audio_asc, opus_offered));
-    }
-    let pc = pc.clone();
+    // Return the 201 answer immediately and close the HTTP connection. Waiting
+    // here for ICE/DTLS to connect (up to 20 s) kept the HTTP response socket
+    // open; reverse proxies that forward a `Connection: close` response only
+    // after EOF then held the answer for ~15 s, so the browser could not start
+    // its ICE checks until the fallback timer. All post-connect work runs in a
+    // background task instead.
     tokio::spawn(async move {
-        let mut seq = 0u16;
-        for tag in cache {
-            if let Err(e) = feed_video(
-                &sample_track,
-                &rtp_track,
-                &tag,
-                &mut seq,
-                &sps,
-                &pps,
-                vcodec,
-            )
-            .await
-            {
-                log::error!("WHEP video feed: {e}");
-                stream.leave();
+        for _ in 0..200 {
+            if pc.connection_state() == RTCPeerConnectionState::Connected {
+                break;
             }
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        loop {
-            match rx.recv().await {
-                Ok(tag) => {
-                    let tag = m7s_codec::FlvTag::new(tag.tag_type, tag.timestamp, tag.data.clone());
-                    if let Err(e) = feed_video(
-                        &sample_track,
-                        &rtp_track,
-                        &tag,
-                        &mut seq,
-                        &sps,
-                        &pps,
-                        vcodec,
-                    )
-                    .await
-                    {
-                        log::error!("WHEP video feed: {e}");
-                        break;
-                    }
+        if let Some(audio) = audio_track {
+            let audio_stream = stream.clone();
+            tokio::spawn(audio_feed(audio_stream, audio, audio_asc, opus_offered));
+        }
+        let pc = pc.clone();
+        tokio::spawn(async move {
+            let mut seq = 0u16;
+            for tag in cache {
+                if let Err(e) = feed_video(
+                    &sample_track,
+                    &rtp_track,
+                    &tag,
+                    &mut seq,
+                    &sps,
+                    &pps,
+                    vcodec,
+                )
+                .await
+                {
+                    log::error!("WHEP video feed: {e}");
+                    stream.leave();
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => break,
             }
-        }
-        stream.leave();
-        let _ = pc.close().await;
+            loop {
+                match rx.recv().await {
+                    Ok(tag) => {
+                        let tag =
+                            m7s_codec::FlvTag::new(tag.tag_type, tag.timestamp, tag.data.clone());
+                        if let Err(e) = feed_video(
+                            &sample_track,
+                            &rtp_track,
+                            &tag,
+                            &mut seq,
+                            &sps,
+                            &pps,
+                            vcodec,
+                        )
+                        .await
+                        {
+                            log::error!("WHEP video feed: {e}");
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                }
+            }
+            stream.leave();
+            let _ = pc.close().await;
+        });
     });
     Ok(())
 }

@@ -75,3 +75,8 @@ cargo build --release --target x86_64-unknown-linux-musl -p m7s-rs
 
 先单独运行失败测试；全量测试要求 373 passed。已知历史偶发失败已通过
 QUIC 就绪轮询修复。
+
+## v1.25.0：WHEP 还慢吗？
+
+- 不再慢：v1.25 修复了 WHEP HTTP handler 等 ICE 连接后才关闭响应连接、代理等待 EOF 才转发 answer 的根因；实测全新 WHEP 2,659 ms（fetch-done 146 ms），WHIP-first 后 WHEP 152 ms，适配层 prewarm 165 ms / play 155 ms / subscribe 142 ms。历史 v1.18–v1.23 的 15 s 记录保留为历史；详见 `docs/OPTIMIZATION_1_25_0_2026-12-19.md`。
+- 浏览器 WHIP 推流请使用适配层/设置 H.264（适配层 `whipPublish` 已自动设置 `setCodecPreferences`）；直接 POST SDP 仅协商 VP8 视频仍不支持；音频 Opus→AAC 自动转换。
