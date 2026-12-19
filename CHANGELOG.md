@@ -2,6 +2,26 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.30.0] - 2026-12-19
+
+### Firefox 160 full A/V E2E via Cisco OpenH264 GMP plugin (tools/docs; no server code change)
+- Installed Alpine `openh264` (system libopenh264 2.6.0) and the Cisco OpenH264 GMP plugin 2.6.0 downloaded
+  from `https://ciscobinary.openh264.org/openh264-linux64-652bdb7719f30b52b08e506645a7322ff1b2cc6f.zip`
+  into Firefox profile `gmp-gmpopenh264/2.6.0/{gmpopenh264.info,libgmpopenh264.so}` with prefs
+  `media.gmp-gmpopenh264.{enabled,version,lastUpdate}`, `media.ffmpeg.allow-openh264`,
+  `media.peerconnection.video.h264_enabled`; Firefox offer then includes H264 PTs (126/105/97/98…).
+- `tools/firefox_e2e_kiri.sh`: `OPENH264_ZIP` (default `/tmp/openh264plugin.zip`) present → defaults to full
+  A/V (`WHEP_STREAM=e2e`, `FF_WHIP_VIDEO=1`); absent → falls back to audio-only (v1.28 behaviour).
+- Firefox WHEP H264+AAC (`live/e2e`): status 201, connected, inbound 198,455 B / 435 packets / ms 3239;
+  per-kind inbound: video {bytes 192,963, packets 385, framesDecoded 64, 320x240}, audio {bytes 5,492,
+  packets 50}; answer m=video H264 126/105 sendonly + audio sendonly.
+- Firefox WHIP full A/V: status 201, tracks audio+video, answer `m=audio ... 109 0 8 | m=video ... 126 105`,
+  connected; stream `browser-opus {"video":"h264","audio":"aac","bytes":65921}`; FLV decodes H264
+  (Constrained Baseline) 320x240 30 fps + AAC-LC 48000 Hz stereo.
+- Tests **392 passed** (unchanged), Node 55 assertions, fmt/clippy, gate READY. Docs:
+  OPTIMIZATION_1_30_0_2026-12-19.md, RELEASE_NOTES_1_30_0.md, DELIVERY_1_30_0.md; README/CHANGELOG/docs index/WEBRTC.
+- Still out of scope: physical cameras/mics (fake devices), VP8/VP9/AV1-only WHIP video ingest, 100K multi-host.
+
 ## [1.29.0] - 2026-12-19
 
 ### Full-scenario benchmark retest and threshold update (no data-plane code changes)

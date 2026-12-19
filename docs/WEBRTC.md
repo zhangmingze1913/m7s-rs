@@ -396,3 +396,9 @@ WHEP-direction specific, not a general browser cold start (OPTIMIZATION_1_20_1_2
 - 已在 Alpine 安装 `firefox-160.0-r0` 并完成 headless 多浏览器实测（`tools/firefox_e2e_kiri.sh`）：Firefox WHEP 拉取 audio-only 流（`live/ffaudio`）201/connected，inbound 16,065 B/150 包（ms 2826）；Firefox WHIP audio-only 发布 201/connected，stream `audio=aac`，FLV 解码 AAC-LC 48000 Hz stereo。
 - 修复：audio-only 流遇到带 `m=video`（Firefox 的 VP8/VP9/AV1，无 H264）的 offer 时，WHEP 不再强行 `add_track` H264 视频轨，而是仅当流缓存含视频（`tag_type==9`）才附加视频，否则 video transceiver 置 Inactive——避免 `ErrUnsupportedCodec`/502。
 - 限制：Firefox Linux 无 H264 编解码，Firefox 的 H264 视频 WHEP/WHIP 未覆盖；仅音频 WHEP 与 audio-only WHIP 在 Firefox 上验证；Chromium 仍覆盖 H264 视频全链路。真实物理摄像头/麦克风仍未覆盖（fake device）。
+## v1.30.0 更新：Firefox 160 全音视频 E2E（Cisco OpenH264 GMP 2.6.0）
+
+- 已安装 Alpine `openh264` 系统库，并从 Firefox `omni.ja` 内置 GMP 清单的 Cisco URL 下载 OpenH264 GMP 2.6.0 插件（`gmp-gmpopenh264/2.6.0/{gmpopenh264.info,libgmpopenh264.so}`，prefs `media.gmp-gmpopenh264.*`、`media.ffmpeg.allow-openh264=true`、`media.peerconnection.video.h264_enabled=true`）；Firefox offer 随即包含 H264 码点（126/105/97/98…）。
+- Firefox WHEP 全 A/V（`live/e2e` H264+AAC）：201/connected；inbound 198,455 B/435 包/ms 3239；video `framesDecoded 64` 320×240、audio 5,492 B/50 包；answer H264 `126 105` sendonly。
+- Firefox WHIP 全 A/V：201/connected；answer `m=audio ... 109 0 8 | m=video ... 126 105`；stream `video=h264 audio=aac bytes=65921`；FLV 解码 H264 320×240 30fps + AAC-LC 48000 Hz stereo。
+- `tools/firefox_e2e_kiri.sh`：`OPENH264_ZIP`（默认 `/tmp/openh264plugin.zip`）存在时默认全 A/V（`WHEP_STREAM=e2e`、`FF_WHIP_VIDEO=1`）；缺失时自动回退 audio-only（v1.28 行为）。真实物理摄像头/麦克风仍未覆盖（fake device）。

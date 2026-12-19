@@ -4,6 +4,7 @@
 set -u
 cd /mnt/c/Users/Administrator/Documents/deepseek-harness/default-workspace/m7s-rs
 BIN=/root/m7s-target/release/m7s-rs
+OPENH264_ZIP=${OPENH264_ZIP:-/tmp/openh264plugin.zip}
 pkill -f 'm7s-target/release/m7s-rs' 2>/dev/null || true
 pkill -f 'ffmpeg.*testsrc' 2>/dev/null || true
 pkill -f '[s]erve_tools.mjs' 2>/dev/null || true
@@ -43,6 +44,11 @@ user_pref("media.autoplay.blocking_policy", 0);
 user_pref("media.peerconnection.enabled", true);
 user_pref("media.peerconnection.ice.loopback", true);
 user_pref("media.peerconnection.ice.obfuscate_host_addresses", false);
+user_pref("media.ffmpeg.allow-openh264", true);
+user_pref("media.gmp-gmpopenh264.enabled", true);
+user_pref("media.gmp-gmpopenh264.version", "2.6.0");
+user_pref("media.gmp-gmpopenh264.lastUpdate", 1700000000);
+user_pref("media.peerconnection.video.h264_enabled", true);
 user_pref("network.dns.disableIPv6", true);
 user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
@@ -52,12 +58,27 @@ user_pref("gfx.webrender.software", true);
 user_pref("layers.acceleration.disabled", true);
 user_pref("dom.security.https_only_mode", false);
 EOF
+  # Optional Cisco OpenH264 GMP plugin (encode-video[h264]/decode-video[h264]).
+  # Obtained from the URL listed in Firefox omni.ja; if absent the script still
+  # runs the audio-only WHEP/WHIP checks.
+  if [ -f "$OPENH264_ZIP" ]; then
+    mkdir -p "$1/gmp-gmpopenh264/2.6.0"
+    unzip -o -q "$OPENH264_ZIP" -d "$1/gmp-gmpopenh264/2.6.0" || true
+  fi
 }
 PROF=/tmp/ff-profile-whep
 mkprofile "$PROF"
-# Firefox Linux has no H264 decoder (no OpenH264), so pull the audio-only stream
-# (AAC -> Opus/PCMU) to verify WHEP audio/ICE on a second browser engine.
-WHEP_URL="http://127.0.0.1:18081/whep_v6_probe.html?whep=http%3A%2F%2F127.0.0.1%3A18081%2Fwebrtc%2Fwhep%3Fapp%3Dlive%26stream%3Dffaudio&report=http%3A%2F%2F127.0.0.1%3A18082%2Fresult"
+# With the Cisco OpenH264 GMP plugin present Firefox supports H264 encode/decode:
+# default to full A/V (WHEP H264+AAC stream + A/V WHIP publish). Without it,
+# fall back to the audio-only checks (AAC -> Opus/PCMU, audio-only WHIP).
+if [ -f "$OPENH264_ZIP" ]; then
+  WHEP_STREAM=${WHEP_STREAM:-e2e}
+  FF_WHIP_VIDEO=${FF_WHIP_VIDEO:-1}
+else
+  WHEP_STREAM=${WHEP_STREAM:-ffaudio}
+  FF_WHIP_VIDEO=${FF_WHIP_VIDEO:-0}
+fi
+WHEP_URL="http://127.0.0.1:18081/whep_v6_probe.html?whep=http%3A%2F%2F127.0.0.1%3A18081%2Fwebrtc%2Fwhep%3Fapp%3Dlive%26stream%3D${WHEP_STREAM}&report=http%3A%2F%2F127.0.0.1%3A18082%2Fresult"
 MOZ_HEADLESS=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 timeout 35 firefox --headless --no-remote --profile "$PROF" "$WHEP_URL" >/root/ff_whep.log 2>&1 &
 FF=$!
 for i in $(seq 1 25); do sleep 1; [ -s /root/ff_result.txt ] && break; done
@@ -70,7 +91,7 @@ sleep 2
 rm -f /root/ff_result.txt
 PROF2=/tmp/ff-profile-whip
 mkprofile "$PROF2"
-WHIP_URL="http://127.0.0.1:18081/browser_opus_whip.html?audio=opus&video=0&h264=1&base=http%3A%2F%2F127.0.0.1%3A18081&report=http%3A%2F%2F127.0.0.1%3A18082%2Fresult"
+WHIP_URL="http://127.0.0.1:18081/browser_opus_whip.html?audio=opus&video=${FF_WHIP_VIDEO:-0}&h264=1&base=http%3A%2F%2F127.0.0.1%3A18081&report=http%3A%2F%2F127.0.0.1%3A18082%2Fresult"
 MOZ_HEADLESS=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 timeout 35 firefox --headless --no-remote --profile "$PROF2" "$WHIP_URL" >/root/ff_whip.log 2>&1 &
 FF2=$!
 for i in $(seq 1 25); do sleep 1; [ -s /root/ff_result.txt ] && break; done

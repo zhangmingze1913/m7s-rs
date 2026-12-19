@@ -110,14 +110,17 @@
     const stats = await pc.getStats();
     let bytes = 0;
     let packets = 0;
+    const inbound = [];
     stats.forEach((s) => {
       if (s.type === 'inbound-rtp') {
         bytes += s.bytesReceived || 0;
         packets += s.packetsReceived || 0;
+        inbound.push({ kind: s.kind, bytes: s.bytesReceived || 0, packets: s.packetsReceived || 0, framesDecoded: s.framesDecoded, frameWidth: s.frameWidth, frameHeight: s.frameHeight });
       }
     });
     log.inbound_bytes = bytes;
     log.inbound_packets = packets;
+    log.inbound = inbound;
     pc.close();
     if (localSend) localSend.getTracks().forEach((t) => t.stop());
     finish();
