@@ -592,7 +592,7 @@ impl Stream {
         Self::push_json_str(out, &self.name);
         if !brief {
             out.extend_from_slice(b",\"started\":");
-            Self::push_json_str(out, &rfc3339(self.started_ms));
+            crate::time::write_rfc3339(self.started_ms, out);
         }
         out.extend_from_slice(b",\"subscribers\":");
         let _ = write!(out, "{subscribers}");
@@ -829,8 +829,10 @@ impl StreamManager {
     }
 
     pub fn list(&self) -> Vec<Value> {
-        let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
-        let mut refs: Vec<&Arc<Stream>> = streams.values().collect();
+        let mut refs: Vec<Arc<Stream>> = {
+            let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
+            streams.values().cloned().collect()
+        };
         refs.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         refs.into_iter().map(|s| s.json()).collect()
     }
@@ -842,8 +844,10 @@ impl StreamManager {
     /// Sorted lightweight list: `Stream::brief_json` for every stream.
     /// Used by `GET /api/streams?brief=1` to keep large stream-table polling cheap.
     pub fn brief_list(&self) -> Vec<Value> {
-        let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
-        let mut refs: Vec<&Arc<Stream>> = streams.values().collect();
+        let mut refs: Vec<Arc<Stream>> = {
+            let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
+            streams.values().cloned().collect()
+        };
         refs.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         refs.into_iter().map(|s| s.brief_json()).collect()
     }
@@ -854,10 +858,18 @@ impl StreamManager {
     /// String allocations with one byte buffer. Output is byte-identical to the
     /// previous `json!({"code":0,"data":...})` response (see tests/stream_json_fast.rs).
     pub fn streams_json(&self, brief: bool) -> Vec<u8> {
-        let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
-        let mut list: Vec<&Arc<Stream>> = streams.values().collect();
+        // Snapshot Arc refs and release the manager read lock before sorting and
+        // serializing: an 8K response takes ~20 ms; stream create/remove (write
+        // lock) must not wait for that. Arc clones are ~8 bytes each.
+        let mut list: Vec<Arc<Stream>> = {
+            let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
+            streams.values().cloned().collect()
+        };
         list.sort_unstable_by(|a, b| a.key.cmp(&b.key));
-        let mut out = Vec::with_capacity(list.len().saturating_mul(230) + 64);
+        // Tuned to the measured full (~237-256 B/stream) and brief (~145-163 B)
+        // sizes so the response buffer does not reallocate/copy at 8K streams.
+        let per_stream = if brief { 165 } else { 260 };
+        let mut out = Vec::with_capacity(list.len().saturating_mul(per_stream) + 64);
         if brief {
             out.extend_from_slice(b"{\"code\":0,\"data\":{\"brief\":true,\"streams\":[");
         } else {

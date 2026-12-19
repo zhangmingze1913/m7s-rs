@@ -2,6 +2,30 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.33.0] - 2026-12-19
+
+### `/api/streams` serialization follow-up: no rfc3339 String, exact prealloc, shorter read lock
+- `time::write_rfc3339(ms, &mut Vec<u8>)` writes the quoted RFC3339 JSON string directly into the response
+  buffer; `write_json_to` uses it for `started` (saves 8K String allocations per full response). Original
+  `rfc3339(ms) -> String` kept; new unit test covers 0/1/1700000000123/-1/-86400000/253402300799000.
+- `StreamManager::streams_json`: preallocates 260 B/stream full, 165 B/stream brief (8K: 2.08 MB / 1.32 MB,
+  matching measured 237-256 / 145-163 B) so the buffer no longer reallocates/copies once; snapshots
+  `values().cloned()` (Vec<Arc<Stream>>) under the read lock and releases it before sorting/serializing
+  (v1.32 held the read lock for the whole ~20 ms serialization, blocking stream create/remove write lock).
+  `list()/brief_list()` likewise clone Arc refs under the lock and build Values after release.
+- Output bytes unchanged: `tests/stream_json_fast.rs` 2 tests still byte-identical full/brief vs old `json!`;
+  full suite **397 passed** (v1.32 396 + 1 time test); Node 55 assertions; fmt/clippy; gate READY.
+- Microbenchmark (`examples/stream_json_bench`, 8K synthetic, 5-round best): old full 117.50 ms -> new
+  full 13.64 ms (-88.4%, 8.6x); old brief 51.83 ms -> new brief 7.54 ms (-85.4%, 6.9x); identical bytes
+  2,048,031 / 1,304,044. vs v1.32 new: full 20.10 -> 13.64 ms (-32.1%), brief 8.91 -> 7.54 ms (-15.4%).
+- Real 8K streams + 8K viewers (EXTREME_GROUPS=80 EXTREME_API_BENCH=1, two runs): all 80 groups 100/100,
+  0 failed/read errors, server_log_errors 0. Run1 (load 9.93): peak RSS 689,776 KB, CPU 2,206 ticks, api_s
+  0.150 s, `/api/streams` 58.73/100.73/206.10 ms, brief 35.79/58.59/62.96 ms, summary 9.35/9.52/1.88 ms.
+  Run2 (load 15.34): peak RSS 668,940 KB, CPU 2,087 ticks, api_s 0.133 s, `/api/streams` 48.71/46.41/53.12 ms,
+  brief 52.17/49.90/36.00 ms, summary 11.64/12.86/3.91 ms. End-to-end HTTP timing fluctuates with machine
+  load; no stable endpoint speedup or regression is claimed (v1.32's 82.6/34.8 ms kept as its own run).
+- Docs: OPTIMIZATION_1_33_0_2026-12-19.md, RELEASE_NOTES_1_33_0.md, DELIVERY_1_33_0.md; README/CHANGELOG/docs index.
+
 ## [1.32.0] - 2026-12-19
 
 ### `/api/streams` direct byte serialization (4.8x full / 9.7x brief at 8K streams; byte-identical JSON)
