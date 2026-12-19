@@ -385,3 +385,9 @@ WHEP-direction specific, not a general browser cold start (OPTIMIZATION_1_20_1_2
 - WHIP 音频现支持 Opus（默认）、PCMU（payload 0，μ-law）、PCMA（payload 8，A-law）；G.711 经 `g711.rs` 解码为 s16le 8 kHz mono，再由 ffmpeg 编码 AAC 48 kHz stereo 推入 FLV AAC 标签（ASC 0x11 0x90）。
 - 实测 Chromium fake mic 强制 PCMU/PCMA：`video=h264 audio=aac`，FLV ffmpeg 解码 `Audio: aac (LC), 48000 Hz, stereo`；Opus 路径回归通过。
 - 注意：PCMU 在 webrtc-rs `TrackRemote.codec()` 的 mime 可能为空，已按 payload_type（0/8/111）回退；视频仍只解 H.264，直接 POST SDP 只协商 VP8 的视频不支持。
+## v1.27.0 更新：WHIP 服务端只注册 H.264 + Opus/PCMU/PCMA
+
+- `whip.rs::register_whip_codecs`：WHIP MediaEngine 仅保留可 ingest 的码本（H.264 42001f/42e01f/640032 + Opus/PCMU/PCMA），不再注册 VP8/VP9/AV1/G.722。
+- 标准 SDP（offer 含 VP8/H264 等）的 answer 只含 H.264（如 `m=video ... 102 108`）；直接 `createOffer()` 的浏览器无需客户端 `setCodecPreferences` 即用 H.264 发布；适配层偏好保留。`M7S_WHIP_ALL_CODECS=1` 可回退默认码本。
+- 实测（Chromium headless，默认 v1.27 二进制）：直接 SDP（H264=0）`video=h264 audio=aac bytes=172853 idr=5`，FLV 解码 `H264 640x480 + AAC-LC 48000 Hz stereo`；PCMU+过滤 `bytes=186462`；ffmpeg WHIP H264+Opus、适配层 E2E、WHEP 155 ms 均回归通过。
+- 仅协商 VP8/VP9/AV1 的 WHIP 客户端仍不支持视频 ingest（不转码）；多浏览器 Firefox 因 Alpine musl + gcompat 无法运行官方 glibc 版（`__fprintf_chk`）未实测。

@@ -130,7 +130,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
 
     let key = format!("{app}/{name}");
     let mut media = MediaEngine::default();
-    media.register_default_codecs()?;
+    register_whip_codecs(&mut media)?;
     media.register_header_extension(
         webrtc::rtp_transceiver::rtp_codec::RTCRtpHeaderExtensionCapability {
             uri: "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
@@ -351,6 +351,101 @@ pub fn attach_ingest(
         }
     });
     stop
+}
+
+/// WHIP ingest only decodes H.264 video and Opus/PCMU/PCMA audio. Advertising
+/// just those codecs makes direct browser SDP offers (which also list
+/// VP8/VP9/AV1 first) negotiate H.264 automatically, and avoids negotiating
+/// audio codecs we cannot ingest (e.g. G.722). Set `M7S_WHIP_ALL_CODECS=1` to
+/// restore Pion's full default codec list (legacy/debug; VP8 video still has no
+/// ingest path).
+fn register_whip_codecs(media: &mut MediaEngine) -> Result<()> {
+    use webrtc::rtp_transceiver::RTCPFeedback;
+    use webrtc::rtp_transceiver::rtp_codec::{
+        RTCRtpCodecCapability, RTCRtpCodecParameters, RTPCodecType,
+    };
+    if std::env::var("M7S_WHIP_ALL_CODECS")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+    {
+        media.register_default_codecs()?;
+        return Ok(());
+    }
+    let audio = [
+        ("audio/opus", 48000, 2, "minptime=10;useinbandfec=1", 111u8),
+        ("audio/PCMU", 8000, 0, "", 0u8),
+        ("audio/PCMA", 8000, 0, "", 8u8),
+    ];
+    for (mime, clock_rate, channels, fmtp, payload_type) in audio {
+        media.register_codec(
+            RTCRtpCodecParameters {
+                capability: RTCRtpCodecCapability {
+                    mime_type: mime.to_string(),
+                    clock_rate,
+                    channels,
+                    sdp_fmtp_line: fmtp.to_string(),
+                    rtcp_feedback: vec![],
+                },
+                payload_type,
+                ..Default::default()
+            },
+            RTPCodecType::Audio,
+        )?;
+    }
+    let feedback = vec![
+        RTCPFeedback {
+            typ: "goog-remb".to_string(),
+            parameter: "".to_string(),
+        },
+        RTCPFeedback {
+            typ: "ccm".to_string(),
+            parameter: "fir".to_string(),
+        },
+        RTCPFeedback {
+            typ: "nack".to_string(),
+            parameter: "".to_string(),
+        },
+        RTCPFeedback {
+            typ: "nack".to_string(),
+            parameter: "pli".to_string(),
+        },
+        RTCPFeedback {
+            typ: "transport-cc".to_string(),
+            parameter: "".to_string(),
+        },
+    ];
+    // High-profile H.264 variants from Pion's defaults; any other offered H264
+    // profile still matches by mime fallback (answer keeps the offer's PT/fmtp).
+    for (payload_type, fmtp) in [
+        (
+            102u8,
+            "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f",
+        ),
+        (
+            125u8,
+            "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
+        ),
+        (
+            123u8,
+            "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640032",
+        ),
+    ] {
+        media.register_codec(
+            RTCRtpCodecParameters {
+                capability: RTCRtpCodecCapability {
+                    mime_type: "video/H264".to_string(),
+                    clock_rate: 90000,
+                    channels: 0,
+                    sdp_fmtp_line: fmtp.to_string(),
+                    rtcp_feedback: feedback.clone(),
+                },
+                payload_type,
+                ..Default::default()
+            },
+            RTPCodecType::Video,
+        )?;
+    }
+    Ok(())
 }
 
 fn ffmpeg_bin() -> String {

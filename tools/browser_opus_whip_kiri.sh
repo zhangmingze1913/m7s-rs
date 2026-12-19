@@ -22,9 +22,10 @@ chromium --headless=new --no-sandbox --disable-gpu \
   --use-fake-device-for-media-stream --use-fake-ui-for-media-stream \
   --autoplay-policy=no-user-gesture-required --disable-web-security \
   --remote-debugging-port=9222 --user-data-dir=/tmp/bopus-profile \
- "http://127.0.0.1:18081/browser_opus_whip.html?audio=${AUDIO:-opus}" >/root/bopus_chrome.log 2>&1 &
+ "http://127.0.0.1:18081/browser_opus_whip.html?audio=${AUDIO:-opus}&h264=${H264:-1}" >/root/bopus_chrome.log 2>&1 &
 CH=$!
 sleep 10
+if [ "${DEBUG:-0}" = "1" ]; then echo "=== page ==="; node tools/cdp_text.mjs 200 | head -c 2000; echo; fi
 echo "=== streams (while publishing) ==="
 curl -sS --max-time 3 'http://127.0.0.1:18080/api/streams' >/root/bopus_streams.json
 node -e "const j=JSON.parse(require('fs').readFileSync('/root/bopus_streams.json','utf8'));const s=j.data.streams.find(x=>x.key==='live/browser-opus');console.log('browser-opus:',JSON.stringify(s&&{video:s.video_codec,audio:s.audio_codec,bytes:s.bytes,idr:s.idr_count,subs:s.subscribers}));" 2>&1

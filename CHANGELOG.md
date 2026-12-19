@@ -2,6 +2,27 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.27.0] - 2026-12-19
+
+### WHIP server-side codec restriction: direct SDP negotiates H.264 automatically
+- `whip.rs::register_whip_codecs`: WHIP MediaEngine now registers only ingest-capable codecs — H.264
+  (42001f/42e01f/640032, packetization-mode=1; other H264 profiles match by mime fallback and answers keep
+  the offer's PT/fmtp) plus Opus(111)/PCMU(0)/PCMA(8); no VP8/VP9/AV1/G.722. `M7S_WHIP_ALL_CODECS=1`
+  restores Pion defaults for legacy/debug.
+- Result: standard browser `createOffer()` (VP8-first offer) now gets an H.264-only answer and publishes
+  H.264 video without client `setCodecPreferences`; adapter preference is kept (harmless).
+  Measured direct SDP (`H264=0`): answer video `102 108`, audio `111 0 8`;
+  `browser-opus {"video":"h264","audio":"aac","bytes":172853,"idr":5}`; FLV decode H264 640x480 +
+  AAC-LC 48000 Hz stereo. PCMU + filter: bytes=186462, same decode.
+- Regression: ffmpeg WHIP H264+Opus → `video=h264 audio=aac idr_count=24`, FLV H264 320x240 + AAC-LC 48k;
+  tcpdump/IDR pass; adapter E2E prewarm 221/play 183/subscribe 165 ms, `errors: []`, RAW_WHEP ms 19;
+  whip_first_probe WHIP-first total 1156 ms, WHEP-after total 155 ms; tests **392 passed** (unchanged),
+  Node 55 assertions; gate READY.
+- Firefox multi-browser attempt: downloaded Firefox 162 Linux tarball (IPv4) and installed gcompat, but
+  the glibc build fails under Alpine musl+gcompat (`__fprintf_chk` relocation error); `apk add firefox`
+  failed on APKINDEX TLS/IO. Still only Chromium headless + fake device tested. Docs:
+  OPTIMIZATION_1_27_0_2026-12-19.md, RELEASE_NOTES_1_27_0.md, DELIVERY_1_27_0.md; README/CHANGELOG/docs index.
+
 ## [1.26.0] - 2026-12-19
 
 ### WHIP PCMU/PCMA→AAC + capacity regression
