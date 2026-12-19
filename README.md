@@ -4,10 +4,10 @@
 （WHIP/WHEP）、SRT、GB28181、WebTransport、RTP/PS 等协议，内置零拷贝 RingBuffer、分片 Dispatcher、
 Origin/Edge QUIC 集群、录制、截图、转码、房间 IM、Agora/Zego 兼容适配层、完整 REST API 与运维能力。
 
-> **版本：v1.30.0（2026-12-19）** · MIT · Rust 1.94+ / edition 2024
-> 392 项全量测试通过 · 适配层 Node 55 assertions · 真实 Chromium + Firefox 160 全音视频 E2E
+> **版本：v1.31.0（2026-12-19）** · MIT · Rust 1.94+ / edition 2024
+> 394 项全量测试通过 · 适配层 Node 55 assertions · 真实 Chromium + Firefox 160 全音视频 E2E
 > 30K 观众 **433.7 MB** · 共置 **50K 全量 640.5 MB / 60K 全量 580.9 MB（放宽压测端口）** · 独立压测机 50K 全量 **789 MB** · 高码率扇出最高 **9.46 Gbps / 24K 观众**（本机阈值）
-> 详见 [全场景基准](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)、[v1.29 阈值复测](docs/THRESHOLD_1_29_0_2026-12-19.md)、[v1.22 阈值报告](docs/THRESHOLD_1_22_0_2026-12-18.md)、[v1.25 WHEP 15s 根因修复](docs/OPTIMIZATION_1_25_0_2026-12-19.md)、[v1.26 G.711→AAC + 回归对标](docs/OPTIMIZATION_1_26_0_2026-12-19.md)、[v1.27 WHIP 服务端码本收敛](docs/OPTIMIZATION_1_27_0_2026-12-19.md)、[v1.28 Firefox 多浏览器 E2E](docs/OPTIMIZATION_1_28_0_2026-12-19.md) 与 [v1.30 Firefox H264 全 A/V E2E](docs/OPTIMIZATION_1_30_0_2026-12-19.md)。
+> 详见 [全场景基准](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)、[v1.29 阈值复测](docs/THRESHOLD_1_29_0_2026-12-19.md)、[v1.22 阈值报告](docs/THRESHOLD_1_22_0_2026-12-18.md)、[v1.25 WHEP 15s 根因修复](docs/OPTIMIZATION_1_25_0_2026-12-19.md)、[v1.26 G.711→AAC + 回归对标](docs/OPTIMIZATION_1_26_0_2026-12-19.md)、[v1.27 WHIP 服务端码本收敛](docs/OPTIMIZATION_1_27_0_2026-12-19.md)、[v1.28 Firefox 多浏览器 E2E](docs/OPTIMIZATION_1_28_0_2026-12-19.md)、[v1.30 Firefox H264 全 A/V E2E](docs/OPTIMIZATION_1_30_0_2026-12-19.md) 与 [v1.31 WHIP VP8→H264](docs/OPTIMIZATION_1_31_0_2026-12-19.md)。
 
 ## 目录
 
@@ -287,6 +287,9 @@ publish_key = ""
 - **WHIP 服务端码本收敛（v1.27）**：WHIP `MediaEngine` 只注册可 ingest 的 H.264 + Opus/PCMU/PCMA；
   **直接标准 SDP（VP8-first offer）也会被 answer 成 H.264**（实测 answer `m=video ... 102 108`、无 VP8/VP9/AV1），
   不再依赖客户端 `setCodecPreferences`（适配层偏好保留）；`M7S_WHIP_ALL_CODECS=1` 可回退 Pion 全部默认码本。
+- **WHIP VP8→H264 opt-in（v1.31）**：`M7S_WHIP_VP8=1` 时 WHIP 视频仅注册 VP8(96)，`ingest_vp8_video` 将 VP8 RTP
+  聚帧 → IVF → ffmpeg libx264 → FLV AVC 标签（H264）；Chrome `H264=0`（VP8）与 Firefox 无 OpenH264 插件（VP8）
+  均实测 stream `video=h264 audio=aac`、FLV 解码 H264 640×480/320×240 + AAC-LC 48k；默认仍 H264 直通（无转码）。
 - **Agora/Zego 适配层**（`web/adapters/`，对应官网客户端 npm 适配包；`@monibuca/adapter-zego` /
   `@monibuca/adapter-agora`）：
   - 服务端内嵌同源资源：`/adapters/adapter_common.js`、`/adapters/zego.js`、`/adapters/agora.js`；
@@ -312,7 +315,7 @@ publish_key = ""
 
 | 项目 | 结果 | 文档 |
 |---|---|---|
-| 全量 Rust 测试 | **392 passed, 0 failed**；fmt/clippy `-D warnings`；release gate READY | [DELIVERY_1_30_0.md](docs/DELIVERY_1_30_0.md)、[DELIVERY_1_29_0.md](docs/DELIVERY_1_29_0.md) |
+| 全量 Rust 测试 | **394 passed, 0 failed**；fmt/clippy `-D warnings`；release gate READY | [DELIVERY_1_31_0.md](docs/DELIVERY_1_31_0.md)、[DELIVERY_1_30_0.md](docs/DELIVERY_1_30_0.md) |
 | 适配层 Node 测试 | **55 assertions passed**（common/zego/agora，含 prewarm/quality/错误码/Web Audio 增益） | [ADAPTERS.md](docs/ADAPTERS.md) |
 | v1.25 WebRTC 修复 | **WHEP 15 s → 152 ms**（WHIP-first 后）/ 2.66 s（全新连接）；`fetch-done 146 ms`；适配层 prewarm165/play155/subscribe142 ms；浏览器 WHIP 音视频 FLV 解码 h264 640×480 + AAC LC 48k；FLV hub 保留 AAC ASC | [OPTIMIZATION_1_25_0_2026-12-19.md](docs/OPTIMIZATION_1_25_0_2026-12-19.md) |
 | v1.26 G.711 + 容量回归（默认分配器） | PCMU/PCMA→AAC 均实测 `video=h264 audio=aac`；30K `30000/30000` 0 错误（峰值 433.7 MB）、8K 流+8K 观众 80 组全 100/100（672 MB）、24K 高码率扇出 `24000/24000` 0 错误 20.69 GB（689.8 MB）；WHEP 169 ms；适配层 E2E `errors: []` | [OPTIMIZATION_1_26_0_2026-12-19.md](docs/OPTIMIZATION_1_26_0_2026-12-19.md) |
@@ -320,6 +323,7 @@ publish_key = ""
 | v1.28 Firefox 多浏览器 E2E + audio-only WHEP 修复 | Firefox 160 headless：WHEP audio-only `201 / connected / inbound 16,065 B / 150 包 / ms 2826`；WHIP audio-only `201 / connected`，stream `audio=aac bytes=17720`，FLV 解码 AAC-LC 48k stereo；Chrome 适配层回归 `errors: []`、prewarm296/play154/subscribe155、RAW_WHEP 15 ms | [OPTIMIZATION_1_28_0_2026-12-19.md](docs/OPTIMIZATION_1_28_0_2026-12-19.md) |
 | v1.29 全场景复测（默认分配器，4 vCPU / 10.9 GB） | 30K `30000/30000` 433.7 MB；**50K `50000/50000`** 640.5 MB / 49.0 s；**60K `60000/60000`**（压测机端口 1024-65535）580.9 MB / 71.9 s；默认端口下 60K 53,886/60,000 为客户端端口上限；8K 流 672 MB；24K 扇出 689.8 MB / 20.69 GB；全部 0 错误 | [THRESHOLD_1_29_0_2026-12-19.md](docs/THRESHOLD_1_29_0_2026-12-19.md) |
 | v1.30 Firefox 160 全音视频 E2E（OpenH264 GMP 2.6.0） | Firefox WHEP H264+AAC：201/connected，video `framesDecoded 64` 320×240、inbound 198,455 B/435 包；Firefox WHIP A/V：201/connected，answer H264 `126 105`，stream `video=h264 audio=aac bytes=65921`，FLV 解码 H264 320×240 30fps + AAC-LC 48k；无插件自动回退 audio-only | [OPTIMIZATION_1_30_0_2026-12-19.md](docs/OPTIMIZATION_1_30_0_2026-12-19.md) |
+| v1.31 WHIP VP8→H264 opt-in（`M7S_WHIP_VP8=1`） | Chrome VP8：answer `m=video ... 96` → stream `video=h264 audio=aac bytes=436216 idr=4`，FLV 解码 H264 640×480 + AAC-LC 48k；Firefox 无 OpenH264（VP8）：stream `bytes=20522`，FLV 解码 H264 320×240 30fps + AAC-LC 48k（185 帧/6.23s）；默认 H264 直通不变 | [OPTIMIZATION_1_31_0_2026-12-19.md](docs/OPTIMIZATION_1_31_0_2026-12-19.md) |
 | v1.24 差异功能 | tcpdump 实测 8 包/1071 B pcap、二进制 pcap 200；IDR 索引 `idr_count/last_idr_ms`；WHIP Opus→AAC（浏览器 audio-only `audio_codec=aac`、ffmpeg WHIP 音视频 FLV 解码 `Audio: aac 48k`）；jemalloc 可选 feature | [OPTIMIZATION_1_24_0_2026-12-18.md](docs/OPTIMIZATION_1_24_0_2026-12-18.md) |
 | 真实浏览器 E2E | `errors: []`；Zego 320×240 + WHIP 发布；Agora 320×240 + user-published；Chromium 158 headless | [OPTIMIZATION_1_21_0_2026-12-17.md](docs/OPTIMIZATION_1_21_0_2026-12-17.md) |
 | 30K / 40K / 50K / 60K 观众阈值 | 30K 全量 421 MB；50K 全量（57.6 s）；60K 仅 26,222 连接 → 共置阈值 ~50K | [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md) |
@@ -349,8 +353,8 @@ publish_key = ""
   audio-only WHEP/WHIP（v1.28 已测）；**真实物理摄像头/麦克风仍未覆盖**（Chromium/Firefox 均 fake device）；
   细粒度错误码与 Web Audio 增益已实现；
 - **浏览器 WHIP 视频**：v1.27 服务端 answer 只含 H.264（含 H.264 的标准 SDP 自动协商 H.264；适配层偏好保留）；
-  仅协商 VP8/VP9/AV1（offer 不含 H.264）的客户端仍无法视频 ingest（服务端不转码 VP8→H.264；音频
-  Opus/PCMU/PCMA→AAC 不受影响）；`M7S_WHIP_ALL_CODECS=1` 可恢复默认码本；
+  仅协商 **VP8** 的客户端可启用 `M7S_WHIP_VP8=1` 由服务端转码 VP8→H264（v1.31，opt-in）；仅协商 **VP9/AV1**
+  的客户端仍无法视频 ingest；音频 Opus/PCMU/PCMA→AAC 不受影响；`M7S_WHIP_ALL_CODECS=1` 可恢复默认码本；
 - WaitQueue 覆盖 HTTP-FLV/WS-FLV/HLS `.m3u8`（HLS `.ts` 不等待）；RTMP 播放天然支持订阅先于发布；
   `wait_timeout` 默认 0；
 - 自动 **Opus→AAC 已实现**（WHIP 音频：Ogg Opus→ffmpeg AAC→FLV AAC；需 `ffmpeg` 在 PATH 或 `M7S_FFMPEG`）；
@@ -368,7 +372,7 @@ publish_key = ""
 src/          引擎、HTTP/v6 API、集群、录制、监控、stress/RTP PS、WebRTC 代理等
 crates/       31 个协议/插件 crate（rtmp/rtsp/hls/srt/webrtc/webtransport/gb28181/onvif/live/meeting/...）
 examples/     压测与客户端示例（rtmp_push_load、flv_pull_load、whep_client、quic_* 等）
-tests/        392 项单元/集成测试
+tests/        394 项单元/集成测试
 web/          Admin / 播放器 / Web SDK / adapters（Agora/Zego 兼容层 + Node 测试）
 tools/        压测、阈值、E2E、探测、soak、v6 对标脚本与浏览器测试页面
 config/       示例配置（server.toml / cluster / 性能）
@@ -378,8 +382,9 @@ docs/         现行设计/优化/对标/阈值/运维文档；历史报告归�
 
 ## 文档与发布
 
-- **当前版本**：[RELEASE_NOTES_1_30_0.md](docs/RELEASE_NOTES_1_30_0.md) · [DELIVERY_1_30_0.md](docs/DELIVERY_1_30_0.md) ·
+- **当前版本**：[RELEASE_NOTES_1_31_0.md](docs/RELEASE_NOTES_1_31_0.md) · [DELIVERY_1_31_0.md](docs/DELIVERY_1_31_0.md) ·
   变更记录 [CHANGELOG.md](CHANGELOG.md)；
+- **v1.31 WHIP VP8→H264**：[OPTIMIZATION_1_31_0_2026-12-19.md](docs/OPTIMIZATION_1_31_0_2026-12-19.md)（VP8 RTP→IVF→libx264→FLV、Chrome/Firefox 无插件实测、`M7S_WHIP_VP8=1`、默认 H264 直通不变）；
 - **v1.30 Firefox 160 全音视频 E2E**：[OPTIMIZATION_1_30_0_2026-12-19.md](docs/OPTIMIZATION_1_30_0_2026-12-19.md)（OpenH264 GMP 2.6.0、Firefox WHEP 解码 64 帧 H264、Firefox WHIP H264+Opus→AAC、audio-only 回退）；
 - **v1.29 全场景复测与阈值更新**：[THRESHOLD_1_29_0_2026-12-19.md](docs/THRESHOLD_1_29_0_2026-12-19.md)（30K/50K/60K 观众、8K 流、24K 扇出；60K 客户端端口上限分析）；
 - **v1.28 Firefox 多浏览器 E2E**：[OPTIMIZATION_1_28_0_2026-12-19.md](docs/OPTIMIZATION_1_28_0_2026-12-19.md)（Firefox 160 headless WHEP/WHIP、audio-only WHEP 修复、Chrome 回归、限制）；
@@ -413,7 +418,7 @@ cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
 node web/adapters/test/adapters.test.cjs           # 55 assertions
 cargo build --release --features jemalloc -p m7s-rs --bin m7s-rs   # 可选 jemalloc（Linux，需 libjemalloc）
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.30.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.31.0
 ```
 
 压测/阈值脚本（Kiri WSL，脚本内路径为仓库约定；重建环境需先构建二进制与 `examples`）：

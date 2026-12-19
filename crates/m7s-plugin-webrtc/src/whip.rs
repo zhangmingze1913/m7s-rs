@@ -261,6 +261,10 @@ pub fn attach_ingest(
             }
             let stop = stop_for_session;
             tokio::spawn(async move {
+                if codec_mime.contains("vp8") {
+                    ingest_vp8_video(track, stream, stop).await;
+                    return;
+                }
                 let mut depack = H264Packet::default();
                 depack.is_avc = true;
                 let mut base = None;
@@ -414,6 +418,30 @@ fn register_whip_codecs(media: &mut MediaEngine) -> Result<()> {
             parameter: "".to_string(),
         },
     ];
+    // Opt-in VP8 WHIP video: VP8 RTP is transcoded to H.264 (IVF -> ffmpeg
+    // libx264 -> FLV AVC tags) by `ingest_vp8_video`. Default remains H.264
+    // (direct ingest, no transcode); set M7S_WHIP_VP8=1 for VP8-only clients
+    // (e.g. Firefox builds without OpenH264).
+    let vp8_only = std::env::var("M7S_WHIP_VP8")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("vp8") || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if vp8_only {
+        media.register_codec(
+            RTCRtpCodecParameters {
+                capability: RTCRtpCodecCapability {
+                    mime_type: "video/VP8".to_string(),
+                    clock_rate: 90000,
+                    channels: 0,
+                    sdp_fmtp_line: String::new(),
+                    rtcp_feedback: feedback.clone(),
+                },
+                payload_type: 96,
+                ..Default::default()
+            },
+            RTPCodecType::Video,
+        )?;
+        return Ok(());
+    }
     // High-profile H.264 variants from Pion's defaults; any other offered H264
     // profile still matches by mime fallback (answer keeps the offer's PT/fmtp).
     for (payload_type, fmtp) in [
@@ -782,6 +810,235 @@ async fn ingest_g711_audio(
     log::info!("WHIP G.711->AAC end: {rtp_count} RTP packets");
 }
 
+/// Parse VP8 keyframe dimensions (14-bit width/height after the 3-byte frame
+/// tag and the 0x9d012a start code).
+fn vp8_frame_dims(frame: &[u8]) -> Option<(u16, u16)> {
+    if frame.len() < 10 || (frame[0] & 1) != 0 || frame[3..6] != [0x9d, 0x01, 0x2a] {
+        return None;
+    }
+    let w = u16::from_le_bytes([frame[6], frame[7]]) & 0x3fff;
+    let h = u16::from_le_bytes([frame[8], frame[9]]) & 0x3fff;
+    if w == 0 || h == 0 { None } else { Some((w, h)) }
+}
+
+/// VP8 RTP -> IVF -> ffmpeg libx264 -> FLV AVC tags (opt-in WHIP VP8 video).
+///
+/// Default WHIP video is direct H.264 ingest; this path is used only when
+/// `M7S_WHIP_VP8=1` (VP8-only clients such as Firefox without OpenH264).
+async fn ingest_vp8_video(
+    track: Arc<webrtc::track::track_remote::TrackRemote>,
+    stream: Arc<dyn m7s_sdk::TagStream>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) {
+    use rtp::codecs::vp8::Vp8Packet;
+    use tokio::io::AsyncReadExt;
+    log::info!(
+        "WHIP VP8->H264 start ssrc={} mime={}",
+        track.ssrc(),
+        track.codec().capability.mime_type
+    );
+    let mut child = match tokio::process::Command::new(ffmpeg_bin())
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "warning",
+            "-fflags",
+            "nobuffer",
+            "-f",
+            "ivf",
+            "-i",
+            "pipe:0",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-tune",
+            "zerolatency",
+            "-pix_fmt",
+            "yuv420p",
+            "-g",
+            "25",
+            "-keyint_min",
+            "25",
+            "-sc_threshold",
+            "0",
+            "-bf",
+            "0",
+            "-b:v",
+            "800k",
+            "-maxrate",
+            "1200k",
+            "-bufsize",
+            "2400k",
+            "-flvflags",
+            "no_duration_filesize",
+            "-f",
+            "flv",
+            "pipe:1",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            log::warn!("WHIP VP8->H264: cannot spawn ffmpeg ({e}); video dropped");
+            return;
+        }
+    };
+    let mut stdin = match child.stdin.take() {
+        Some(s) => s,
+        None => return,
+    };
+    let mut stdout = match child.stdout.take() {
+        Some(s) => s,
+        None => return,
+    };
+    let stderr = child.stderr.take();
+    let reader_stream = stream.clone();
+    let reader = tokio::spawn(async move {
+        let mut buf: Vec<u8> = Vec::with_capacity(16384);
+        let mut header_done = false;
+        let mut n: u64 = 0;
+        let mut chunk = [0u8; 8192];
+        loop {
+            let k = match stdout.read(&mut chunk).await {
+                Ok(0) | Err(_) => break,
+                Ok(k) => k,
+            };
+            buf.extend_from_slice(&chunk[..k]);
+            if !header_done {
+                if buf.len() < 9 {
+                    continue;
+                }
+                let data_offset = u32::from_be_bytes([buf[5], buf[6], buf[7], buf[8]]) as usize;
+                let skip = data_offset.saturating_add(4).max(13);
+                if buf.len() < skip {
+                    continue;
+                }
+                buf.drain(..skip);
+                header_done = true;
+            }
+            loop {
+                if buf.len() < 11 {
+                    break;
+                }
+                let typ = buf[0];
+                let size = ((buf[1] as usize) << 16) | ((buf[2] as usize) << 8) | buf[3] as usize;
+                if buf.len() < 11 + size + 4 {
+                    break;
+                }
+                let ts = ((buf[4] as u32) << 16)
+                    | ((buf[5] as u32) << 8)
+                    | (buf[6] as u32)
+                    | ((buf[7] as u32) << 24);
+                if typ == 9 && size > 1 {
+                    let data = buf[11..11 + size].to_vec();
+                    reader_stream.push_tag(9, ts, data);
+                    n += 1;
+                }
+                buf.drain(..11 + size + 4);
+            }
+        }
+        log::info!("WHIP VP8->H264: {n} FLV video tags pushed");
+    });
+    let err_reader = tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        if let Some(mut e) = stderr {
+            let mut buf = [0u8; 1024];
+            loop {
+                match e.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(k) => {
+                        let s = String::from_utf8_lossy(&buf[..k]);
+                        if !s.trim().is_empty() {
+                            log::warn!(
+                                "WHIP VP8 ffmpeg stderr: {}",
+                                s.trim().chars().take(500).collect::<String>()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    });
+    let mut depack = Vp8Packet::default();
+    let mut first_ts: Option<u32> = None;
+    let mut frame: Vec<u8> = Vec::new();
+    let mut header_sent = false;
+    let mut frames: u64 = 0;
+    let mut rtp_count: u64 = 0;
+    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+        match track.read_rtp().await {
+            Ok((pkt, _)) => {
+                if pkt.payload.is_empty() {
+                    continue;
+                }
+                rtp_count += 1;
+                let ts = *first_ts.get_or_insert(pkt.header.timestamp);
+                let Ok(payload) = depack.depacketize(&pkt.payload) else {
+                    continue;
+                };
+                if payload.is_empty() {
+                    continue;
+                }
+                frame.extend_from_slice(&payload);
+                if !pkt.header.marker {
+                    continue;
+                }
+                // Wait for the first keyframe before starting IVF/decoder.
+                if !header_sent && (frame.is_empty() || (frame[0] & 1) != 0) {
+                    frame.clear();
+                    continue;
+                }
+                if !header_sent {
+                    let (w, h) = vp8_frame_dims(&frame).unwrap_or((640, 480));
+                    let mut hdr = [0u8; 32];
+                    hdr[0..4].copy_from_slice(b"DKIF");
+                    hdr[4..6].copy_from_slice(&0u16.to_le_bytes());
+                    hdr[6..8].copy_from_slice(&32u16.to_le_bytes());
+                    hdr[8..12].copy_from_slice(b"VP80");
+                    hdr[12..14].copy_from_slice(&w.to_le_bytes());
+                    hdr[14..16].copy_from_slice(&h.to_le_bytes());
+                    hdr[16..20].copy_from_slice(&1000u32.to_le_bytes()); // timebase rate
+                    hdr[20..24].copy_from_slice(&1u32.to_le_bytes()); // timebase scale
+                    if stdin.write_all(&hdr).await.is_err() {
+                        break;
+                    }
+                    header_sent = true;
+                    log::info!(
+                        "WHIP VP8->H264 first keyframe {w}x{h} bytes={}",
+                        frame.len()
+                    );
+                }
+                let ms = pkt.header.timestamp.wrapping_sub(ts) / 90;
+                let mut fh = [0u8; 12];
+                fh[0..4].copy_from_slice(&(frame.len() as u32).to_le_bytes());
+                fh[4..12].copy_from_slice(&(ms as u64).to_le_bytes());
+                if stdin.write_all(&fh).await.is_err() || stdin.write_all(&frame).await.is_err() {
+                    break;
+                }
+                frames += 1;
+                if frames == 1 || frames % 50 == 0 {
+                    log::info!(
+                        "WHIP VP8 RTP count={rtp_count} frames={frames} ms={ms} payload={}",
+                        pkt.payload.len()
+                    );
+                }
+                frame.clear();
+            }
+            Err(_) => break,
+        }
+    }
+    drop(stdin);
+    let _ = reader.await;
+    let _ = err_reader.await;
+    let _ = child.wait().await;
+    log::info!("WHIP VP8->H264 end: {frames} frames, {rtp_count} RTP packets");
+}
+
 fn avc_config(sps: &[u8], pps: &[u8]) -> Vec<u8> {
     let mut out = vec![0x17, 0, 0, 0, 0, 1];
     out.push(sps.get(1).copied().unwrap_or(0x42));
@@ -824,4 +1081,40 @@ async fn respond(socket: &mut TcpStream, status: u16, body: &str) -> Result<()> 
     socket.write_all(out.as_bytes()).await?;
     socket.flush().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod vp8_tests {
+    use super::vp8_frame_dims;
+
+    #[test]
+    fn vp8_keyframe_dimensions_are_parsed() {
+        let mut f = vec![0u8; 20];
+        f[0] = 0x10; // keyframe (frame type bit 0 == 0)
+        f[3..6].copy_from_slice(&[0x9d, 0x01, 0x2a]);
+        f[6..8].copy_from_slice(&320u16.to_le_bytes());
+        f[8..10].copy_from_slice(&240u16.to_le_bytes());
+        assert_eq!(vp8_frame_dims(&f), Some((320, 240)));
+        // 14-bit masks ignore the high two bits of the dimension words.
+        f[6..8].copy_from_slice(&(0xc000u16 | 640u16).to_le_bytes());
+        f[8..10].copy_from_slice(&(0x4000u16 | 360u16).to_le_bytes());
+        assert_eq!(vp8_frame_dims(&f), Some((640, 360)));
+    }
+
+    #[test]
+    fn vp8_inter_or_invalid_frames_have_no_dimensions() {
+        let mut f = vec![0u8; 20];
+        f[0] = 0x11; // inter frame (bit0 == 1)
+        f[3..6].copy_from_slice(&[0x9d, 0x01, 0x2a]);
+        f[6..8].copy_from_slice(&320u16.to_le_bytes());
+        f[8..10].copy_from_slice(&240u16.to_le_bytes());
+        assert_eq!(vp8_frame_dims(&f), None);
+        f[0] = 0x10;
+        f[3..6].copy_from_slice(&[0, 0, 0]); // missing start code
+        assert_eq!(vp8_frame_dims(&f), None);
+        f[3..6].copy_from_slice(&[0x9d, 0x01, 0x2a]);
+        f[6..8].copy_from_slice(&[0, 0]); // zero width
+        assert_eq!(vp8_frame_dims(&f), None);
+        assert_eq!(vp8_frame_dims(&[0u8; 5]), None);
+    }
 }

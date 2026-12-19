@@ -2,6 +2,29 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.31.0] - 2026-12-19
+
+### Opt-in WHIP VP8->H264 transcoding (`M7S_WHIP_VP8=1`)
+- `M7S_WHIP_VP8=1|vp8|true`: WHIP MediaEngine registers VP8(96, 90000) only (+ Opus/PCMU/PCMA audio); default stays
+  H.264-only direct ingest.
+- New `whip.rs::ingest_vp8_video`: Vp8Packet depacketize / RTP-marker frame assembly, wait first keyframe, parse
+  14-bit VP8 keyframe dimensions (`vp8_frame_dims`), write IVF (DKIF/VP80, rate=1000 scale=1, ms timestamps from
+  RTP ts/90) to `ffmpeg -f ivf -i pipe:0 -an -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p
+  -g 25 -keyint_min 25 -sc_threshold 0 -bf 0 -b:v 800k -maxrate 1200k -bufsize 2400k
+  -flvflags no_duration_filesize -f flv pipe:1`; parse FLV tags from stdout and `push_tag(9, ts, data)`; stderr drained;
+  logs `WHIP VP8->H264 start/first keyframe/frames/end`.
+- 2 unit tests `whip::vp8_tests` (keyframe dimension masks; inter/invalid/short -> None) -> full suite **394 passed**.
+- E2E Chrome (`M7S_WHIP_VP8=1`, page `H264=0`): answer video only PT96 -> stream
+  `{"video":"h264","audio":"aac","bytes":436216,"idr":4}`; FLV decode H264 (Constrained Baseline) 640x480 20 fps +
+  AAC-LC 48000 Hz stereo; server `first keyframe 640x480 bytes=2326`.
+- E2E Firefox 160 without OpenH264 (`OPENH264_ZIP=/nonexistent M7S_WHIP_VP8=1 FF_WHIP_VIDEO=1`): answer video
+  PT120 (VP8) -> stream `{"video":"h264","audio":"aac","bytes":20522}`; FLV H264 320x240 30.30 fps + AAC-LC 48k;
+  ffmpeg null decode 185 video frames / 6.23 s; occasional non-fatal `Discarding interframe without a prior keyframe!`
+  warnings from VP8 decoder (documented).
+- Default H264 path, v1.30 Firefox OpenH264, v1.29 capacity results unchanged (VP8 is opt-in; one ffmpeg/libx264
+  process per VP8 publisher). Docs: OPTIMIZATION_1_31_0_2026-12-19.md, RELEASE_NOTES_1_31_0.md, DELIVERY_1_31_0.md;
+  README/CHANGELOG/docs index/WEBRTC.
+
 ## [1.30.0] - 2026-12-19
 
 ### Firefox 160 full A/V E2E via Cisco OpenH264 GMP plugin (tools/docs; no server code change)

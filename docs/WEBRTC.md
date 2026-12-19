@@ -402,3 +402,8 @@ WHEP-direction specific, not a general browser cold start (OPTIMIZATION_1_20_1_2
 - Firefox WHEP 全 A/V（`live/e2e` H264+AAC）：201/connected；inbound 198,455 B/435 包/ms 3239；video `framesDecoded 64` 320×240、audio 5,492 B/50 包；answer H264 `126 105` sendonly。
 - Firefox WHIP 全 A/V：201/connected；answer `m=audio ... 109 0 8 | m=video ... 126 105`；stream `video=h264 audio=aac bytes=65921`；FLV 解码 H264 320×240 30fps + AAC-LC 48000 Hz stereo。
 - `tools/firefox_e2e_kiri.sh`：`OPENH264_ZIP`（默认 `/tmp/openh264plugin.zip`）存在时默认全 A/V（`WHEP_STREAM=e2e`、`FF_WHIP_VIDEO=1`）；缺失时自动回退 audio-only（v1.28 行为）。真实物理摄像头/麦克风仍未覆盖（fake device）。
+## v1.31.0 更新：WHIP opt-in VP8→H264 转码
+
+- 设置 `M7S_WHIP_VP8=1`（或 `vp8`/`true`）时，WHIP 视频只注册 VP8(96)，服务端将 VP8 RTP 聚帧→IVF（rate1000/scale1，ms 时间戳）→ `ffmpeg -f ivf -i pipe:0 ... -c:v libx264 ... -f flv pipe:1`，解析 FLV AVC tags 写入流；默认仍 H264 直通（无转码）。
+- 实测 Chrome（页面 `H264=0`，VP8）：answer `m=video ... 96` → stream `video=h264 audio=aac bytes=436216 idr=4`，FLV 解码 H264 640×480 + AAC-LC 48k；Firefox 160 无 OpenH264（VP8）：stream `bytes=20522`，FLV 解码 H264 320×240 30.30fps + AAC-LC 48k（185 帧/6.23s）。
+- 已知：VP8 转码为 opt-in（每路发布者一个 ffmpeg/libx264 进程）；Firefox VP8 偶发 ffmpeg `Discarding interframe without a prior keyframe!` 非致命告警；VP9/AV1 仍不支持；默认 H264 路径不变。
