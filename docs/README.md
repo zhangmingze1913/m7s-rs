@@ -37,6 +37,7 @@
 | [OPTIMIZATION_1_26_0_2026-12-19.md](OPTIMIZATION_1_26_0_2026-12-19.md) | **G.711 PCMU/PCMA→AAC**、默认分配器容量回归（30K 观众/8K 流/24K 扇出）、WebRTC/适配层复测 |
 | [OPTIMIZATION_1_27_0_2026-12-19.md](OPTIMIZATION_1_27_0_2026-12-19.md) | **WHIP 服务端码本收敛**（H.264-only 注册 + Opus/PCMU/PCMA）：直接 SDP 自动协商 H.264、PCMU/ffmpeg/适配层回归、Firefox 尝试记录 |
 | [OPTIMIZATION_1_28_0_2026-12-19.md](OPTIMIZATION_1_28_0_2026-12-19.md) | **Firefox 160 多浏览器 E2E**（WHEP audio-only + WHIP audio-only）、audio-only WHEP 视频 transceiver 修复、Chrome 回归 |
+| [THRESHOLD_1_29_0_2026-12-19.md](THRESHOLD_1_29_0_2026-12-19.md) | **全场景复测与阈值更新**：30K/50K/60K 观众、8K 流、24K 扇出（4 vCPU/10.9 GB 默认分配器）；60K 客户端端口上限分析 |
 | [OPTIMIZATION_1_23_0_2026-12-18.md](OPTIMIZATION_1_23_0_2026-12-18.md) | **8K 流监控 API 优化**：`/api/summary` 原子聚合（~20 ms）、`/api/streams?brief=1`（-36% 载荷）、实测 |
 | [THRESHOLD_1_22_0_2026-12-18.md](THRESHOLD_1_22_0_2026-12-18.md) | **全业务压力测试与设备阈值**（30K/40K/50K/60K 观众、扇出 24K/9.46 Gbps、8K 流、WaitQueue/HLS/SRT/全链路；失败边界与调优建议） |
 | [FINAL_BENCHMARK_1_19_0_2026-12-17.md](FINAL_BENCHMARK_1_19_0_2026-12-17.md) | 全场景复测与 v6 对标（30K 403 MB、独立 50K 788 MB、4K 扇出 3.10 Gbps、1K 流、并发、v6 3.4–4.7× CPU） |
@@ -96,7 +97,8 @@
 | 文档 | 用途 |
 |---|---|
 | [RELEASE_NOTES_1_23_0.md](RELEASE_NOTES_1_23_0.md) | v1.23.0（8K 流监控 API 优化） |
-| [RELEASE_NOTES_1_28_0.md](RELEASE_NOTES_1_28_0.md) | **当前版本**（Firefox 多浏览器 E2E、audio-only WHEP 修复、Chrome 回归） |
+| [RELEASE_NOTES_1_29_0.md](RELEASE_NOTES_1_29_0.md) | **当前版本**（全场景复测与阈值更新：50K/60K 全量、8K 流、24K 扇出） |
+| [RELEASE_NOTES_1_28_0.md](RELEASE_NOTES_1_28_0.md) | v1.28.0（Firefox 多浏览器 E2E、audio-only WHEP 修复、Chrome 回归） |
 | [RELEASE_NOTES_1_27_0.md](RELEASE_NOTES_1_27_0.md) | v1.27.0（WHIP 服务端码本收敛、直接 SDP H.264、回归） |
 | [RELEASE_NOTES_1_26_0.md](RELEASE_NOTES_1_26_0.md) | v1.26.0（G.711 PCMU/PCMA→AAC、30K/8K/24K 容量回归、WebRTC 复测） |
 | [RELEASE_NOTES_1_25_0.md](RELEASE_NOTES_1_25_0.md) | v1.25.0（WHEP 15 s 根因修复、浏览器 WHIP H264+AAC、FLV 配置保留） |

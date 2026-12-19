@@ -2,6 +2,24 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.29.0] - 2026-12-19
+
+### Full-scenario benchmark retest and threshold update (no data-plane code changes)
+- Environment: Kiri WSL2 4 vCPU / **10.9 GB RAM** (v1.22 report: 3.9 GB), default allocator, v1.28.0 default
+  binary; tuned `somaxconn=65535, tcp_max_syn_backlog=65535, tcp_tw_reuse=1, ip_local_port_range=15000-65000`
+  (60K widened to 1024-65535); restored 4096/256/2/32768-60999 afterwards.
+- 30K viewers: 30000/30000, 0 errors, peak 433.7 MB, max connect 12.68 s, CPU 4,270 ticks, API 2.79 ms.
+- 50K viewers: **50000/50000**, 0 errors, peak 640.5 MB, max connect 49.02 s, CPU 5,598 ticks, API 1.85 ms.
+- 60K viewers with default ports (15000-65000): 53,886/60,000 (failed 6,114; 120 s run still 53,205) — client
+  ephemeral-port ceiling, server 0 errors/read_errors. With `ip_local_port_range=1024-65535`: **60000/60000**,
+  failed 0/read_errors 0, bytes 536,295,360, max connect 71.89 s, peak 580.9 MB, CPU 5,919 ticks, API 2.75 ms.
+- 8K streams + 8K viewers: all 80 groups 100/100, 0 errors, peak 672 MB, fd 8,020; 24K high-bitrate fanout:
+  24000/24000, 0 errors, 20.69 GB delivered, peak 689.8 MB, max connect 3.44 s.
+- Evaluation: no data-plane regression/optimization needed; 50K safe; 60K achievable with client port range +
+  tw_reuse + >=90 s window; 100K needs >=2 hosts; high-bitrate <=12-16K per host; keep default allocator.
+- Tests **392 passed** (unchanged), Node 55 assertions, fmt/clippy, gate READY. Docs:
+  THRESHOLD_1_29_0_2026-12-19.md, RELEASE_NOTES_1_29_0.md, DELIVERY_1_29_0.md; README/CHANGELOG/docs index updated.
+
 ## [1.28.0] - 2026-12-19
 
 ### Multi-browser E2E (Firefox 160 headless) + audio-only WHEP fix
