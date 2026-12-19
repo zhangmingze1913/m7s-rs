@@ -2,6 +2,28 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.28.0] - 2026-12-19
+
+### Multi-browser E2E (Firefox 160 headless) + audio-only WHEP fix
+- Installed Alpine `firefox-160.0-r0` (musl) and built `tools/firefox_e2e_kiri.sh`: root `XDG_RUNTIME_DIR`,
+  fake media profile prefs, `media.peerconnection.ice.obfuscate_host_addresses=false` (real host candidates,
+  no mDNS), `tools/result_sink.mjs` result POST, and same-origin proxy in `serve_tools.mjs` for Firefox CORS.
+- Fixed audio-only WHEP: `has_video = offer.contains("m=video")` was true for Firefox even when pulling an
+  audio-only stream (Firefox offers video VP8/VP9/AV1 without H264); WHEP still called
+  `pc.add_track(video_track)` (H264) → Pion `ErrUnsupportedCodec` ("unable to start track, codec is not
+  supported by remote") → WHEP 502. `whep.rs` now computes `stream_has_video = cache.iter().any(tag_type==9)`,
+  adds the video track only when the stream has video, and answers the video transceiver inactive otherwise.
+- Firefox WHEP (audio-only `live/ffaudio`): status 201, events fetch-done 271ms / ice connected 297ms,
+  state connected, inbound_bytes 16065 / inbound_packets 150 / ms 2826.
+  Firefox WHIP audio-only (`browser_opus_whip.html?video=0`): status 201, answer `m=audio ... 109 0 8`,
+  connected; stream `video:"" audio:aac bytes:17720`; FLV decodes AAC-LC 48000 Hz stereo;
+  server `WHIP Opus->AAC start ... mime=audio/opus`.
+- Chrome regression: `adapter_browser_e2e_kiri.sh` prewarm 296 / play 154 / subscribe 155 ms, `errors: []`,
+  RAW_WHEP ms 15, Zego/Agora 320x240 OK. Tests 392 passed (no new unit tests), Node 55 assertions, gate READY.
+- Limits: Firefox Linux lacks H264 encode/decode (no OpenH264) so H264 video WHEP/WHIP in Firefox is not
+  covered; physical cameras/mics still fake devices; VP8-only WHIP video ingest still unsupported.
+  Docs: OPTIMIZATION_1_28_0_2026-12-19.md, RELEASE_NOTES_1_28_0.md, DELIVERY_1_28_0.md; README/CHANGELOG/docs index.
+
 ## [1.27.0] - 2026-12-19
 
 ### WHIP server-side codec restriction: direct SDP negotiates H.264 automatically

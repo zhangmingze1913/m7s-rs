@@ -12,7 +12,10 @@
   const finish = () => {
     log.ms = Math.round(performance.now() - t0);
     log.done = true;
-    document.getElementById('out').textContent = 'E2E_RESULT ' + JSON.stringify(log);
+    const text = 'E2E_RESULT ' + JSON.stringify(log);
+    document.getElementById('out').textContent = text;
+    const report = new URLSearchParams(location.search).get('report');
+    if (report) { try { fetch(report, { method: 'POST', body: text }).catch(() => {}); } catch (_) {} }
   };
   try {
     const pc = new RTCPeerConnection();
@@ -54,6 +57,8 @@
     log.gather_after = pc.iceGatheringState;
     // Non-trickle WHEP sends the gathered local description (with candidates).
     const localSdp = pc.localDescription.sdp;
+    log.offer_media = (localSdp.match(/^m=.*$/gm) || []);
+    log.offer_codec_lines = (localSdp.match(/^a=(?:rtpmap|fmtp):.*$/gm) || []).filter((x) => /opus|PCMU|PCMA|G722/i.test(x));
     log.offer_len = localSdp.length;
     log.offer_candidates = (localSdp.match(/a=candidate/g) || []).length;
     log.candidate_sample = ((localSdp.match(/a=candidate:.*/g) || [])[0] || '').slice(0, 120);

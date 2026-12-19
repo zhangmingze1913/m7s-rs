@@ -391,3 +391,8 @@ WHEP-direction specific, not a general browser cold start (OPTIMIZATION_1_20_1_2
 - 标准 SDP（offer 含 VP8/H264 等）的 answer 只含 H.264（如 `m=video ... 102 108`）；直接 `createOffer()` 的浏览器无需客户端 `setCodecPreferences` 即用 H.264 发布；适配层偏好保留。`M7S_WHIP_ALL_CODECS=1` 可回退默认码本。
 - 实测（Chromium headless，默认 v1.27 二进制）：直接 SDP（H264=0）`video=h264 audio=aac bytes=172853 idr=5`，FLV 解码 `H264 640x480 + AAC-LC 48000 Hz stereo`；PCMU+过滤 `bytes=186462`；ffmpeg WHIP H264+Opus、适配层 E2E、WHEP 155 ms 均回归通过。
 - 仅协商 VP8/VP9/AV1 的 WHIP 客户端仍不支持视频 ingest（不转码）；多浏览器 Firefox 因 Alpine musl + gcompat 无法运行官方 glibc 版（`__fprintf_chk`）未实测。
+## v1.28.0 更新：Firefox 160 多浏览器 E2E + audio-only WHEP 修复
+
+- 已在 Alpine 安装 `firefox-160.0-r0` 并完成 headless 多浏览器实测（`tools/firefox_e2e_kiri.sh`）：Firefox WHEP 拉取 audio-only 流（`live/ffaudio`）201/connected，inbound 16,065 B/150 包（ms 2826）；Firefox WHIP audio-only 发布 201/connected，stream `audio=aac`，FLV 解码 AAC-LC 48000 Hz stereo。
+- 修复：audio-only 流遇到带 `m=video`（Firefox 的 VP8/VP9/AV1，无 H264）的 offer 时，WHEP 不再强行 `add_track` H264 视频轨，而是仅当流缓存含视频（`tag_type==9`）才附加视频，否则 video transceiver 置 Inactive——避免 `ErrUnsupportedCodec`/502。
+- 限制：Firefox Linux 无 H264 编解码，Firefox 的 H264 视频 WHEP/WHIP 未覆盖；仅音频 WHEP 与 audio-only WHIP 在 Firefox 上验证；Chromium 仍覆盖 H264 视频全链路。真实物理摄像头/麦克风仍未覆盖（fake device）。

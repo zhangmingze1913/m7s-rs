@@ -175,6 +175,10 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     let vcodec = detect_video_codec(&cache);
     let has_video = offer.contains("m=video");
     let has_audio = offer.contains("m=audio");
+    // Audio-only streams: clients often still offer a video m=line (Firefox
+    // does, without H.264). Attaching our H.264 track there fails
+    // "codec is not supported by remote"; answer that transceiver inactive.
+    let stream_has_video = cache.iter().any(|t| t.tag_type == 9);
     let audio_asc = m7s_codec::audio_config(&cache);
     let fmtp = if sps.is_empty() || vcodec != VideoCodec::H264 {
         String::new()
@@ -333,7 +337,7 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     // (instead of mutating sender tracks/directions after set_remote_description).
     // WHEP is the only direction that took ~15 s to reach ICE connected while
     // WHIP (recvonly answer) connected immediately; see OPTIMIZATION_1_20_1.
-    if has_video {
+    if has_video && stream_has_video {
         pc.add_track(video_track.clone()).await?;
     }
     if let Some(audio) = &audio_track {
@@ -344,12 +348,18 @@ async fn handle(mut socket: TcpStream, streams: Arc<dyn StreamApi>) -> Result<()
     for transceiver in pc.get_transceivers().await {
         match transceiver.kind() {
             webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Video if has_video => {
-                transceiver
-                    .set_sender_track(transceiver.sender().await, Some(video_track.clone()))
-                    .await?;
-                transceiver
-                    .set_direction(RTCRtpTransceiverDirection::Sendonly)
-                    .await;
+                if stream_has_video {
+                    transceiver
+                        .set_sender_track(transceiver.sender().await, Some(video_track.clone()))
+                        .await?;
+                    transceiver
+                        .set_direction(RTCRtpTransceiverDirection::Sendonly)
+                        .await;
+                } else {
+                    transceiver
+                        .set_direction(RTCRtpTransceiverDirection::Inactive)
+                        .await;
+                }
             }
             webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Audio => {
                 if let Some(audio) = &audio_track {

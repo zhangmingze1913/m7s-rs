@@ -5,14 +5,20 @@
 (async () => {
   const out = document.getElementById('out');
   window.__log = [];
-  const log = (m) => { window.__log.push(m); out.textContent = JSON.stringify(window.__log); };
+  const report = new URLSearchParams(location.search).get('report');
+  const log = (m) => {
+    window.__log.push(m);
+    out.textContent = JSON.stringify(window.__log);
+    if (report) { try { fetch(report, { method: 'POST', body: JSON.stringify(window.__log) }).catch(() => {}); } catch (_) {} }
+  };
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+    const withVideo = new URLSearchParams(location.search).get('video') !== '0';
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: withVideo });
     const pc = new RTCPeerConnection();
     for (const t of stream.getTracks()) pc.addTrack(t, stream);
     try {
       if (new URLSearchParams(location.search).get('h264') !== '0') {
-      const h264 = (RTCRtpSender.getCapabilities('video').codecs || []).filter((c) => /h264/i.test(c.mimeType || ''));
+      const h264 = (withVideo ? (RTCRtpSender.getCapabilities('video').codecs || []) : []).filter((c) => /h264/i.test(c.mimeType || ''));
       if (h264.length) for (const tr of pc.getTransceivers()) {
         if (tr.sender && tr.sender.track && tr.sender.track.kind === 'video') tr.setCodecPreferences(h264);
       }
@@ -31,7 +37,8 @@
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await new Promise((r) => { const t = setTimeout(r, 2500); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } }; });
-    const res = await fetch('http://127.0.0.1:18080/webrtc/whip?app=live&stream=browser-opus', { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
+    const base = new URLSearchParams(location.search).get('base') || 'http://127.0.0.1:18080';
+    const res = await fetch(base + '/webrtc/whip?app=live&stream=browser-opus', { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
     const text = await res.text();
     log({ step: 'whip', status: res.status, bytes: text.length, tracks: stream.getTracks().map((t) => t.kind), offerAudio: pc.localDescription.sdp.includes('m=audio'), answerAudio: text.includes('m=audio'), answerHasOpus: text.includes('opus'), answerHasPcmu: /PCMU/i.test(text), answerHasPcma: /PCMA/i.test(text), answerMid: (text.match(/^m=.*$/gm) || []).join('|') });
     if (res.ok) {
