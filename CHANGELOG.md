@@ -2,6 +2,30 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.34.0] - 2026-12-21
+
+### A/B-driven `/api/streams` fast JSON append (kept and released after A/B passed)
+- `Stream::push_json_str`: fast path writes `"` + raw UTF-8 + `"` for strings without quotes/backslashes/control
+  bytes (identical to serde_json default formatter); falls back to `serde_json::to_writer` otherwise.
+- `Stream::push_u64`: manual decimal append (identical to Display) replaces `write!` for the 7 integer fields
+  per full stream object (~56K fmt calls per 8K response).
+- Tests: new `stream::json_number_tests::push_u64_matches_decimal_display`; `stream_json_fast` extended with
+  newline/backslash/control-char names and a 70,001-byte tag (multi-digit bytes) -> full suite **398 passed**.
+- New A/B tools: `tools/api_ab_micro_kiri.sh` (in-process example A-B-B-A) and `tools/api_ab_kiri.sh`
+  (real HTTP 8K-stream A-B-B-A, 12 requests/endpoint/run). Baseline binaries preserved in Kiri `/root/m7s-ab/`
+  (v1.33-m7s-rs SHA256 e884dd3b..., v1.33-stream_json_bench SHA256 41a8bbe9...).
+- Micro A/B (8K synthetic streams, 2 runs each, A-B-B-A, 5-round best, median): baseline v1.33 new full
+  20.46 ms -> candidate v1.34 **15.83 ms (-22.6%)**; brief 9.75 -> **7.92 ms (-18.7%)**; byte sizes identical
+  (2,048,031 / 1,304,044).
+- Real HTTP A/B (8,000 RTMP streams, no viewers, 4 runs A-B-B-A x 12 samples = 24/group): `/api/streams` median
+  36.5 -> **35.9 ms (-1.6%)** (min 30.8 -> 23.5, p95 66.0 -> 64.6); `?brief=1` 31.5 -> **28.6 ms (-9.2%)**
+  (min 19.2 -> 16.1, p95 54.3 -> 44.0; both candidate runs' medians 28.6/26.2 below both baseline runs 31.1/32.0);
+  `/api/summary` (unchanged) 3.2 vs 3.1 ms (noise); all runs streams=8000, server_log_errors=0, response sizes
+  identical per endpoint (full 1,886,431 B, brief 1,150,444 B, summary 124 B).
+- Verdict: candidate >= baseline on both microbenchmark and real HTTP (no stable regression) -> keep and
+  release v1.34.0; revert condition not triggered. Docs: AB_1_34_0_2026-12-21.md, RELEASE_NOTES_1_34_0.md,
+  DELIVERY_1_34_0.md; README/CHANGELOG/docs index.
+
 ## [1.33.0] - 2026-12-19
 
 ### `/api/streams` serialization follow-up: no rfc3339 String, exact prealloc, shorter read lock

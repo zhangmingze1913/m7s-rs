@@ -42,6 +42,7 @@
 | [OPTIMIZATION_1_31_0_2026-12-19.md](OPTIMIZATION_1_31_0_2026-12-19.md) | **WHIP VP8→H264 opt-in**（`M7S_WHIP_VP8=1`）：VP8 RTP→IVF→libx264→FLV；Chrome VP8 / Firefox 无插件 VP8 实测 |
 | [OPTIMIZATION_1_32_0_2026-12-19.md](OPTIMIZATION_1_32_0_2026-12-19.md) | **`/api/streams` 直写字节序列化**：8K 流默认 4.8× / brief 9.7× 加速、逐字节不变测试、微基准/HTTP 实测 |
 | [OPTIMIZATION_1_33_0_2026-12-19.md](OPTIMIZATION_1_33_0_2026-12-19.md) | **`/api/streams` 序列化收尾**：rfc3339 直写、260/165 B/流精确预分配、读锁内仅 Arc 快照；微基准 full 13.64 ms / brief 7.54 ms，真实 HTTP 波动如实记录 |
+| [AB_1_34_0_2026-12-21.md](AB_1_34_0_2026-12-21.md) | **A/B 测试 v1.33 vs v1.34**：快速 JSON 字符串/整数追加；微基准 full -22.6%/brief -18.7%，真实 HTTP 8K 流 full -1.6%/brief -9.2%，保留发布判定 |
 | [OPTIMIZATION_1_23_0_2026-12-18.md](OPTIMIZATION_1_23_0_2026-12-18.md) | **8K 流监控 API 优化**：`/api/summary` 原子聚合（~20 ms）、`/api/streams?brief=1`（-36% 载荷）、实测 |
 | [THRESHOLD_1_22_0_2026-12-18.md](THRESHOLD_1_22_0_2026-12-18.md) | **全业务压力测试与设备阈值**（30K/40K/50K/60K 观众、扇出 24K/9.46 Gbps、8K 流、WaitQueue/HLS/SRT/全链路；失败边界与调优建议） |
 | [FINAL_BENCHMARK_1_19_0_2026-12-17.md](FINAL_BENCHMARK_1_19_0_2026-12-17.md) | 全场景复测与 v6 对标（30K 403 MB、独立 50K 788 MB、4K 扇出 3.10 Gbps、1K 流、并发、v6 3.4–4.7× CPU） |
@@ -101,7 +102,8 @@
 | 文档 | 用途 |
 |---|---|
 | [RELEASE_NOTES_1_23_0.md](RELEASE_NOTES_1_23_0.md) | v1.23.0（8K 流监控 API 优化） |
-| [RELEASE_NOTES_1_33_0.md](RELEASE_NOTES_1_33_0.md) | **当前版本**（`/api/streams` 序列化收尾：rfc3339 直写/精确预分配/缩短读锁、字节不变） |
+| [RELEASE_NOTES_1_34_0.md](RELEASE_NOTES_1_34_0.md) | **当前版本**（A/B 驱动快速 JSON 追加：字符串快速路径 + `push_u64`，微基准 -22.6%/-18.7%、HTTP -1.6%/-9.2%） |
+| [RELEASE_NOTES_1_33_0.md](RELEASE_NOTES_1_33_0.md) | v1.33.0（`/api/streams` 序列化收尾：rfc3339 直写/精确预分配/缩短读锁、字节不变） |
 | [RELEASE_NOTES_1_32_0.md](RELEASE_NOTES_1_32_0.md) | v1.32.0（`/api/streams` 直写序列化：8K 4.8×/9.7× 加速、字节不变） |
 | [RELEASE_NOTES_1_31_0.md](RELEASE_NOTES_1_31_0.md) | v1.31.0（WHIP VP8→H264 opt-in：`M7S_WHIP_VP8=1`、Chrome/Firefox 无插件 VP8 实测） |
 | [RELEASE_NOTES_1_30_0.md](RELEASE_NOTES_1_30_0.md) | v1.30.0（Firefox 160 全音视频 E2E：OpenH264 GMP 2.6.0、H264 WHEP/WHIP） |

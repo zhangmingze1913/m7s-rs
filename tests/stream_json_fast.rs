@@ -25,6 +25,7 @@ fn streams_json_matches_value_serialization_for_full_and_brief() {
         ("live", "b-stream"),
         ("app2", "a-stream"),
         ("live", "名\"<&>"),
+        ("live", "line\nbreak\\tab\t\x01"),
     ] {
         let s = mgr.get_or_create(app, name);
         s.push(Arc::new(FlvTag::new(9, 0, vec![0x17, 0, 0, 0, 0, 1, 2, 3])));
@@ -43,6 +44,9 @@ fn streams_json_matches_value_serialization_for_full_and_brief() {
         s.record_latency(1234);
         s.record_latency(98765);
     }
+    // Large byte count exercises multi-digit integer append (> 65535).
+    mgr.get_or_create("live", "b-stream")
+        .push(Arc::new(FlvTag::new(9, 120, vec![0u8; 70_001])));
     let expected_full =
         serde_json::to_vec(&json!({"code":0,"data":{"streams":mgr.list()}})).unwrap();
     assert_eq!(

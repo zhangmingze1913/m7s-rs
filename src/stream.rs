@@ -554,7 +554,34 @@ impl Stream {
     }
 
     fn push_json_str(out: &mut Vec<u8>, s: &str) {
-        let _ = serde_json::to_writer(&mut *out, s);
+        // Fast path: JSON strings without quotes/backslashes/control bytes need
+        // no escaping (UTF-8 passes through, matching serde_json's default
+        // formatter). Fall back to serde_json for anything else.
+        if s.bytes().all(|b| b >= 0x20 && b != b'"' && b != b'\\') {
+            out.reserve(s.len() + 2);
+            out.push(b'"');
+            out.extend_from_slice(s.as_bytes());
+            out.push(b'"');
+        } else {
+            let _ = serde_json::to_writer(&mut *out, s);
+        }
+    }
+
+    /// Decimal append without `std::fmt` machinery (all JSON numeric fields are
+    /// non-negative integers; output identical to `write!("{v}")`).
+    #[inline]
+    fn push_u64(out: &mut Vec<u8>, mut v: u64) {
+        let mut buf = [0u8; 20];
+        let mut i = buf.len();
+        loop {
+            i -= 1;
+            buf[i] = b'0' + (v % 10) as u8;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        out.extend_from_slice(&buf[i..]);
     }
 
     /// Append this stream's JSON object directly to `out`, avoiding a
@@ -562,7 +589,6 @@ impl Stream {
     /// `/api/streams` endpoint. Key order matches `serde_json::to_string(&json!())`
     /// (alphabetical, default Map): the fast test compares byte-for-byte.
     pub fn write_json_to(&self, out: &mut Vec<u8>, brief: bool) {
-        use std::io::Write as _;
         let (video, audio) = self.codec_names();
         let subscribers = self.subscribers.load(Ordering::Relaxed);
         let bytes = self.bytes.load(Ordering::Relaxed);
@@ -573,20 +599,20 @@ impl Stream {
         out.extend_from_slice(b",\"audio_codec\":");
         Self::push_json_str(out, audio);
         out.extend_from_slice(b",\"bytes\":");
-        let _ = write!(out, "{bytes}");
+        Self::push_u64(out, bytes);
         out.extend_from_slice(b",\"cached_tags\":");
-        let _ = write!(out, "{cached_tags}");
+        Self::push_u64(out, cached_tags as u64);
         out.extend_from_slice(b",\"idr_count\":");
-        let _ = write!(out, "{idr_count}");
+        Self::push_u64(out, idr_count);
         out.extend_from_slice(b",\"key\":");
         Self::push_json_str(out, &self.key);
         if !brief {
             out.extend_from_slice(b",\"last_idr_ms\":");
-            let _ = write!(out, "{}", self.last_idr_ts.load(Ordering::Relaxed));
+            Self::push_u64(out, self.last_idr_ts.load(Ordering::Relaxed) as u64);
             out.extend_from_slice(b",\"latency_p99_us\":");
-            let _ = write!(out, "{}", self.latency_p99());
+            Self::push_u64(out, self.latency_p99());
             out.extend_from_slice(b",\"latency_samples\":");
-            let _ = write!(out, "{}", self.latencies.len());
+            Self::push_u64(out, self.latencies.len() as u64);
         }
         out.extend_from_slice(b",\"name\":");
         Self::push_json_str(out, &self.name);
@@ -595,7 +621,7 @@ impl Stream {
             crate::time::write_rfc3339(self.started_ms, out);
         }
         out.extend_from_slice(b",\"subscribers\":");
-        let _ = write!(out, "{subscribers}");
+        Self::push_u64(out, subscribers as u64);
         out.extend_from_slice(b",\"video_codec\":");
         Self::push_json_str(out, video);
         out.push(b'}');
@@ -1207,5 +1233,34 @@ mod tests {
             duplicate_configs, 0,
             "ring copies of config must be dropped"
         );
+    }
+}
+
+#[cfg(test)]
+mod json_number_tests {
+    use super::Stream;
+
+    #[test]
+    fn push_u64_matches_decimal_display() {
+        for v in [
+            0u64,
+            1,
+            9,
+            10,
+            99,
+            100,
+            999,
+            1000,
+            65535,
+            65536,
+            84_210,
+            12_345_678_901,
+            u64::MAX - 1,
+            u64::MAX,
+        ] {
+            let mut out = Vec::new();
+            Stream::push_u64(&mut out, v);
+            assert_eq!(String::from_utf8(out).unwrap(), v.to_string(), "v={v}");
+        }
     }
 }
