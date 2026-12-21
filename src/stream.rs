@@ -1,6 +1,6 @@
 //! Stream registry with a GOP cache and broadcast fan-out.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
@@ -58,16 +58,28 @@ impl LatencySamples {
         let Some(slots) = self.slots.get() else {
             return 0;
         };
-        let mut sorted: Vec<u32> = (0..self.len())
-            .map(|i| slots[i].load(Ordering::Relaxed))
-            .filter(|v| *v > 0)
-            .collect();
-        if sorted.is_empty() {
-            return 0;
+        // Reuse a per-thread scratch buffer and select the order statistic
+        // in O(n) average instead of allocating + fully sorting a Vec per
+        // stream on every full `/api/streams` request. The returned value is
+        // identical to sorted[floor(len*99/100)] of the positive samples.
+        thread_local! {
+            static P99_SCRATCH: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
         }
-        sorted.sort_unstable();
-        let idx = (sorted.len() * 99 / 100).min(sorted.len() - 1);
-        sorted[idx] as u64
+        P99_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            scratch.clear();
+            scratch.extend(
+                (0..self.len())
+                    .map(|i| slots[i].load(Ordering::Relaxed))
+                    .filter(|v| *v > 0),
+            );
+            if scratch.is_empty() {
+                return 0;
+            }
+            let idx = (scratch.len() * 99 / 100).min(scratch.len() - 1);
+            let (_, v, _) = scratch.select_nth_unstable(idx);
+            *v as u64
+        })
     }
 }
 
@@ -666,7 +678,9 @@ impl Stream {
 }
 
 pub struct StreamManager {
-    streams: RwLock<HashMap<String, Arc<Stream>>>,
+    /// Ordered map: key order is the `/api/streams` sort order, so hot
+    /// read/list paths iterate directly and skip an 8K-entry sort per poll.
+    streams: RwLock<BTreeMap<String, Arc<Stream>>>,
     aliases: RwLock<HashMap<String, String>>,
     gop_cache: usize,
 }
@@ -674,7 +688,7 @@ pub struct StreamManager {
 impl StreamManager {
     pub fn new(gop_cache: usize) -> Arc<Self> {
         Arc::new(Self {
-            streams: RwLock::new(HashMap::new()),
+            streams: RwLock::new(BTreeMap::new()),
             aliases: RwLock::new(HashMap::new()),
             gop_cache,
         })
@@ -855,11 +869,10 @@ impl StreamManager {
     }
 
     pub fn list(&self) -> Vec<Value> {
-        let mut refs: Vec<Arc<Stream>> = {
+        let refs: Vec<Arc<Stream>> = {
             let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
             streams.values().cloned().collect()
         };
-        refs.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         refs.into_iter().map(|s| s.json()).collect()
     }
 
@@ -870,11 +883,10 @@ impl StreamManager {
     /// Sorted lightweight list: `Stream::brief_json` for every stream.
     /// Used by `GET /api/streams?brief=1` to keep large stream-table polling cheap.
     pub fn brief_list(&self) -> Vec<Value> {
-        let mut refs: Vec<Arc<Stream>> = {
+        let refs: Vec<Arc<Stream>> = {
             let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
             streams.values().cloned().collect()
         };
-        refs.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         refs.into_iter().map(|s| s.brief_json()).collect()
     }
 
@@ -884,14 +896,14 @@ impl StreamManager {
     /// String allocations with one byte buffer. Output is byte-identical to the
     /// previous `json!({"code":0,"data":...})` response (see tests/stream_json_fast.rs).
     pub fn streams_json(&self, brief: bool) -> Vec<u8> {
-        // Snapshot Arc refs and release the manager read lock before sorting and
-        // serializing: an 8K response takes ~20 ms; stream create/remove (write
-        // lock) must not wait for that. Arc clones are ~8 bytes each.
-        let mut list: Vec<Arc<Stream>> = {
+        // Snapshot Arc refs and release the manager read lock before
+        // serializing: an 8K response takes ~14 ms; stream create/remove (write
+        // lock) must not wait for that. Arc clones are ~8 bytes each. The map
+        // is a BTreeMap, so values() is already in key order (no 8K sort).
+        let list: Vec<Arc<Stream>> = {
             let streams = self.streams.read().unwrap_or_else(|e| e.into_inner());
             streams.values().cloned().collect()
         };
-        list.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         // Tuned to the measured full (~237-256 B/stream) and brief (~145-163 B)
         // sizes so the response buffer does not reallocate/copy at 8K streams.
         let per_stream = if brief { 165 } else { 260 };
@@ -1261,6 +1273,47 @@ mod json_number_tests {
             let mut out = Vec::new();
             Stream::push_u64(&mut out, v);
             assert_eq!(String::from_utf8(out).unwrap(), v.to_string(), "v={v}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod latency_tests {
+    use super::{LATENCY_CAPACITY, LatencySamples};
+
+    fn sorted_p99(s: &LatencySamples) -> u64 {
+        let Some(slots) = s.slots.get() else {
+            return 0;
+        };
+        let mut sorted: Vec<u32> = (0..s.len())
+            .map(|i| slots[i].load(std::sync::atomic::Ordering::Relaxed))
+            .filter(|v| *v > 0)
+            .collect();
+        if sorted.is_empty() {
+            return 0;
+        }
+        sorted.sort_unstable();
+        let idx = (sorted.len() * 99 / 100).min(sorted.len() - 1);
+        sorted[idx] as u64
+    }
+
+    #[test]
+    fn select_p99_matches_full_sort_reference() {
+        for n in [0usize, 1, 2, 5, 64, 100, 257, 1000, 4096, 5000] {
+            let s = LatencySamples::new();
+            for i in 0..n {
+                // Mix duplicates, zeros (filtered) and varied positive values.
+                let v = if i % 17 == 0 {
+                    0
+                } else if i % 5 == 0 {
+                    777
+                } else {
+                    ((i * 7919) % 100_000) as u32 + 1
+                };
+                s.record(v);
+            }
+            assert_eq!(s.len(), n.min(LATENCY_CAPACITY), "n={n}");
+            assert_eq!(s.p99(), sorted_p99(&s), "n={n}");
         }
     }
 }

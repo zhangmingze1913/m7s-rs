@@ -4,10 +4,10 @@
 （WHIP/WHEP）、SRT、GB28181、WebTransport、RTP/PS 等协议，内置零拷贝 RingBuffer、分片 Dispatcher、
 Origin/Edge QUIC 集群、录制、截图、转码、房间 IM、Agora/Zego 兼容适配层、完整 REST API 与运维能力。
 
-> **版本：v1.34.0（2026-12-21）** · MIT · Rust 1.94+ / edition 2024
-> 398 项全量测试通过 · 适配层 Node 55 assertions · 真实 Chromium + Firefox 160 全音视频 E2E
+> **版本：v1.35.0（2026-12-21）** · MIT · Rust 1.94+ / edition 2024
+> 399 项全量测试通过 · 适配层 Node 55 assertions · 真实 Chromium + Firefox 160 全音视频 E2E
 > 30K 观众 **433.7 MB** · 共置 **50K 全量 640.5 MB / 60K 全量 580.9 MB（放宽压测端口）** · 独立压测机 50K 全量 **789 MB** · 高码率扇出最高 **9.46 Gbps / 24K 观众**（本机阈值）
-> 详见 [全场景基准](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)、[v1.29 阈值复测](docs/THRESHOLD_1_29_0_2026-12-19.md)、[v1.22 阈值报告](docs/THRESHOLD_1_22_0_2026-12-18.md)、[v1.25 WHEP 15s 根因修复](docs/OPTIMIZATION_1_25_0_2026-12-19.md)、[v1.26 G.711→AAC + 回归对标](docs/OPTIMIZATION_1_26_0_2026-12-19.md)、[v1.27 WHIP 服务端码本收敛](docs/OPTIMIZATION_1_27_0_2026-12-19.md)、[v1.28 Firefox 多浏览器 E2E](docs/OPTIMIZATION_1_28_0_2026-12-19.md)、[v1.30 Firefox H264 全 A/V E2E](docs/OPTIMIZATION_1_30_0_2026-12-19.md)、[v1.31 WHIP VP8→H264](docs/OPTIMIZATION_1_31_0_2026-12-19.md)、[v1.32 `/api/streams` 直写序列化](docs/OPTIMIZATION_1_32_0_2026-12-19.md)、[v1.33 序列化收尾](docs/OPTIMIZATION_1_33_0_2026-12-19.md) 与 [v1.34 A/B 快速 JSON 追加](docs/AB_1_34_0_2026-12-21.md)。
+> 详见 [全场景基准](docs/FINAL_BENCHMARK_1_19_0_2026-12-17.md)、[v1.29 阈值复测](docs/THRESHOLD_1_29_0_2026-12-19.md)、[v1.22 阈值报告](docs/THRESHOLD_1_22_0_2026-12-18.md)、[v1.25 WHEP 15s 根因修复](docs/OPTIMIZATION_1_25_0_2026-12-19.md)、[v1.26 G.711→AAC + 回归对标](docs/OPTIMIZATION_1_26_0_2026-12-19.md)、[v1.27 WHIP 服务端码本收敛](docs/OPTIMIZATION_1_27_0_2026-12-19.md)、[v1.28 Firefox 多浏览器 E2E](docs/OPTIMIZATION_1_28_0_2026-12-19.md)、[v1.30 Firefox H264 全 A/V E2E](docs/OPTIMIZATION_1_30_0_2026-12-19.md)、[v1.31 WHIP VP8→H264](docs/OPTIMIZATION_1_31_0_2026-12-19.md)、[v1.32 `/api/streams` 直写序列化](docs/OPTIMIZATION_1_32_0_2026-12-19.md)、[v1.33 序列化收尾](docs/OPTIMIZATION_1_33_0_2026-12-19.md)、[v1.34 A/B 快速 JSON 追加](docs/AB_1_34_0_2026-12-21.md) 与 [v1.35 A/B BTreeMap + p99 选择](docs/AB_1_35_0_2026-12-21.md)。
 
 ## 目录
 
@@ -316,7 +316,7 @@ publish_key = ""
 
 | 项目 | 结果 | 文档 |
 |---|---|---|
-| 全量 Rust 测试 | **398 passed, 0 failed**；fmt/clippy `-D warnings`；release gate READY | [DELIVERY_1_34_0.md](docs/DELIVERY_1_34_0.md)、[DELIVERY_1_33_0.md](docs/DELIVERY_1_33_0.md) |
+| 全量 Rust 测试 | **399 passed, 0 failed**；fmt/clippy `-D warnings`；release gate READY | [DELIVERY_1_35_0.md](docs/DELIVERY_1_35_0.md)、[DELIVERY_1_34_0.md](docs/DELIVERY_1_34_0.md) |
 | 适配层 Node 测试 | **55 assertions passed**（common/zego/agora，含 prewarm/quality/错误码/Web Audio 增益） | [ADAPTERS.md](docs/ADAPTERS.md) |
 | v1.25 WebRTC 修复 | **WHEP 15 s → 152 ms**（WHIP-first 后）/ 2.66 s（全新连接）；`fetch-done 146 ms`；适配层 prewarm165/play155/subscribe142 ms；浏览器 WHIP 音视频 FLV 解码 h264 640×480 + AAC LC 48k；FLV hub 保留 AAC ASC | [OPTIMIZATION_1_25_0_2026-12-19.md](docs/OPTIMIZATION_1_25_0_2026-12-19.md) |
 | v1.26 G.711 + 容量回归（默认分配器） | PCMU/PCMA→AAC 均实测 `video=h264 audio=aac`；30K `30000/30000` 0 错误（峰值 433.7 MB）、8K 流+8K 观众 80 组全 100/100（672 MB）、24K 高码率扇出 `24000/24000` 0 错误 20.69 GB（689.8 MB）；WHEP 169 ms；适配层 E2E `errors: []` | [OPTIMIZATION_1_26_0_2026-12-19.md](docs/OPTIMIZATION_1_26_0_2026-12-19.md) |
@@ -328,6 +328,7 @@ publish_key = ""
 | v1.32 `/api/streams` 直写序列化优化 | 同进程 8K 微基准 full 121.20→20.10 ms（-83.4%）、brief 56.09→8.91 ms（-84.1%），字节相同；真实 8K 流：`/api/streams` 中位 82.6 ms（4.8×）、`?brief=1` 34.8 ms（9.7×）、`/api/summary` 2.6–11 ms；峰值 RSS 664,668 KB（-3.4%）、CPU 2,021 ticks（-10.3%）、0 错误；新增 2 项逐字节对比测试 | [OPTIMIZATION_1_32_0_2026-12-19.md](docs/OPTIMIZATION_1_32_0_2026-12-19.md) |
 | v1.33 `/api/streams` 序列化收尾（rfc3339 直写/精确预分配/缩短读锁） | 同进程 8K 微基准 old→new：full 117.50→13.64 ms（-88.4%，8.6×）、brief 51.83→7.54 ms（-85.4%，6.9×），字节相同；对比 v1.32 new：full 20.10→13.64 ms（-32.1%）、brief 8.91→7.54 ms（-15.4%）；真实 8K HTTP 两次运行受负载波动（load 9.93/15.34），full 中位 48.7–100.7 ms、brief 49.9–58.6 ms，未观察到稳定端到端提升/回归；80 组全 100/100、0 错误；新增 1 项时间格式测试 | [OPTIMIZATION_1_33_0_2026-12-19.md](docs/OPTIMIZATION_1_33_0_2026-12-19.md) |
 | **v1.34 A/B：快速 JSON 追加**（字符串快速转义路径 + 手工十进制 `push_u64`） | 基线 v1.33 vs 候选 v1.34（A-B-B-A）：同进程 8K 微基准中位 full 20.46→**15.83 ms（-22.6%）**、brief 9.75→**7.92 ms（-18.7%）**；真实 HTTP 8K 流（无观众，24 样本）：full 36.5→**35.9 ms（-1.6%）**、brief 31.5→**28.6 ms（-9.2%）**、summary 未改 3.2 vs3.1 ms（噪声）；全部 8000 流、0 服务端错误、响应大小 A/B 相同；**达/超上一版本→保留发布** | [AB_1_34_0_2026-12-21.md](docs/AB_1_34_0_2026-12-21.md) |
+| **v1.35 A/B：BTreeMap 有序流表 + p99 O(n) 选择** | 基线 v1.34 vs 候选 v1.35（A-B-B-A）：p99 算法 8K 流 ×样本 2/64/256/1024/4096 分别 **-65.8%/-84.0%/-74.5%/-75.8%/-77.7%**；同进程微基准 full 13.64→**8.75 ms（-35.8%）**、brief 6.75→**3.57 ms（-47.1%）**；真实 HTTP 8K 流：full 36.8→**30.7 ms（-16.6%）**、brief 28.5→**15.4 ms（-46.0%）**；全部 8000 流、0 服务端错误；**超上一版本→保留发布** | [AB_1_35_0_2026-12-21.md](docs/AB_1_35_0_2026-12-21.md) |
 | v1.24 差异功能 | tcpdump 实测 8 包/1071 B pcap、二进制 pcap 200；IDR 索引 `idr_count/last_idr_ms`；WHIP Opus→AAC（浏览器 audio-only `audio_codec=aac`、ffmpeg WHIP 音视频 FLV 解码 `Audio: aac 48k`）；jemalloc 可选 feature | [OPTIMIZATION_1_24_0_2026-12-18.md](docs/OPTIMIZATION_1_24_0_2026-12-18.md) |
 | 真实浏览器 E2E | `errors: []`；Zego 320×240 + WHIP 发布；Agora 320×240 + user-published；Chromium 158 headless | [OPTIMIZATION_1_21_0_2026-12-17.md](docs/OPTIMIZATION_1_21_0_2026-12-17.md) |
 | 30K / 40K / 50K / 60K 观众阈值 | 30K 全量 421 MB；50K 全量（57.6 s）；60K 仅 26,222 连接 → 共置阈值 ~50K | [THRESHOLD_1_22_0_2026-12-18.md](docs/THRESHOLD_1_22_0_2026-12-18.md) |
@@ -376,7 +377,7 @@ publish_key = ""
 src/          引擎、HTTP/v6 API、集群、录制、监控、stress/RTP PS、WebRTC 代理等
 crates/       31 个协议/插件 crate（rtmp/rtsp/hls/srt/webrtc/webtransport/gb28181/onvif/live/meeting/...）
 examples/     压测与客户端示例（rtmp_push_load、flv_pull_load、whep_client、quic_* 等）
-tests/        398 项单元/集成测试
+tests/        399 项单元/集成测试
 web/          Admin / 播放器 / Web SDK / adapters（Agora/Zego 兼容层 + Node 测试）
 tools/        压测、阈值、E2E、探测、soak、v6 对标脚本与浏览器测试页面
 config/       示例配置（server.toml / cluster / 性能）
@@ -386,8 +387,9 @@ docs/         现行设计/优化/对标/阈值/运维文档；历史报告归�
 
 ## 文档与发布
 
-- **当前版本**：[RELEASE_NOTES_1_34_0.md](docs/RELEASE_NOTES_1_34_0.md) · [DELIVERY_1_34_0.md](docs/DELIVERY_1_34_0.md) ·
+- **当前版本**：[RELEASE_NOTES_1_35_0.md](docs/RELEASE_NOTES_1_35_0.md) · [DELIVERY_1_35_0.md](docs/DELIVERY_1_35_0.md) ·
   变更记录 [CHANGELOG.md](CHANGELOG.md)；
+- **v1.35 A/B：BTreeMap 有序流表 + p99 选择**：[AB_1_35_0_2026-12-21.md](docs/AB_1_35_0_2026-12-21.md)（v1.34 vs v1.35，p99 算法/微基准/真实 HTTP A-B-B-A、中位/最小值/p95、验收与复现）；
 - **v1.34 A/B：快速 JSON 追加**：[AB_1_34_0_2026-12-21.md](docs/AB_1_34_0_2026-12-21.md)（v1.33 vs v1.34，微基准/真实 HTTP A-B-B-A、中位/最小值/p95、验收与复现）；
 - **v1.33 `/api/streams` 序列化收尾**：[OPTIMIZATION_1_33_0_2026-12-19.md](docs/OPTIMIZATION_1_33_0_2026-12-19.md)（rfc3339 直写、260/165 B/流预分配、读锁内仅 Arc 快照；隔离微基准 full 13.64 ms、brief 7.54 ms；真实 HTTP 波动如实记录）；
 - **v1.32 `/api/streams` 直写序列化优化**：[OPTIMIZATION_1_32_0_2026-12-19.md](docs/OPTIMIZATION_1_32_0_2026-12-19.md)（直写 JSON 字节、逐字节不变测试、8K 微基准/HTTP 实测：4.8×/9.7×）；
@@ -425,7 +427,7 @@ cargo test --workspace --offline
 cargo build --release --offline --workspace --bins
 node web/adapters/test/adapters.test.cjs           # 55 assertions
 cargo build --release --features jemalloc -p m7s-rs --bin m7s-rs   # 可选 jemalloc（Linux，需 libjemalloc）
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.34.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1 -Version 1.35.0
 ```
 
 压测/阈值脚本（Kiri WSL，脚本内路径为仓库约定；重建环境需先构建二进制与 `examples`）：

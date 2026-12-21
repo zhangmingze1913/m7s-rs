@@ -2,6 +2,33 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.35.0] - 2026-12-21
+
+### A/B-driven BTreeMap ordered stream table + p99 O(n) selection (kept and released after A/B passed)
+- `StreamManager::streams`: `RwLock<HashMap<String, Arc<Stream>>>` -> `RwLock<BTreeMap<String, Arc<Stream>>>`
+  so `values()` is already in key order; `streams_json()`, `list()`, `brief_list()` no longer run
+  `sort_unstable_by(key)` on ~8K streams (≈100K string comparisons per poll). Lookup/insert become O(log n)
+  (~13 comparisons at 8K); 8K create/push/API runs showed no regression.
+- `LatencySamples::p99()`: replaces per-stream `Vec` allocation + `sort_unstable` with a thread-local
+  `RefCell<Vec<u32>>` scratch buffer + `select_nth_unstable(idx)` (O(n) average); zero filtering, `len`,
+  `idx = (len*99/100).min(len-1)` unchanged; identical values; `record()` unchanged.
+- New `examples/p99_bench.rs` (old alloc+sort vs new scratch+select, 8K streams x sample counts 2/64/256/1024/4096):
+  old->new 0.41->0.14 ms (-65.8%), 10.51->1.69 (-84.0%), 35.20->8.99 (-74.5%), 147.93->35.86 (-75.8%),
+  621.17->138.65 ms (-77.7%); asserts equal results.
+- New `stream::latency_tests::select_p99_matches_full_sort_reference` (n=0/1/2/5/64/100/257/1000/4096/5000 with
+  zeros/duplicates) -> full suite **399 passed**.
+- Micro A/B v1.34 vs v1.35 (8K synthetic, A-B-B-A, 5-round best, medians): new full 13.64 -> **8.75 ms
+  (-35.8%)**; brief 6.75 -> **3.57 ms (-47.1%)**; byte sizes identical (2,048,031 / 1,304,044).
+- Real HTTP A/B (8,000 RTMP streams, no viewers, 4 runs A-B-B-A x 12 samples = 24/group; baseline
+  `/root/m7s-ab/v1.34-m7s-rs` sha256 263cebcc..., bench sha256 015a5308...): `/api/streams` median 36.8 ->
+  **30.7 ms (-16.6%)** (min 29.6->20.0, p95 68.5->51.5); `?brief=1` 28.5 -> **15.4 ms (-46.0%)** (min
+  18.4->8.8, p95 46.7->37.6); `/api/summary` 2.6 -> 1.7 ms (BTreeMap stats iteration observation, includes curl).
+  Every run streams=8000, server_log_errors=0; sizes full 1,886,431 B (B1 first sample 1,886,188 while
+  streams still settling), brief 1,150,444 B, summary 124 B; JSON fields/order/values unchanged.
+- Verdict: exceeded previous version on p99 algorithm, microbenchmark and real HTTP (no stable regression) ->
+  keep and release v1.35.0. Docs: AB_1_35_0_2026-12-21.md, RELEASE_NOTES_1_35_0.md, DELIVERY_1_35_0.md;
+  README/CHANGELOG/docs index.
+
 ## [1.34.0] - 2026-12-21
 
 ### A/B-driven `/api/streams` fast JSON append (kept and released after A/B passed)
