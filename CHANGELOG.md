@@ -2,6 +2,32 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.38.0] - 2026-12-30
+
+### A/B-driven `/api/streams` response buffer reuse pool (Windows physical-machine A/B passed; v1.37 rejected/reverted)
+- `StreamManager::streams_json_into(brief, &mut Vec<u8>)`: same byte output as `streams_json`, clears and writes
+  into a caller buffer (no realloc when retained capacity is sufficient); `streams_json` kept as a fresh-Vec wrapper.
+- `src/http.rs` `/api/streams`: global response buffer pool (`STREAMS_JSON_BUFFERS: OnceLock<Mutex<Vec<Vec<u8>>>>`,
+  max 4 buffers of capacity <=4 MB): take -> `streams_json_into` -> `respond_bytes` -> return (also on error).
+  Removes the per-request ~2 MB (full) / ~1.2 MB (brief) Vec allocation/free; contents are never cached.
+- Tests: `tests/stream_json_fast.rs` extended with dirty 3 MB reused-buffer full/brief byte-equality + capacity
+  assertions (test function count unchanged 399 passed). New `examples/stream_json_reuse_bench.rs`.
+- v1.37 atomic codec cache candidate was rejected (real HTTP full slower on both Kiri and Windows-native retests),
+  reverted, no tag/release (see docs/AB_1_37_0_2026-12-30_REJECTED.md); this release is v1.38.0.
+- Windows physical-machine A/B (no WSL/Kiri): Intel i5-4210M 2C/4T, 12 GB RAM, Rust 1.94.1 MSVC; baseline v1.36
+  release 16m33s, candidate incremental 9m32s; 8,000 RTMP streams, no viewers, A-B-B-A x2, `tools/api_ab_windows.ps1`.
+  Reuse microbench (8K, 5-round best): full fresh 5.31 -> reuse 4.97 ms (-6.4%); brief 2.98 -> 2.77 ms (-7.3%);
+  bytes identical (2,048,031 / 1,304,044).
+  Real HTTP run1 (`-Iters 12`, 24 samples/group): `/api/streams` median 16.6 -> **13.0 ms (-21.7%)**, p95 27.3 ->
+  36.8; brief 10.5 -> 12.6 ms (+20%, attributed to noise, checked by run2); summary 2.3 -> 2.8 ms (noise); run
+  full medians A1 18.1/A2 15.0 vs B1 13.7/B2 12.5; streams 7984/7980/7983/7982, errors 0.
+  Real HTTP run2 (`-Iters 40`, 80 samples/group): full 16.7 -> **13.5 ms (-19.2%)** (min 6.8->7.2, p95 34.2->27.5);
+  brief 12.7 -> **11.0 ms (-13.4%)** (min 6.6->4.9, p95 28.9->27.9); summary 2.7 -> 2.7 ms (0%); run full medians
+  A1 17.9/A2 16.3 vs B1 15.3/B2 12.9; brief A1 13.4/A2 11.3 vs B1 11.3/B2 10.0; streams 7978/7971/7989/7971,
+  errors 0, RSS ~707-722 MB.
+- Verdict: both full runs clearly improved, larger-sample brief improved, summary unchanged -> keep and release
+  v1.38.0. Docs: AB_1_38_0_2026-12-30.md, RELEASE_NOTES_1_38_0.md, DELIVERY_1_38_0.md; README/CHANGELOG/docs index.
+
 ## [1.36.0] - 2026-12-30
 
 ### A/B-driven fast RFC3339 byte writer for `/api/streams` `started` field (kept and released after A/B passed)

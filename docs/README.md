@@ -45,7 +45,8 @@
 | [AB_1_34_0_2026-12-21.md](AB_1_34_0_2026-12-21.md) | **A/B 测试 v1.33 vs v1.34**：快速 JSON 字符串/整数追加；微基准 full -22.6%/brief -18.7%，真实 HTTP 8K 流 full -1.6%/brief -9.2%，保留发布判定 |
 | [AB_1_35_0_2026-12-21.md](AB_1_35_0_2026-12-21.md) | **A/B 测试 v1.34 vs v1.35**：BTreeMap 有序流表去排序 + p99 复用缓冲/select_nth；p99 算法 -65.8~-84.0%、微基准 full -35.8%/brief -47.1%、真实 HTTP full -16.6%/brief -46.0%，保留发布 |
 | [AB_1_36_0_2026-12-30.md](AB_1_36_0_2026-12-30.md) | **A/B 测试 v1.35 vs v1.36**：快速 RFC3339 字节直写；微基准 full -21.7%、真实 HTTP full -25.3%，brief 未改无退化，保留发布（Kiri 重置后重建基线） |
-| [AB_1_37_0_2026-12-30_REJECTED.md](AB_1_37_0_2026-12-30_REJECTED.md) | **A/B 拒绝记录（v1.37 候选，已回退不发布）**：原子 codec 缓存微基准更快，但 Kiri 两轮真实 HTTP full +2.3%/+5.6%，Windows 实体机原生复测 full +13.5%/brief +8.0% → 回退；当前版本仍 v1.36.0 |
+| [AB_1_37_0_2026-12-30_REJECTED.md](AB_1_37_0_2026-12-30_REJECTED.md) | **A/B 拒绝记录（v1.37 候选，已回退不发布）**：原子 codec 缓存微基准更快，但 Kiri 两轮真实 HTTP full +2.3%/+5.6%，Windows 实体机原生复测 full +13.5%/brief +8.0% → 回退（后续发布 v1.38.0 的不同候选） |
+| [AB_1_38_0_2026-12-30.md](AB_1_38_0_2026-12-30.md) | **A/B 测试 v1.36 vs v1.38（Windows 实体机原生）**：`/api/streams` 响应缓冲复用池；微基准 full -6.4%/brief -7.3%，真实 HTTP full -21.7%/-19.2%、40 样本 brief -13.4%，保留发布 |
 | [OPTIMIZATION_1_23_0_2026-12-18.md](OPTIMIZATION_1_23_0_2026-12-18.md) | **8K 流监控 API 优化**：`/api/summary` 原子聚合（~20 ms）、`/api/streams?brief=1`（-36% 载荷）、实测 |
 | [THRESHOLD_1_22_0_2026-12-18.md](THRESHOLD_1_22_0_2026-12-18.md) | **全业务压力测试与设备阈值**（30K/40K/50K/60K 观众、扇出 24K/9.46 Gbps、8K 流、WaitQueue/HLS/SRT/全链路；失败边界与调优建议） |
 | [FINAL_BENCHMARK_1_19_0_2026-12-17.md](FINAL_BENCHMARK_1_19_0_2026-12-17.md) | 全场景复测与 v6 对标（30K 403 MB、独立 50K 788 MB、4K 扇出 3.10 Gbps、1K 流、并发、v6 3.4–4.7× CPU） |
@@ -105,7 +106,8 @@
 | 文档 | 用途 |
 |---|---|
 | [RELEASE_NOTES_1_23_0.md](RELEASE_NOTES_1_23_0.md) | v1.23.0（8K 流监控 API 优化） |
-| [RELEASE_NOTES_1_36_0.md](RELEASE_NOTES_1_36_0.md) | **当前版本**（A/B 驱动快速 RFC3339 时间直写：微基准 full -21.7%、真实 HTTP full -25.3%，brief 未改无退化） |
+| [RELEASE_NOTES_1_38_0.md](RELEASE_NOTES_1_38_0.md) | **当前版本**（A/B 驱动响应缓冲复用池：Windows 实体机 full -21.7%/-19.2%、brief -13.4%，保留发布） |
+| [RELEASE_NOTES_1_36_0.md](RELEASE_NOTES_1_36_0.md) | v1.36.0（A/B 驱动快速 RFC3339 时间直写：微基准 full -21.7%、真实 HTTP full -25.3%，brief 未改无退化） |
 | [RELEASE_NOTES_1_35_0.md](RELEASE_NOTES_1_35_0.md) | v1.35.0（A/B 驱动 BTreeMap 有序流表 + p99 O(n) 选择：p99 算法 -65.8~-84.0%、微基准 -35.8%/-47.1%、HTTP -16.6%/-46.0%） |
 | [RELEASE_NOTES_1_34_0.md](RELEASE_NOTES_1_34_0.md) | v1.34.0（A/B 驱动快速 JSON 追加：字符串快速路径 + `push_u64`，微基准 -22.6%/-18.7%、HTTP -1.6%/-9.2%） |
 | [RELEASE_NOTES_1_33_0.md](RELEASE_NOTES_1_33_0.md) | v1.33.0（`/api/streams` 序列化收尾：rfc3339 直写/精确预分配/缩短读锁、字节不变） |

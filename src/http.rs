@@ -9,7 +9,7 @@
 //! Per-frame work belongs in `http_flv`/`hls`, not here.
 
 use std::pin::Pin;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
 
 use anyhow::Result;
@@ -6982,8 +6982,11 @@ where
                 .unwrap_or("")
                 .split('&')
                 .any(|kv| matches!(kv, "brief=1" | "brief=true" | "lite=1" | "lite=true"));
-            let bytes = state.streams.streams_json(brief);
-            return respond_bytes(&mut socket, 200, "application/json", &bytes).await;
+            let mut bytes = take_streams_json_buffer();
+            state.streams.streams_json_into(brief, &mut bytes);
+            let res = respond_bytes(&mut socket, 200, "application/json", &bytes).await;
+            put_streams_json_buffer(bytes);
+            return res;
         }
         "/api/admin/overview" => {
             let plugins = crate::plugins::list();
@@ -8639,6 +8642,35 @@ where
     let _ = socket.shutdown().await;
     Ok(())
 }
+/// Reuse `/api/streams` response buffers (up to 4 x ~2 MB) so each poll does not
+/// allocate/free a multi-megabyte Vec; the buffer is cleared by
+/// `streams_json_into` before writing.
+static STREAMS_JSON_BUFFERS: OnceLock<Mutex<Vec<Vec<u8>>>> = OnceLock::new();
+
+fn streams_json_buffers() -> &'static Mutex<Vec<Vec<u8>>> {
+    STREAMS_JSON_BUFFERS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn take_streams_json_buffer() -> Vec<u8> {
+    streams_json_buffers()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .pop()
+        .unwrap_or_default()
+}
+
+fn put_streams_json_buffer(mut buf: Vec<u8>) {
+    buf.clear();
+    if buf.capacity() <= 4 * 1024 * 1024 {
+        let mut pool = streams_json_buffers()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if pool.len() < 4 {
+            pool.push(buf);
+        }
+    }
+}
+
 /// Feed a synthetic FLV stream into the local manager (tests / ingest adapters).
 pub fn push_tag(streams: &StreamManager, app: &str, name: &str, tag: FlvTag) {
     streams.get_or_create(app, name).push(Arc::new(tag));

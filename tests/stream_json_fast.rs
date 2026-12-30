@@ -49,15 +49,17 @@ fn streams_json_matches_value_serialization_for_full_and_brief() {
         .push(Arc::new(FlvTag::new(9, 120, vec![0u8; 70_001])));
     let expected_full =
         serde_json::to_vec(&json!({"code":0,"data":{"streams":mgr.list()}})).unwrap();
-    assert_eq!(
-        String::from_utf8(mgr.streams_json(false)).unwrap(),
-        String::from_utf8(expected_full).unwrap()
-    );
+    assert_eq!(mgr.streams_json(false), expected_full);
     let expected_brief =
         serde_json::to_vec(&json!({"code":0,"data":{"streams":mgr.brief_list(),"brief":true}}))
             .unwrap();
-    assert_eq!(
-        String::from_utf8(mgr.streams_json(true)).unwrap(),
-        String::from_utf8(expected_brief).unwrap()
-    );
+    assert_eq!(mgr.streams_json(true), expected_brief);
+    // Reusing a dirty buffer must produce identical bytes and keep capacity.
+    let mut reused = vec![b'x'; 3_000_000];
+    let cap = reused.capacity();
+    mgr.streams_json_into(false, &mut reused);
+    assert_eq!(reused, expected_full);
+    assert_eq!(reused.capacity(), cap);
+    mgr.streams_json_into(true, &mut reused);
+    assert_eq!(reused, expected_brief);
 }

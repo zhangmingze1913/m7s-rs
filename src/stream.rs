@@ -896,6 +896,16 @@ impl StreamManager {
     /// String allocations with one byte buffer. Output is byte-identical to the
     /// previous `json!({"code":0,"data":...})` response (see tests/stream_json_fast.rs).
     pub fn streams_json(&self, brief: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.streams_json_into(brief, &mut out);
+        out
+    }
+
+    /// Same output as `streams_json`, but appends into a caller-owned buffer
+    /// (`out` is cleared first). Lets the HTTP endpoint reuse a retained
+    /// capacity across requests instead of allocating/freeing ~2 MB each time.
+    pub fn streams_json_into(&self, brief: bool, out: &mut Vec<u8>) {
+        out.clear();
         // Snapshot Arc refs and release the manager read lock before
         // serializing: an 8K response takes ~14 ms; stream create/remove (write
         // lock) must not wait for that. Arc clones are ~8 bytes each. The map
@@ -907,7 +917,10 @@ impl StreamManager {
         // Tuned to the measured full (~237-256 B/stream) and brief (~145-163 B)
         // sizes so the response buffer does not reallocate/copy at 8K streams.
         let per_stream = if brief { 165 } else { 260 };
-        let mut out = Vec::with_capacity(list.len().saturating_mul(per_stream) + 64);
+        let needed = list.len().saturating_mul(per_stream) + 64;
+        if out.capacity() < needed {
+            out.reserve(needed);
+        }
         if brief {
             out.extend_from_slice(b"{\"code\":0,\"data\":{\"brief\":true,\"streams\":[");
         } else {
@@ -917,10 +930,9 @@ impl StreamManager {
             if i > 0 {
                 out.push(b',');
             }
-            s.write_json_to(&mut out, brief);
+            s.write_json_to(out, brief);
         }
         out.extend_from_slice(b"]}}");
-        out
     }
 
     /// O(streams) atomic aggregate for `/api/summary`: avoids building/serializing
