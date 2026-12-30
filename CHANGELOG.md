@@ -2,6 +2,35 @@
 
 All notable changes to m7s-rs. Versions follow semantic versioning.
 
+## [1.36.0] - 2026-12-30
+
+### A/B-driven fast RFC3339 byte writer for `/api/streams` `started` field (kept and released after A/B passed)
+- `time::write_rfc3339(ms, &mut Vec<u8>)` now appends the quoted RFC3339 string directly: manual decimal for a
+  positive 4-digit year (zero padded, longer years unchanged), `push_two` for month/day/hour/minute/second,
+  literal `-`, `T`, `:`, `Z`, `"` separators; negative years fall back to `write!(out, "{y:04}")` for exact
+  format. Date arithmetic (`secs/days/sod/civil`) and `rfc3339(ms) -> String` are unchanged. This removes
+  one `std::fmt` timestamp formatting per stream (8,000 per 8K full response).
+- Test `time::tests::write_rfc3339_matches_string_formatter` extended with negative-year/Python-epoch boundaries
+  `-62_167_219_200_000`, `-62_167_219_200_001`, `-100_000_000_000_000`, 2100-01-01, 2024-02-29 leap day and a
+  `-5000..5000` step-997 scan, each compared byte-for-byte with `serde_json::to_string(&rfc3339(ms))`;
+  `tests/stream_json_fast.rs` 2 full/brief byte-identical tests still pass -> full suite **399 passed** (same count).
+- Kiri WSL was reset (Alpine 3.24, 4 vCPU, 3.9 GB, no toolchain); reinstalled `rust cargo build-base bash curl`
+  (Rust 1.96.1), rebuilt v1.35.0 baseline binary/examples/load generators from source: baseline
+  `/root/m7s-ab/v1.35-m7s-rs` SHA256 84dd45159ca758d5e2ccca7c958d1748f94ccf03e058287e9ea11116bb45bf9d,
+  `v1.35-stream_json_bench` SHA256 54dc5197b453a2767fb9c7f6100535a2934789d8e58f2cfc109816cb85621eaf.
+- Micro A/B v1.35 vs v1.36 (8K synthetic, A-B-B-A, 5-round best, medians): new full 8.58 -> **6.72 ms
+  (-21.7%)**; new brief 3.44 -> 3.40 ms (-1.2%, brief path unchanged/noise); byte sizes identical
+  (2,048,031 / 1,304,044).
+- Real HTTP A/B (8,000 RTMP streams, no viewers, 4 runs A-B-B-A x 12 samples = 24/group): `/api/streams`
+  median 22.9 -> **17.1 ms (-25.3%)** (min 17.5->12.9, p95 42.1->21.0; candidate runs 17.2/17.0 vs baseline
+  21.7/24.4); `?brief=1` (unchanged path) 15.3 -> 13.3 ms (-13.1% observation, B2 one 97.9 ms outlier);
+  `/api/summary` (unchanged) 1.8 -> 1.5 ms (noise). All runs streams=8000, server_log_errors=0; body sizes
+  full 1,886,431 B (baseline had 1,886,190 B on some samples from live value changes), brief 1,150,444 B,
+  summary 124 B. Server CPU ticks delta medians A 62.5 vs B 51.5 (~-17.6%, whole-run auxiliary evidence).
+- Verdict: full path exceeds previous version, brief unchanged/no stable regression -> keep and release
+  v1.36.0; revert condition not triggered. Docs: AB_1_36_0_2026-12-30.md, RELEASE_NOTES_1_36_0.md,
+  DELIVERY_1_36_0.md; README/CHANGELOG/docs index.
+
 ## [1.35.0] - 2026-12-21
 
 ### A/B-driven BTreeMap ordered stream table + p99 O(n) selection (kept and released after A/B passed)
